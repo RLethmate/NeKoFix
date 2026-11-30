@@ -186,6 +186,7 @@ function renderKosten(){
    Anwendungsfall (Steuererklärung) bedienen. */
 function renderSteuerBelege(){
   renderAusgaben(); /* rendert am Ende auch die Beleg-Übersicht mit, s. dort */
+  renderPapierkorb();
 }
 /* US-89-Schliff: Rubrik-Auswahl als Combobox (analog „Kostenart wählen …"). Das Dropdown listet die
    typischen, noch nicht angelegten Rubriken (Klick legt an); im Fuß eine „Eigene …". Sortieren/
@@ -449,6 +450,19 @@ function resetAusgabeJahr(idx){ const a=state.ausgaben[idx]; store.setAusgabeFel
    ist seit US-135 interaktiv (dieselbe cddHtml/cddPick-Komponente wie in den Kostenarten- und
    Ausgaben-Tabellen) – sie springt automatisch auf "vorhanden", sobald ein Beleg abgelegt wird,
    bleibt aber manuell überschreibbar (Wiedererkennungseffekt, Ralf-Feedback zum ASCII-Dummy). */
+/* US-139: Papierkorb des Jahrgangs (Reiter Steuer & Belege) – gelöschte Belege und Mieter-
+   dokumente mit Wiederherstellen; endgültig gelöscht wird nur über „Papierkorb leeren…". */
+function renderPapierkorb(){
+  const box=document.getElementById('papierkorb_inhalt'), zahl=document.getElementById('papierkorb_zahl');
+  const liste=state.papierkorb||[];
+  if(zahl) zahl.textContent = liste.length ? ' ('+liste.length+')' : '';
+  if(!box) return;
+  if(!liste.length){ box.innerHTML='<p class="hint">Der Papierkorb ist leer. Gelöschte Belege und Dokumente landen hier und lassen sich wiederherstellen.</p>'; return; }
+  box.innerHTML = liste.map(e=>'<div class="beleg-uebersicht-zeile"><span>'+esc(e.typ==='dok'?e.name:(e.beleg&&e.beleg.dateiname)||e.papierkorbName)+' <span class="herkunft-badge">'+esc(nkPapierkorbHerkunft(e))+'</span></span>'+
+    '<span class="hint">gelöscht am '+esc(fmtDatum(e.geloeschtAm))+'</span>'+
+    '<span><button type="button" class="linklike" onclick="papierkorbOeffnen(\''+jsArg(e.id)+'\')">öffnen</button> · <button type="button" class="linklike" onclick="papierkorbWiederherstellen(\''+jsArg(e.id)+'\')">wiederherstellen</button></span></div>').join('')+
+    '<p style="margin-top:8px;"><button type="button" class="btn-ghost" onclick="papierkorbLeeren()">Papierkorb leeren…</button></p>';
+}
 function setBelegFilter(v){ ui.belegFilter=v; renderBelegUebersicht(); }
 function renderBelegUebersicht(){
   const items = nkBelegChecklist(state.kosten, state.ausgaben);

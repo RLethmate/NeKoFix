@@ -1052,7 +1052,10 @@ function nkVorjahrUebernehmen(src) {
   });
   /* US-90: Betrag mit dem Vorjahreswert VORBELEGEN (nicht leeren). `vorjahr:true` markiert das Feld als
      „vorbelegt, noch nicht aktiv übernommen" (WISO-Muster). Bestätigt wird feldgenau (Klick/Bearbeiten). */
-  const kosten = (s.kosten || []).map(k => Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }));
+  /* US-138/US-139: Belege gehören zu ihrem Jahr (Datei in Belege/<Jahr>/) – nicht ins Folgejahr
+     kopieren, sonst zeigte das Folgejahr die Vorjahresbelege, und Löschen dort verschöbe die
+     Vorjahresdatei. Die Beleg-Ampel beginnt im neuen Jahr wieder bei „fehlt" (Standard). */
+  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; return n; });
   return { objekt, einheiten, kosten, zahlung: Object.assign({}, s.zahlung), abrechnungStatus: "inArbeit", vorjahr: true };
 }
 
@@ -1341,6 +1344,12 @@ function nkObjektBelegHashes(objekte, objektId) {
         if (b && b.hash && !out[b.hash]) out[b.hash] = { jahr: jahr, bez: pos.bez || "", dateiname: b.dateiname };
       }
     }
+    /* US-139: auch gelöschte Belege im Papierkorb zählen – sonst würde ein gelöschter Beleg beim
+       nächsten Einlesen erneut abgeheftet statt auf den Papierkorb hinzuweisen. */
+    for (const e of (d.papierkorb || [])) {
+      const b = e && e.typ === "beleg" && e.beleg;
+      if (b && b.hash && !out[b.hash]) out[b.hash] = { jahr: jahr, bez: "Papierkorb", dateiname: e.papierkorbName, papierkorb: true };
+    }
   }
   return out;
 }
@@ -1384,6 +1393,34 @@ function nkEingangVorschlag(dateiname, kosten, fallbackJahr) {
     if (kandidaten.some(s => name.indexOf(s) >= 0)) { zielKostenId = k.id; break; }
   }
   return { datum: datum, jahr: jahr, zielKostenId: zielKostenId };
+}
+
+/* US-139: Papierkorb-Eintrag (je Jahrgang in d.papierkorb). Gelöschte Dateien liegen in
+   <Objektordner>/Papierkorb/<papierkorbName>; der Eintrag merkt sich, wohin sie zurückgehören.
+   typ "beleg": art ("kosten"|"ausgabe"), posId, beleg (vollständiger Beleg-Datensatz);
+   typ "dok": segs (Mieterordner-Pfad), name, chronik (Indizes der Chronik-Einträge, die die Datei
+   referenzierten), mvId. Reine Funktion. */
+function nkPapierkorbEintrag(opts) {
+  const o = opts || {};
+  const e = { id: o.id, typ: o.typ === "dok" ? "dok" : "beleg", papierkorbName: o.papierkorbName || "", geloeschtAm: o.geloeschtAm || "" };
+  if (e.typ === "beleg") { e.art = o.art === "ausgabe" ? "ausgabe" : "kosten"; e.posId = o.posId; e.bez = o.bez || ""; e.beleg = o.beleg || {}; }
+  else { e.segs = (o.segs || []).slice(); e.name = o.name || ""; e.mvId = o.mvId; e.chronik = (o.chronik || []).slice(); }
+  return e;
+}
+/* US-139: wohin ein Papierkorb-Beleg zurückgeht: Index der Position mit derselben ID im
+   übergebenen Jahrgang, oder null, wenn die Position inzwischen gelöscht wurde (dann zurück in den
+   Eingang). Reine Funktion. */
+function nkPapierkorbZiel(eintrag, d) {
+  if (!eintrag || eintrag.typ !== "beleg" || !d) return null;
+  const liste = eintrag.art === "ausgabe" ? (d.ausgaben || []) : (d.kosten || []);
+  const idx = liste.findIndex(p => p && p.id === eintrag.posId);
+  return idx < 0 ? null : { art: eintrag.art, idx: idx };
+}
+/* US-139: Beschreibung eines Papierkorb-Eintrags für die Liste. Reine Funktion. */
+function nkPapierkorbHerkunft(eintrag) {
+  if (!eintrag) return "";
+  if (eintrag.typ === "dok") return "Mieterdokument · " + (eintrag.segs || []).join(" / ");
+  return (eintrag.art === "ausgabe" ? "Sonstige Ausgabe" : "Kostenart") + (eintrag.bez ? " · " + eintrag.bez : "") + (eintrag.beleg && eintrag.beleg.jahr ? " · " + eintrag.beleg.jahr : "");
 }
 
 /* US-104: prozentuale Veränderung neu ggü. alt (Vorjahr), auf eine Nachkommastelle gerundet.
@@ -2271,6 +2308,9 @@ function nkSicherungFaellig(letzteIso, jetztIso, tage) {
    Hinzufügen neuer Funktionen. */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    nkPapierkorbEintrag,
+    nkPapierkorbZiel,
+    nkPapierkorbHerkunft,
     NK_ABLAGE,
     nkAblagePfad,
     nkAblageStandardOrdner,

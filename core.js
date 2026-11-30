@@ -142,6 +142,10 @@ const store = {
   _belegListe(art,idx){ const pos=art==='kosten'?state.kosten[idx]:state.ausgaben[idx]; if(!pos) return null; if(!pos.belege) pos.belege=[]; return pos; },
   addBeleg(art,idx,beleg){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.push(beleg); commit(); },
   removeBeleg(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.splice(belegIdx,1); commit(); },
+  // US-139: Papierkorb-Einträge (gelöschte Belege/Mieterdokumente) je Jahrgang.
+  addPapierkorb(e){ if(!state.papierkorb) state.papierkorb=[]; state.papierkorb.push(e); commit(); },
+  removePapierkorb(id){ state.papierkorb=(state.papierkorb||[]).filter(e=>e.id!==id); commit(); },
+  leerePapierkorb(){ state.papierkorb=[]; commit(); },
   toggleSchlussrechnung(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos||!pos.belege[belegIdx]) return; pos.belege[belegIdx].schlussrechnung=!pos.belege[belegIdx].schlussrechnung; commit(); }
 };
 /* US-89: beim ersten Rubriken-Eingriff materialisieren – die effektive Liste am Objekt festschreiben
@@ -181,8 +185,8 @@ function naechsteObjektId(){
   return max+1;
 }
 /* aktives Objekt als reine Daten herausziehen / in `state` laden */
-function snapshot(){ return { objekt:state.objekt, einheiten:state.einheiten, kosten:state.kosten, ausgaben:state.ausgaben||[], zahlung:state.zahlung, abrechnungStatus:state.abrechnungStatus, vorjahr:!!state.vorjahr }; }
-function ladeDaten(d){ state.objekt=d.objekt; state.einheiten=d.einheiten||[]; state.kosten=d.kosten||[]; state.ausgaben=d.ausgaben||[]; state.zahlung=d.zahlung||{}; state.abrechnungStatus=d.abrechnungStatus||"inArbeit"; state.vorjahr=!!d.vorjahr; if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||""; /* US-65: Objektname aus Adresse vorbelegen, danach stabil */ migriereAnkuendigungen(); }
+function snapshot(){ return { objekt:state.objekt, einheiten:state.einheiten, kosten:state.kosten, ausgaben:state.ausgaben||[], papierkorb:state.papierkorb||[], zahlung:state.zahlung, abrechnungStatus:state.abrechnungStatus, vorjahr:!!state.vorjahr }; }
+function ladeDaten(d){ state.objekt=d.objekt; state.einheiten=d.einheiten||[]; state.kosten=d.kosten||[]; state.ausgaben=d.ausgaben||[]; state.papierkorb=d.papierkorb||[]; /* US-139 */ state.zahlung=d.zahlung||{}; state.abrechnungStatus=d.abrechnungStatus||"inArbeit"; state.vorjahr=!!d.vorjahr; if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||""; /* US-65: Objektname aus Adresse vorbelegen, danach stabil */ migriereAnkuendigungen(); }
 /* US-118 AC-2b: beim Laden die drei Alt-Speicher (mhAngekuendigt, stafAngekuendigt,
    idxAnpassungen[].angekuendigt/ankSnapshot) in die vereinte per-MV-Map `ankuendigungen` falten
    und die Alt-Felder entfernen. Idempotent (nkMigrateAnkuendigungen), verlustfrei. */

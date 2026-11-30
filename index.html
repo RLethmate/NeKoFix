@@ -705,6 +705,8 @@
   /* US-138: Beleg-Eingang (Aktionsstreifen-Knopf + Prüfliste) */
   .beleg-aktionsstreifen{gap:8px;}
   .eingang-dlg{width:min(1040px,96vw);}
+  .undo-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;border-radius:8px;padding:8px 14px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:min(640px,92vw);}
+  .undo-toast .linklike{color:#fff;font-weight:600;margin-left:8px;}
   .eingang-liste{margin:0 18px;max-height:60vh;overflow:auto;font-size:13px;}
   .eingang-kopf,.eingang-zeile{display:grid;grid-template-columns:minmax(160px,2fr) 128px minmax(100px,1.2fr) 84px 118px minmax(150px,1.6fr);gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);}
   .eingang-kopf{font-size:11px;color:var(--muted);font-weight:600;}
@@ -1043,6 +1045,8 @@
   <!-- US-135: reiterunabhängiger Aktionsstreifen – die Übernahme betrifft Kostenarten, Sonstige
        Ausgaben UND Mieter-Zahlungen gleichermaßen, gehört also keinem der beiden Reiter allein.
        Sichtbarkeit wird in go() (view-shell.js) an "Kosten" (3) und "Steuer & Belege" (11) geknüpft. -->
+  <!-- US-139: Hinweis mit „Rückgängig" nach dem Löschen (zeigeRueckgaengig, docs.js) -->
+  <div id="undo_toast" class="undo-toast" hidden role="status"><span id="undo_toast_text"></span> <button type="button" id="undo_toast_btn" class="linklike" onclick="rueckgaengigAusfuehren()">Rückgängig</button></div>
   <div id="beleg_aktionsstreifen" class="beleg-aktionsstreifen" hidden>
     <!-- US-138: Beleg-Eingang – Text/Zähler setzt eingangStatusAktualisieren() (docs.js). -->
     <button id="eingang_btn" class="btn-ghost" hidden onclick="eingangEinlesen()">Eingang einlesen</button>
@@ -1237,6 +1241,11 @@
       <summary class="zahlungs-titel" style="cursor:pointer;">Beleg-Übersicht<span id="beleg_uebersicht_fortschritt"></span></summary>
       <p class="hint">Kostenarten werden im Reiter „Kosten" gepflegt – hier siehst du den Gesamtstand über beide Reiter hinweg. Klick auf eine Kostenart springt dorthin.</p>
       <div id="beleg_uebersicht_inhalt"></div>
+    </details>
+    <!-- US-139: Papierkorb des Jahrgangs (renderPapierkorb, view-kosten.js) -->
+    <details class="zahlungs-box" id="papierkorb_box">
+      <summary class="zahlungs-titel" style="cursor:pointer;">Papierkorb<span id="papierkorb_zahl"></span></summary>
+      <div id="papierkorb_inhalt"></div>
     </details>
   </section>
 

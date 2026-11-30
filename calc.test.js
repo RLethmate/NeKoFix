@@ -2513,3 +2513,35 @@ test("US-138: Jahrgänge eines Objekts und Vorschlag aus dem Dateinamen", () => 
   assert.equal(calc.nkEingangVorschlag("Gas-Rechnung.pdf", kosten, "2025").zielKostenId, null); // „gas" zu kurz für sicheren Treffer
   assert.equal(calc.nkEingangVorschlag("Bescheid Muellabfuhr 2025.pdf", kosten, "2025").zielKostenId, 1);
 });
+
+/* ---------- US-139: Papierkorb ---------- */
+test("US-139: Papierkorb-Eintrag, Wiederherstellungsziel und Herkunft", () => {
+  const e = calc.nkPapierkorbEintrag({ id: "x1", typ: "beleg", art: "kosten", posId: 4, bez: "Hauswart", beleg: { dateiname: "a.pdf", jahr: "2025", hash: "h" }, papierkorbName: "a.pdf", geloeschtAm: "2026-11-30" });
+  assert.deepEqual(e, { id: "x1", typ: "beleg", papierkorbName: "a.pdf", geloeschtAm: "2026-11-30", art: "kosten", posId: 4, bez: "Hauswart", beleg: { dateiname: "a.pdf", jahr: "2025", hash: "h" } });
+  const d = { kosten: [{ id: 3 }, { id: 4 }], ausgaben: [{ id: 9 }] };
+  assert.deepEqual(calc.nkPapierkorbZiel(e, d), { art: "kosten", idx: 1 });
+  assert.equal(calc.nkPapierkorbZiel(Object.assign({}, e, { posId: 99 }), d), null); // Position gelöscht -> zurück in den Eingang
+  assert.deepEqual(calc.nkPapierkorbZiel(calc.nkPapierkorbEintrag({ typ: "beleg", art: "ausgabe", posId: 9 }), d), { art: "ausgabe", idx: 0 });
+  assert.equal(calc.nkPapierkorbHerkunft(e), "Kostenart · Hauswart · 2025");
+  const dok = calc.nkPapierkorbEintrag({ id: "x2", typ: "dok", segs: ["EG", "Mieter 1", "2025"], name: "foto.jpg", chronik: [0, 2], mvId: 5 });
+  assert.equal(dok.typ, "dok"); assert.deepEqual(dok.chronik, [0, 2]);
+  assert.equal(calc.nkPapierkorbZiel(dok, d), null);
+  assert.equal(calc.nkPapierkorbHerkunft(dok), "Mieterdokument · EG / Mieter 1 / 2025");
+});
+
+test("US-139: Doppel-Erkennung berücksichtigt den Papierkorb", () => {
+  const objekte = [{ objekt: { id: 1, von: "2025-01-01" }, kosten: [], ausgaben: [], papierkorb: [{ typ: "beleg", papierkorbName: "a.pdf", beleg: { hash: "hp" } }, { typ: "dok", papierkorbName: "f.jpg" }] }];
+  const h = calc.nkObjektBelegHashes(objekte, 1);
+  assert.deepEqual(h.hp, { jahr: "2025", bez: "Papierkorb", dateiname: "a.pdf", papierkorb: true });
+  assert.equal(Object.keys(h).length, 1);
+});
+
+test("US-138/139: Jahreswechsel übernimmt keine Belege und setzt die Beleg-Ampel zurück", () => {
+  const vj = { objekt: { id: 1, von: "2025-01-01", bis: "2025-12-31" }, einheiten: [], kosten: [{ id: 2, bez: "Hauswart", betrag: 100, verfuegbar: "vorhanden", belege: [{ dateiname: "a.pdf", jahr: "2025" }] }], ausgaben: [{ id: 3 }], papierkorb: [{ id: "p" }], zahlung: {} };
+  const neu = calc.nkVorjahrUebernehmen(vj);
+  assert.equal(neu.kosten[0].belege, undefined);
+  assert.equal(neu.kosten[0].verfuegbar, undefined);
+  assert.equal(neu.kosten[0].betrag, 100); // Betrag bleibt als Vorschlag
+  assert.equal(neu.papierkorb, undefined);
+  assert.equal(vj.kosten[0].belege.length, 1); // Vorjahr unverändert
+});

@@ -147,11 +147,22 @@ async function dokOeffnen(ei,mi,encName){ const name=decodeURIComponent(encName)
   try{ const basis=await _dokBasisAktuell(false); const dir=await _dokOrdner(basis,ctx.segs,false); const fh=await dir.getFileHandle(name); const file=await fh.getFile();
     const url=URL.createObjectURL(file); window.open(url,'_blank'); setTimeout(()=>URL.revokeObjectURL(url),60000); }
   catch(e){ alert('Datei nicht gefunden – wurde sie evtl. außerhalb verschoben/gelöscht?'); } }
-async function dokLoeschen(ei,mi,encName){ const name=decodeURIComponent(encName); if(!confirm('Datei „'+name+'“ wirklich löschen?')) return;
-  const ctx=_dokCtx(ei,mi); try{ const basis=await _dokBasisAktuell(false); const dir=await _dokOrdner(basis,ctx.segs,false); await dir.removeEntry(name); }catch(e){}
-  (ctx.m.chronik||[]).forEach(c=>{ if(c.dateien) c.dateien=c.dateien.filter(x=>x!==name); });
-  if(typeof scheduleSave==='function') scheduleSave();
-  dokListe(ei,mi); if(typeof renderMieterVertrag==='function') renderMieterVertrag(); }
+/* US-139: Mieterdokument in den Papierkorb verschieben (statt endgültig löschen); die Chronik-
+   Verweise werden gemerkt und beim Wiederherstellen erneuert. */
+async function dokLoeschen(ei,mi,encName){ const name=decodeURIComponent(encName);
+  const ctx=_dokCtx(ei,mi); if(!ctx) return;
+  let pkName='';
+  try{ const basis=await _dokBasisAktuell(false);
+    if(basis && !(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, {basis:basis, fn:function(){ return dokLoeschen(ei,mi,encName); }}); return; }
+    const dir=await _dokOrdner(basis,ctx.segs,false);
+    pkName=await _dokVerschieben(dir, name, await _papierkorbDir(basis), name);
+  }catch(e){ pkName=''; }
+  const chronik=[]; (ctx.m.chronik||[]).forEach((c,ci)=>{ if(c.dateien && c.dateien.indexOf(name)>=0){ chronik.push(ci); c.dateien=c.dateien.filter(x=>x!==name); } });
+  const eintrag = pkName ? nkPapierkorbEintrag({ id:_papierkorbId(), typ:'dok', segs:ctx.segs, name:name, mvId:ctx.m.id, chronik:chronik, papierkorbName:pkName, geloeschtAm:new Date().toISOString().slice(0,10) }) : null;
+  if(eintrag) store.addPapierkorb(eintrag); else if(typeof scheduleSave==='function') scheduleSave();
+  dokListe(ei,mi); if(typeof renderMieterVertrag==='function') renderMieterVertrag();
+  if(eintrag) zeigeRueckgaengig('„'+name+'" in den Papierkorb verschoben.', function(){ return papierkorbWiederherstellen(eintrag.id); });
+}
 /* US-109: Datei an einen Chronik-Eintrag anhängen (in den Mieter-Ordner schreiben + Namen merken). */
 async function dokChronikAnhang(ei,mi,ci){
   const basis=await _dokBasisAktuell(true); if(!basis) return;
@@ -392,14 +403,32 @@ async function belegOeffnen(art, idx, belegIdx){
     const url=URL.createObjectURL(file); window.open(url,'_blank'); setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){ alert('Datei nicht gefunden – wurde sie evtl. außerhalb verschoben/gelöscht?'); }
 }
+/* US-139: Löschen verschiebt die Datei in <Objektordner>/Papierkorb/ (kein endgültiges Löschen,
+   die File System Access API kennt keinen System-Papierkorb). Statt einer Rückfrage gibt es danach
+   „Rückgängig". Ist die Datei nicht mehr auffindbar (extern verschoben), wird nur die Referenz
+   entfernt – wie bisher, ohne Absturz. */
 async function belegLoeschen(art, idx, belegIdx){
   const pos = art==='kosten' ? store.kosten(idx) : store.ausgabe(idx);
   const beleg = pos && pos.belege && pos.belege[belegIdx]; if(!beleg) return;
-  if(!confirm('Beleg „'+beleg.dateiname+'“ wirklich löschen?')) return;
-  try{ const basis=await _belegBasisVorhanden(); const dir=await _dokOrdner(basis, nkBelegPfad(beleg.jahr), false); await dir.removeEntry(beleg.dateiname); }catch(e){}
+  let pkName='';
+  try{
+    const basis=await _belegBasisVorhanden();
+    if(basis && !(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, {basis:basis, fn:function(){ return belegLoeschen(art, idx, belegIdx); }}); return; }
+    const dir=await _dokOrdner(basis, nkBelegPfad(beleg.jahr), false);
+    pkName=await _dokVerschieben(dir, beleg.dateiname, await _papierkorbDir(basis), beleg.dateiname, beleg.hash);
+  }catch(e){ pkName=''; }
+  ensureIds();
+  const eintrag = pkName ? nkPapierkorbEintrag({ id:_papierkorbId(), typ:'beleg', art:art, posId:pos.id, bez:pos.bez, beleg:nkClone(beleg), papierkorbName:pkName, geloeschtAm:new Date().toISOString().slice(0,10) }) : null;
   store.removeBeleg(art, idx, belegIdx);
+  if(eintrag) store.addPapierkorb(eintrag);
+  _belegNeuZeichnen(art);
+  if(eintrag) zeigeRueckgaengig('„'+beleg.dateiname+'" in den Papierkorb verschoben.', function(){ return papierkorbWiederherstellen(eintrag.id); });
+  else zeigeRueckgaengig('Verweis auf „'+beleg.dateiname+'" entfernt (Datei war nicht mehr im Ordner).', null);
+}
+function _belegNeuZeichnen(art){
   if(art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
   if(art==='kosten' && typeof renderKosten==='function') renderKosten();
+  if(typeof renderPapierkorb==='function') renderPapierkorb();
 }
 function belegSchlussrechnung(art, idx, belegIdx){
   store.toggleSchlussrechnung(art, idx, belegIdx);
@@ -462,6 +491,73 @@ function belegNamenAktualisierenDebounced(art, idx){
   _belegRenameTimer[key]=setTimeout(function(){ belegNamenAktualisieren(art, idx); }, 600);
 }
 
+/* ---------- US-139: Papierkorb ----------
+   Gelöschte Belege/Mieterdokumente liegen in <Objektordner>/Papierkorb/; die Einträge (wohin die
+   Datei zurückgehört) stehen im Jahrgang (state.papierkorb). Wiederherstellen bringt die Datei an
+   ihren Platz zurück; existiert die Position nicht mehr, geht ein Beleg zurück in den Eingang.
+   Endgültig gelöscht wird nur über „Papierkorb leeren…" mit Bestätigung. */
+async function _papierkorbDir(root){ let d=root; for(const s of nkAblagePfad('papierkorb')) d=await d.getDirectoryHandle(s,{create:true}); return d; }
+function _papierkorbId(){ return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7); }
+async function papierkorbWiederherstellen(id){
+  const e=(state.papierkorb||[]).find(x=>x.id===id); if(!e) return;
+  const root=await _belegBasisVorhanden();
+  if(!root){ alert('Kein Objektordner verknüpft – Wiederherstellen nicht möglich.'); return; }
+  if(!(await _dokPerm(root))){ zeigeDokZugriffDialog(root, {basis:root, fn:function(){ return papierkorbWiederherstellen(id); }}); return; }
+  try{
+    const pk=await _papierkorbDir(root);
+    if(e.typ==='beleg'){
+      const ziel=nkPapierkorbZiel(e, snapshot());
+      if(ziel){
+        const dir=await _dokOrdner(root, nkBelegPfad(e.beleg.jahr), true);
+        const name=await _dokVerschieben(pk, e.papierkorbName, dir, e.beleg.dateiname, e.beleg.hash);
+        store.addBeleg(ziel.art, ziel.idx, Object.assign(nkClone(e.beleg), { dateiname:name }));
+        if(ziel.art==='kosten') store.setKostenFeld(ziel.idx,'verfuegbar','vorhanden'); else store.setAusgabeFeld(ziel.idx,'verfuegbar','vorhanden');
+        store.removePapierkorb(id); _belegNeuZeichnen(ziel.art);
+      } else {
+        const name=await _dokVerschieben(pk, e.papierkorbName, await _eingangDir(root,true), e.beleg.originalName||e.beleg.dateiname, e.beleg.hash);
+        store.removePapierkorb(id); if(typeof renderPapierkorb==='function') renderPapierkorb(); eingangStatusAktualisieren();
+        alert('Die Position „'+(e.bez||'')+'" gibt es nicht mehr. Der Beleg liegt wieder im Eingang („'+name+'") und kann neu abgeheftet werden.');
+      }
+    } else {
+      let dir=root; for(const sg of e.segs) dir=await dir.getDirectoryHandle(sg,{create:true});
+      const name=await _dokVerschieben(pk, e.papierkorbName, dir, e.name);
+      state.einheiten.forEach(ein=>(ein.mv||[]).forEach(m=>{ if(m.id!==e.mvId) return; (e.chronik||[]).forEach(ci=>{ const c=(m.chronik||[])[ci]; if(c){ if(!c.dateien) c.dateien=[]; if(c.dateien.indexOf(name)<0) c.dateien.push(name); } }); }));
+      store.removePapierkorb(id);
+      if(typeof renderMieterVertrag==='function') renderMieterVertrag();
+      if(typeof renderPapierkorb==='function') renderPapierkorb();
+    }
+  }catch(err){ alert('Wiederherstellen fehlgeschlagen: '+((err&&err.message)||err)+'\n\nDie Datei bleibt im Papierkorb.'); }
+}
+async function papierkorbOeffnen(id){
+  const e=(state.papierkorb||[]).find(x=>x.id===id); if(!e) return;
+  try{ const root=await _belegBasisVorhanden(); const f=await (await (await _papierkorbDir(root)).getFileHandle(e.papierkorbName)).getFile();
+    const url=URL.createObjectURL(f); window.open(url,'_blank'); setTimeout(()=>URL.revokeObjectURL(url),60000); }
+  catch(err){ alert('Datei nicht gefunden – wurde sie evtl. außerhalb verschoben/gelöscht?'); }
+}
+/* Endgültig löschen – nur die Einträge DIESES Jahrgangs; Dateien anderer Jahrgänge im selben
+   Papierkorb-Ordner bleiben unangetastet. */
+async function papierkorbLeeren(){
+  const liste=state.papierkorb||[]; if(!liste.length) return;
+  if(!confirm(liste.length+' Datei(en) aus dem Papierkorb dieses Jahrgangs endgültig löschen?\n\nDas kann nicht rückgängig gemacht werden.')) return;
+  const root=await _belegBasisVorhanden();
+  if(root){ if(!(await _dokPerm(root))) return;
+    const pk=await _papierkorbDir(root); for(const e of liste){ await pk.removeEntry(e.papierkorbName).catch(()=>{}); } }
+  store.leerePapierkorb(); if(typeof renderPapierkorb==='function') renderPapierkorb();
+}
+/* Kurzer Hinweis unten mit „Rückgängig" (10 s). fn=null: nur Hinweis. */
+let _rueckgaengigTimer=null, _rueckgaengigFn=null;
+function zeigeRueckgaengig(text, fn){
+  const el=document.getElementById('undo_toast'); if(!el) return;
+  _rueckgaengigFn=fn;
+  document.getElementById('undo_toast_text').textContent=text;
+  document.getElementById('undo_toast_btn').hidden=!fn;
+  el.hidden=false; clearTimeout(_rueckgaengigTimer);
+  _rueckgaengigTimer=setTimeout(function(){ el.hidden=true; _rueckgaengigFn=null; }, 10000);
+}
+async function rueckgaengigAusfuehren(){
+  const fn=_rueckgaengigFn; const el=document.getElementById('undo_toast'); if(el) el.hidden=true; _rueckgaengigFn=null;
+  if(fn) await fn();
+}
 /* ---------- US-138: Beleg-Eingang einlesen und abheften ----------
    Der Nutzer legt Belege in <Objektordner>/Eingang/. „Eingang einlesen" (Klick, keine Hintergrund-
    überwachung) liest die Dateien, verschiebt inhaltsgleiche Doppel nach Eingang/Doppelt/ und zeigt
@@ -563,6 +659,7 @@ function renderEingangDialog(){
     if(e.status==='doppelt' || e.status==='nicht_lesbar' || e.ergebnis){
       let txt;
       if(e.ergebnis==='abgeheftet') txt='abgeheftet als „'+e.zielName+'" ('+e.zielText+')';
+      else if(e.ergebnis==='doppelt' && e.fundstelle.papierkorb) txt='liegt bereits im Papierkorb ('+(e.fundstelle.jahr||'')+') als „'+(e.fundstelle.dateiname||'')+'" – dort wiederherstellen; Kopie nach „Eingang/Doppelt" verschoben';
       else if(e.ergebnis==='doppelt') txt='Doppel von „'+(e.fundstelle.dateiname||'')+'"'+(e.fundstelle.bez?' ('+e.fundstelle.bez+(e.fundstelle.jahr?', '+e.fundstelle.jahr:'')+')':'')+' – nach „Eingang/Doppelt" verschoben';
       else if(e.status==='nicht_lesbar') txt='nicht lesbar: '+e.grund+' – bleibt im Eingang';
       else txt=(e.grund||'bleibt im Eingang');
