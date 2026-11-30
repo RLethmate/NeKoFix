@@ -711,6 +711,8 @@
   .eingang-kopf,.eingang-zeile{display:grid;grid-template-columns:minmax(160px,2fr) 128px minmax(100px,1.2fr) 84px 118px minmax(150px,1.6fr);gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);}
   .eingang-kopf{font-size:11px;color:var(--muted);font-weight:600;}
   .eingang-zeile input,.eingang-zeile select{width:100%;min-width:0;}
+  .eingang-feld{display:block;min-width:0;}
+  .eingang-feld.feld-wrap{display:block;}
   .eingang-datei{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .eingang-zeile .eingang-text{grid-column:2 / -1;font-size:12px;color:var(--muted);}
   .eingang-info .eingang-text{grid-column:2 / -1;}
@@ -962,6 +964,7 @@
       <div id="eingangdlg_liste" class="eingang-liste"></div>
       <div class="dlg-foot">
         <button class="btn-ghost" onclick="closeEingangDialog()">Schließen</button>
+        <button class="btn-ghost" id="eingangdlg_alle" hidden onclick="eingangAlleVorschlaegeOk()" title="Alle aus den Belegen erkannten Werte als geprüft übernehmen">Alle Vorschläge übernehmen</button>
         <button class="btn-primary" id="eingangdlg_ok" onclick="eingangAbheften()">Abheften</button>
       </div>
     </div>

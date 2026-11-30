@@ -1423,6 +1423,116 @@ function nkPapierkorbHerkunft(eintrag) {
   return (eintrag.art === "ausgabe" ? "Sonstige Ausgabe" : "Kostenart") + (eintrag.bez ? " · " + eintrag.bez : "") + (eintrag.beleg && eintrag.beleg.jahr ? " · " + eintrag.beleg.jahr : "");
 }
 
+/* ---------- US-140: Belegdaten aus dem Inhalt vorschlagen ----------
+   Nur VORSCHLÄGE (blaue Ecke in der Prüfliste); nicht sicher Erkanntes bleibt leer statt geraten.
+   Alle Funktionen arbeiten auf bereits extrahiertem Text (PDF-Zeilen bzw. XML-Text) und sind rein. */
+const NK_BETRAG_RE = /-?\d{1,3}(?:\.\d{3})+,\d{2}(?!\d)|-?\d+,\d{2}(?!\d)/g;
+const NK_DATUM_DE_ALLE_RE = /(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/g;
+function _nkDatumeInZeile(z) {
+  const out = [];
+  for (const m of String(z).matchAll(NK_DATUM_DE_ALLE_RE)) {
+    const iso = nkParseDatumDE(m[1].padStart(2, "0") + "." + m[2].padStart(2, "0") + "." + m[3]);
+    if (iso) out.push(iso);
+  }
+  return out;
+}
+function _nkEindeutig(werte) { const u = [...new Set(werte)]; return u.length === 1 ? u[0] : ""; }
+/* Erkennung aus PDF-Textzeilen (nkPdfZeilenAusItems). Liefert {datum, lieferant, betrag,
+   zeitraumVon, zeitraumBis}; leere Felder = nicht sicher erkannt.
+   - Betrag: Zeilen mit „Zahlbetrag/zu zahlen/Rechnungsbetrag/Gesamtbetrag/Endbetrag/Bruttobetrag/
+     Gesamtsumme/Summe brutto" (Netto-/Steuerzeilen ohne „brutto" ausgenommen); Betrag in derselben
+     oder der nächsten Zeile. Nur ein eindeutiger Wert gilt.
+   - Datum: „Rechnungsdatum/Belegdatum/Bescheiddatum/Ausstellungsdatum", ersatzweise „Datum";
+     je Stufe nur ein eindeutiger Wert.
+   - Zeitraum: Zeile mit „…zeitraum" und zwei Daten.
+   - Lieferant: unter den ersten 12 Zeilen die erste mit Rechtsform (GmbH, AG, KG, …) bzw.
+     „Stadtwerke/Stadt/Gemeinde/Finanzamt", ohne Empfänger-Anrede (Herr/Frau). */
+function nkBelegTextErkennen(zeilen) {
+  const Z = (zeilen || []).map(z => String(z == null ? "" : z).replace(/\s+/g, " ").trim()).filter(Boolean);
+  const out = { datum: "", lieferant: "", betrag: "", zeitraumVon: "", zeitraumBis: "" };
+  // Betrag
+  const betragKw = /zahlbetrag|zu zahlen|rechnungsbetrag|gesamtbetrag|endbetrag|bruttobetrag|gesamtsumme|summe brutto|betrag brutto/i;
+  const werte = [];
+  Z.forEach((z, i) => {
+    if (!betragKw.test(z)) return;
+    if (/netto|mwst|ust\b|umsatzsteuer|steuer/i.test(z) && !/brutto/i.test(z)) return;
+    let treffer = z.match(NK_BETRAG_RE);
+    if (!treffer && Z[i + 1] && !betragKw.test(Z[i + 1])) treffer = Z[i + 1].match(NK_BETRAG_RE);
+    if (treffer) werte.push(nkParseBetrag(treffer[treffer.length - 1]));
+  });
+  const b = _nkEindeutig(werte.filter(w => isFinite(w) && w !== 0));
+  if (b !== "") out.betrag = b;
+  // Datum
+  for (const kw of [/rechnungsdatum|belegdatum|bescheiddatum|ausstellungsdatum|datum der rechnung/i, /(^|\s)datum\b/i]) {
+    const ds = [];
+    Z.forEach(z => { if (kw.test(z) && !/zeitraum|fällig|faellig|lieferdatum|leistungsdatum/i.test(z)) ds.push(..._nkDatumeInZeile(z).slice(0, 1)); });
+    const d = _nkEindeutig(ds);
+    if (d) { out.datum = d; break; }
+  }
+  // Zeitraum
+  for (const z of Z) {
+    if (!/zeitraum/i.test(z)) continue;
+    const ds = _nkDatumeInZeile(z);
+    if (ds.length >= 2 && ds[0] <= ds[1]) { out.zeitraumVon = ds[0]; out.zeitraumBis = ds[1]; break; }
+  }
+  // Lieferant
+  const rechtsform = /\b(GmbH|mbH|AG|KG|OHG|GbR|UG|e\.\s?K\.|e\.\s?V\.|KGaA|SE)\b|Stadtwerke|\bStadt\b|\bGemeinde\b|Finanzamt/;
+  for (const z of Z.slice(0, 12)) {
+    if (!rechtsform.test(z) || /\b(Herr|Frau|z\.\s?Hd\.?)\b/.test(z)) continue;
+    const teil = z.split(/\s[·|•\-–—]\s|\s{2,}|,\s/).find(t => rechtsform.test(t)) || z;
+    const t = teil.trim();
+    if (t.length >= 3 && t.length <= 60) { out.lieferant = t; break; }
+  }
+  return out;
+}
+function _nkXmlEntities(s) { return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim(); }
+function _nkXmlTag(xml, name) {
+  const m = String(xml || "").match(new RegExp("<(?:[\\w.-]+:)?" + name + "\\b[^>]*>([\\s\\S]*?)</(?:[\\w.-]+:)?" + name + ">"));
+  return m ? m[1] : "";
+}
+function _nkXmlText(xml, pfad) { let t = xml; for (const n of pfad) { t = _nkXmlTag(t, n); if (!t) return ""; } return _nkXmlEntities(t.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")); }
+function _nkCiiDatum(s) { const m = String(s || "").match(/(\d{4})(\d{2})(\d{2})/); return m ? m[1] + "-" + m[2] + "-" + m[3] : ""; }
+/* Erkennung aus strukturierter E-Rechnung: XRechnung/UBL (<Invoice>) oder CII (ZUGFeRD/
+   XRechnung, <CrossIndustryInvoice>). Liefert dasselbe Objekt wie nkBelegTextErkennen oder null,
+   wenn es keine solche Rechnung ist. */
+function nkBelegXmlErkennen(xml) {
+  const x = String(xml || "");
+  const num = s => { const v = parseFloat(String(s).replace(/[^\d.-]/g, "")); return isFinite(v) && String(s).trim() !== "" ? Math.round(v * 100) / 100 : ""; };
+  const isoDatum = s => (/^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : "");
+  if (/<(?:[\w.-]+:)?CrossIndustryInvoice\b/.test(x)) {
+    const periode = _nkXmlTag(x, "BillingSpecifiedPeriod");
+    return {
+      datum: _nkCiiDatum(_nkXmlText(_nkXmlTag(x, "ExchangedDocument"), ["IssueDateTime", "DateTimeString"])),
+      lieferant: _nkXmlText(_nkXmlTag(x, "SellerTradeParty"), ["Name"]),
+      betrag: num(_nkXmlText(x, ["DuePayableAmount"])) !== "" ? num(_nkXmlText(x, ["DuePayableAmount"])) : num(_nkXmlText(x, ["GrandTotalAmount"])),
+      zeitraumVon: _nkCiiDatum(_nkXmlText(periode, ["StartDateTime", "DateTimeString"])),
+      zeitraumBis: _nkCiiDatum(_nkXmlText(periode, ["EndDateTime", "DateTimeString"])),
+    };
+  }
+  if (/<(?:[\w.-]+:)?(Invoice|CreditNote)\b/.test(x) && /IssueDate/.test(x)) {
+    const lieferBlock = _nkXmlTag(x, "AccountingSupplierParty");
+    const periode = _nkXmlTag(x, "InvoicePeriod");
+    const summe = _nkXmlTag(x, "LegalMonetaryTotal");
+    const zahl = num(_nkXmlText(summe, ["PayableAmount"]));
+    return {
+      datum: isoDatum(_nkXmlText(x, ["IssueDate"])),
+      lieferant: _nkXmlText(lieferBlock, ["RegistrationName"]) || _nkXmlText(lieferBlock, ["PartyName", "Name"]),
+      betrag: zahl !== "" ? zahl : num(_nkXmlText(summe, ["TaxInclusiveAmount"])),
+      zeitraumVon: isoDatum(_nkXmlText(periode, ["StartDate"])),
+      zeitraumBis: isoDatum(_nkXmlText(periode, ["EndDate"])),
+    };
+  }
+  return null;
+}
+/* Abrechnungs-/Zurechnungsjahr aus erkannten Werten: Leistungszeitraum (Jahr des Endes) vor
+   Belegdatum vor Fallback (z. B. Rechnung vom Januar 2026 für 2025 -> 2025). Reine Funktion. */
+function nkBelegZieljahr(erkannt, fallbackJahr) {
+  const e = erkannt || {};
+  const bis = String(e.zeitraumBis || "").match(/^(\d{4})/);
+  if (bis) return bis[1];
+  return nkAusgabeJahrVorschlag(e.datum, fallbackJahr);
+}
+
 /* US-104: prozentuale Veränderung neu ggü. alt (Vorjahr), auf eine Nachkommastelle gerundet.
    Liefert null, wenn alt nicht endlich oder 0 ist (kein sinnvoller Bezug). Reine Funktion (Tests). */
 function nkProzentDelta(neu, alt) {
@@ -2308,6 +2418,9 @@ function nkSicherungFaellig(letzteIso, jetztIso, tage) {
    Hinzufügen neuer Funktionen. */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    nkBelegTextErkennen,
+    nkBelegXmlErkennen,
+    nkBelegZieljahr,
     nkPapierkorbEintrag,
     nkPapierkorbZiel,
     nkPapierkorbHerkunft,

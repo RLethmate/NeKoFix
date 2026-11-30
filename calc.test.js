@@ -2545,3 +2545,66 @@ test("US-138/139: Jahreswechsel übernimmt keine Belege und setzt die Beleg-Ampe
   assert.equal(neu.papierkorb, undefined);
   assert.equal(vj.kosten[0].belege.length, 1); // Vorjahr unverändert
 });
+
+/* ---------- US-140: Belegdaten aus dem Inhalt ---------- */
+test("US-140: Erkennung aus PDF-Text – typische Handwerkerrechnung", () => {
+  const zeilen = [
+    "Muster Haustechnik GmbH · Beispielweg 1 · 12345 Musterstadt",
+    "Herrn Max Mustermann",
+    "Musterstr. 10",
+    "12345 Musterstadt",
+    "Rechnung Nr. 2025-0042        Rechnungsdatum: 12.03.2025",
+    "Leistungszeitraum: 01.01.2025 - 28.02.2025",
+    "Wartung Heizungsanlage      400,00",
+    "Summe netto                 400,00",
+    "zzgl. 19 % USt.              76,00",
+    "Gesamtbetrag brutto          476,00 €",
+  ];
+  assert.deepEqual(calc.nkBelegTextErkennen(zeilen), { datum: "2025-03-12", lieferant: "Muster Haustechnik GmbH", betrag: 476, zeitraumVon: "2025-01-01", zeitraumBis: "2025-02-28" });
+});
+
+test("US-140: Erkennung aus PDF-Text – unsichere Werte bleiben leer", () => {
+  // zwei verschiedene Gesamtbeträge, kein Datums-Schlüsselwort, Empfänger mit Rechtsform -> nichts raten
+  const r = calc.nkBelegTextErkennen([
+    "Frau Erika Beispiel GmbH-Verwaltung",
+    "Gesamtbetrag 100,00",
+    "Gesamtbetrag 120,00",
+    "Kassenbon 03.04.2025",
+  ]);
+  assert.deepEqual(r, { datum: "", lieferant: "", betrag: "", zeitraumVon: "", zeitraumBis: "" });
+  // Betrag in der Folgezeile, Tausenderpunkt, Bescheid einer Stadt
+  const g = calc.nkBelegTextErkennen(["Stadt Musterstadt", "Steueramt", "Bescheiddatum 20.01.2025", "Zu zahlender Betrag", "1.234,56 EUR", "Datum 21.01.2025"]);
+  assert.equal(g.lieferant, "Stadt Musterstadt");
+  assert.equal(g.betrag, 1234.56);
+  assert.equal(g.datum, "2025-01-20"); // spezifisches Schlüsselwort vor generischem „Datum"
+  assert.deepEqual(calc.nkBelegTextErkennen([]), { datum: "", lieferant: "", betrag: "", zeitraumVon: "", zeitraumBis: "" });
+  assert.equal(calc.nkBelegTextErkennen(["Muster Haustechnik GmbH - Beispielweg 1 - 12345 Musterstadt"]).lieferant, "Muster Haustechnik GmbH");
+  assert.equal(calc.nkBelegTextErkennen(["Beispiel Bau GmbH – Hauptstr. 2 | 12345 Musterstadt"]).lieferant, "Beispiel Bau GmbH");
+});
+
+test("US-140: Erkennung aus XRechnung (UBL) und ZUGFeRD/CII", () => {
+  const ubl = '<?xml version="1.0"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="x" xmlns:cac="y">' +
+    '<cbc:ID>R-1</cbc:ID><cbc:IssueDate>2026-01-15</cbc:IssueDate>' +
+    '<cac:InvoicePeriod><cbc:StartDate>2025-01-01</cbc:StartDate><cbc:EndDate>2025-12-31</cbc:EndDate></cac:InvoicePeriod>' +
+    '<cac:AccountingSupplierParty><cac:Party><cac:PartyName><cbc:Name>Stadtwerke Beispiel</cbc:Name></cac:PartyName>' +
+    '<cac:PartyLegalEntity><cbc:RegistrationName>Stadtwerke Beispiel GmbH &amp; Co. KG</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>' +
+    '<cac:AccountingCustomerParty><cac:Party><cac:PartyName><cbc:Name>Kunde</cbc:Name></cac:PartyName></cac:Party></cac:AccountingCustomerParty>' +
+    '<cac:LegalMonetaryTotal><cbc:TaxInclusiveAmount currencyID="EUR">1190.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">1190.00</cbc:PayableAmount></cac:LegalMonetaryTotal></ubl:Invoice>';
+  assert.deepEqual(calc.nkBelegXmlErkennen(ubl), { datum: "2026-01-15", lieferant: "Stadtwerke Beispiel GmbH & Co. KG", betrag: 1190, zeitraumVon: "2025-01-01", zeitraumBis: "2025-12-31" });
+  const cii = '<rsm:CrossIndustryInvoice xmlns:rsm="a" xmlns:ram="b" xmlns:udt="c"><rsm:ExchangedDocument><ram:ID>1</ram:ID>' +
+    '<ram:IssueDateTime><udt:DateTimeString format="102">20250312</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>' +
+    '<rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Muster Haustechnik GmbH</ram:Name></ram:SellerTradeParty>' +
+    '<ram:BuyerTradeParty><ram:Name>Kunde</ram:Name></ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>' +
+    '<ram:ApplicableHeaderTradeSettlement><ram:BillingSpecifiedPeriod><ram:StartDateTime><udt:DateTimeString format="102">20250101</udt:DateTimeString></ram:StartDateTime>' +
+    '<ram:EndDateTime><udt:DateTimeString format="102">20250228</udt:DateTimeString></ram:EndDateTime></ram:BillingSpecifiedPeriod>' +
+    '<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:GrandTotalAmount>476.00</ram:GrandTotalAmount><ram:DuePayableAmount>476.00</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>' +
+    '</ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>';
+  assert.deepEqual(calc.nkBelegXmlErkennen(cii), { datum: "2025-03-12", lieferant: "Muster Haustechnik GmbH", betrag: 476, zeitraumVon: "2025-01-01", zeitraumBis: "2025-02-28" });
+  assert.equal(calc.nkBelegXmlErkennen("<html><body>keine Rechnung</body></html>"), null);
+});
+
+test("US-140: Zieljahr – Leistungszeitraum vor Belegdatum vor Fallback", () => {
+  assert.equal(calc.nkBelegZieljahr({ datum: "2026-01-15", zeitraumBis: "2025-12-31" }, "2024"), "2025");
+  assert.equal(calc.nkBelegZieljahr({ datum: "2026-01-15" }, "2024"), "2026");
+  assert.equal(calc.nkBelegZieljahr({}, "2024"), "2024");
+});

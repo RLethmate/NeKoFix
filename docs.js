@@ -616,18 +616,48 @@ async function eingangEinlesen(){
   }
   const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
   const aktJahr=objektJahr(snapshot());
-  const eintraege=klass.map(e=>{
-    if(e.status!=='neu') return e;
-    const jahr0=nkEingangVorschlag(e.name, [], aktJahr).jahr;
-    const d=objekte[jahrgaenge[jahr0]!==undefined ? jahrgaenge[jahr0] : aktivIdx];
-    const v=nkEingangVorschlag(e.name, (d&&d.kosten)||[], aktJahr);
-    return Object.assign(e, { datum:v.datum, jahr:v.jahr, lieferant:'', betrag:'', ziel: v.zielKostenId!=null && jahrgaenge[v.jahr]!==undefined ? ('kosten:'+v.zielKostenId) : '' });
-  });
+  const eintraege=[];
+  for(const e of klass){
+    if(e.status!=='neu'){ eintraege.push(e); continue; }
+    /* US-140: Werte aus dem Inhalt (PDF-Text, XRechnung/ZUGFeRD-XML) als markierte Vorschläge;
+       Dateiname-Datum nur als Rückfall. */
+    let erkannt=null;
+    try{ erkannt=await _belegInhaltErkennen(await (await eingangDir.getFileHandle(e.name)).getFile()); }catch(err){ erkannt=null; }
+    const vName=nkEingangVorschlag(e.name, [], aktJahr);
+    const vorschlag={};
+    const datum = (erkannt&&erkannt.datum) ? (vorschlag.datum=true, erkannt.datum) : vName.datum;
+    const jahr = (erkannt&&(erkannt.zeitraumBis||erkannt.datum)) ? (vorschlag.jahr=true, nkBelegZieljahr(erkannt, aktJahr)) : vName.jahr;
+    const lieferant = (erkannt&&erkannt.lieferant) ? (vorschlag.lieferant=true, erkannt.lieferant) : '';
+    const betrag = (erkannt&&erkannt.betrag!=='' && erkannt.betrag!=null) ? (vorschlag.betrag=true, nkFmtBetrag(erkannt.betrag)) : '';
+    const d=objekte[jahrgaenge[jahr]!==undefined ? jahrgaenge[jahr] : aktivIdx];
+    const vZiel=nkEingangVorschlag(e.name+' '+lieferant, (d&&d.kosten)||[], aktJahr);
+    eintraege.push(Object.assign(e, { datum, jahr, lieferant, betrag, vorschlag,
+      zeitraum: erkannt&&erkannt.zeitraumVon ? (fmtDatum(erkannt.zeitraumVon)+' – '+fmtDatum(erkannt.zeitraumBis)) : '',
+      ziel: vZiel.zielKostenId!=null && jahrgaenge[jahr]!==undefined ? ('kosten:'+vZiel.zielKostenId) : '' }));
+  }
   _eingang={ root, eintraege, fertig:false };
   renderEingangDialog();
   const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=false;
   eingangStatusAktualisieren();
 }
+/* US-140: Text einer Datei für die Erkennung: XML direkt, PDF über pdf.js (lokal aus vendor/,
+   isEvalSupported:false wie beim Techem-Import). Andere Arten (Fotos, Office): keine Erkennung. */
+async function _belegInhaltErkennen(file){
+  const n=String(file.name||'').toLowerCase();
+  if(/\.xml$/.test(n)) return nkBelegXmlErkennen(await file.text());
+  if(!/\.pdf$/.test(n) || typeof nkLadePdfJs!=='function') return null;
+  const lib=await nkLadePdfJs();
+  const doc=await lib.getDocument({ data:new Uint8Array(await file.arrayBuffer()), isEvalSupported:false }).promise;
+  let zeilen=[];
+  for(let p=1; p<=Math.min(doc.numPages, 3); p++){
+    const c=await (await doc.getPage(p)).getTextContent();
+    zeilen=zeilen.concat(nkPdfZeilenAusItems(c.items.map(it=>({ str:it.str, x:it.transform[4], y:it.transform[5], w:it.width||0 }))));
+  }
+  return nkBelegTextErkennen(zeilen);
+}
+function _eingangOffeneVorschlaege(e){ return Object.keys(e.vorschlag||{}).filter(k=>e.vorschlag[k]); }
+function eingangVorschlagOk(i, feld){ if(!_eingang) return; const e=_eingang.eintraege[i]; if(e&&e.vorschlag){ delete e.vorschlag[feld]; renderEingangDialog(); } }
+function eingangAlleVorschlaegeOk(){ if(!_eingang) return; _eingang.eintraege.forEach(e=>{ e.vorschlag={}; }); renderEingangDialog(); }
 function closeEingangDialog(){ const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=true; _eingang=null; eingangStatusAktualisieren(); }
 function _eingangZielOptionen(e, jahrgaenge){
   const opt=(v,t)=>'<option value="'+esc(v)+'"'+(e.ziel===v?' selected':'')+'>'+esc(t)+'</option>';
@@ -654,6 +684,7 @@ function renderEingangDialog(){
     info.textContent='Prüfe die Vorschläge und wähle je Beleg das Ziel. „Abheften" verschiebt die Datei nach „Belege/<Jahr>" und benennt sie nach Datum, Lieferant, Bezeichnung und Betrag. Ohne Ziel bleibt sie im Eingang.';
   }
   if(ok) ok.hidden=_eingang.fertig || !E.some(e=>e.status==='neu');
+  const alle=document.getElementById('eingangdlg_alle'); if(alle) alle.hidden=_eingang.fertig || !E.some(e=>e.status==='neu' && !e.ergebnis && _eingangOffeneVorschlaege(e).length);
   box.innerHTML='<div class="eingang-kopf"><span>Datei</span><span>Datum</span><span>Lieferant</span><span>Betrag (€)</span><span>Jahr</span><span>Ziel</span></div>'+E.map((e,i)=>{
     const datei='<span class="eingang-datei" title="'+esc(e.name)+'">'+esc(e.name)+(e.status==='neu' && !e.ergebnis ? ' <button type="button" class="linklike" onclick="eingangOeffnen('+i+')">öffnen</button>' : '')+'</span>';
     if(e.status==='doppelt' || e.status==='nicht_lesbar' || e.ergebnis){
@@ -667,18 +698,26 @@ function renderEingangDialog(){
     }
     const jahrOpts=jahre.concat(jahre.indexOf(e.jahr)<0 && e.jahr ? [e.jahr] : []).sort().map(j=>'<option value="'+esc(j)+'"'+(j===e.jahr?' selected':'')+'>'+esc(j)+(jahrgaenge[j]===undefined?' (fehlt)':'')+'</option>').join('');
     const warn = jahrgaenge[e.jahr]===undefined ? '<span class="eingang-text">Abrechnungsjahr '+esc(e.jahr||'?')+' noch nicht angelegt – bleibt im Eingang</span>' : '';
+    /* US-140: aus dem Inhalt erkannte Werte tragen die blaue Ecke, bis sie bestätigt (Klick auf
+       die Ecke) oder geändert werden. */
+    const vs=e.vorschlag||{};
+    const wrap=(feld, html)=> vs[feld]
+      ? '<span class="feld-wrap unbestaetigt eingang-feld">'+html+'<button type="button" class="vorschlag-tri" title="Aus dem Beleg erkannt – bitte prüfen. Klick übernimmt den Wert." onclick="eingangVorschlagOk('+i+',\''+feld+'\')"></button></span>'
+      : '<span class="eingang-feld">'+html+'</span>';
+    const offen=_eingangOffeneVorschlaege(e).length ? '<span class="eingang-text">Aus dem Beleg erkannte Werte (blaue Ecke) bitte prüfen und bestätigen'+(e.zeitraum?' · Leistungszeitraum '+esc(e.zeitraum):'')+'</span>' : (e.zeitraum?'<span class="eingang-text">Leistungszeitraum '+esc(e.zeitraum)+'</span>':'');
     return '<div class="eingang-zeile">'+datei+
-      '<input type="date" value="'+esc(e.datum||'')+'" onchange="eingangFeld('+i+',\'datum\',this.value)">'+
-      '<input value="'+esc(e.lieferant||'')+'" placeholder="z. B. Stadtwerke" onchange="eingangFeld('+i+',\'lieferant\',this.value)">'+
-      '<input value="'+esc(e.betrag||'')+'" placeholder="0,00" inputmode="decimal" onchange="eingangFeld('+i+',\'betrag\',this.value)">'+
-      '<select onchange="eingangFeld('+i+',\'jahr\',this.value)">'+jahrOpts+'</select>'+
-      '<select onchange="eingangFeld('+i+',\'ziel\',this.value)">'+_eingangZielOptionen(e, jahrgaenge)+'</select>'+warn+
+      wrap('datum','<input type="date" value="'+esc(e.datum||'')+'" onchange="eingangFeld('+i+',\'datum\',this.value)">')+
+      wrap('lieferant','<input value="'+esc(e.lieferant||'')+'" placeholder="z. B. Stadtwerke" onchange="eingangFeld('+i+',\'lieferant\',this.value)">')+
+      wrap('betrag','<input value="'+esc(e.betrag||'')+'" placeholder="0,00" inputmode="decimal" onchange="eingangFeld('+i+',\'betrag\',this.value)">')+
+      wrap('jahr','<select onchange="eingangFeld('+i+',\'jahr\',this.value)">'+jahrOpts+'</select>')+
+      '<select onchange="eingangFeld('+i+',\'ziel\',this.value)">'+_eingangZielOptionen(e, jahrgaenge)+'</select>'+warn+offen+
     '</div>';
   }).join('');
 }
 function eingangFeld(i, feld, wert){
   if(!_eingang) return; const e=_eingang.eintraege[i]; if(!e) return;
   e[feld]=wert;
+  if(e.vorschlag && e.vorschlag[feld]){ delete e.vorschlag[feld]; if(feld!=='datum' && feld!=='jahr') renderEingangDialog(); } /* geändert = geprüft */
   if(feld==='datum' && /^\d{4}/.test(wert||'')){ e.jahr=String(wert).slice(0,4); }
   if(feld==='datum' || feld==='jahr'){ e.ziel = String(e.ziel||'').indexOf('kosten:')===0 ? '' : e.ziel; renderEingangDialog(); }
 }
@@ -710,6 +749,7 @@ async function eingangAbheften(){
   for(const e of _eingang.eintraege){
     if(e.status!=='neu' || e.ergebnis) continue;
     if(!e.ziel){ e.grund='kein Ziel gewählt – bleibt im Eingang'; continue; }
+    if(_eingangOffeneVorschlaege(e).length){ e.grund='erkannte Werte noch nicht bestätigt – bleibt im Eingang'; continue; } /* US-140: nichts ungeprüft übernehmen */
     const j=jahrgaenge[e.jahr];
     if(j===undefined){ e.grund='Abrechnungsjahr '+(e.jahr||'?')+' noch nicht angelegt – bleibt im Eingang'; continue; }
     const aktiv = j===aktivIdx;
