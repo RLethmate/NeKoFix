@@ -74,16 +74,11 @@ function nkEnergieart(key) { return NK_ENERGIEARTEN.find(e => e.key === key) || 
 function nkDokSegment(s) {
   return String(s == null ? "" : s).replace(/[\/\\:*?"<>|]/g, "_").replace(/\s+/g, " ").trim().slice(0, 80) || "_";
 }
-/* US-109: Ordnerpfad-Segmente je Mieter: Objekt / Einheit / Mieter / Jahr (bereinigt).
-   Ralf-Vorgabe 2026-07-10: Jahr ans Ende – die meisten Mietverhältnisse laufen über mehrere Jahre,
-   ein Jahresordner ganz oben hätte den Mieter-Ordner bei jedem Jahreswechsel dupliziert statt seine
-   Belege fortzuführen. Reine Funktion. */
-function nkDokPfad(objekt, jahr, einheit, mieter) {
-  return [nkDokSegment(objekt), nkDokSegment(einheit), nkDokSegment(mieter), nkDokSegment(jahr || "ohne Jahr")];
-}
-/* Ralf-Vorgabe 2026-07-08 (Datenablage v2): wie nkDokPfad, aber OHNE Objekt-Segment – bei Objekten
-   mit eigenem Stammordner (dokAblageVersion 2) ist das Objekt bereits der Ordner selbst, kein
-   weiteres Unterverzeichnis dafür nötig. Jahr ebenfalls ans Ende (s. o.). Reine Funktion. */
+/* US-109/US-141: Ordnerpfad-Segmente je Mieter innerhalb des Objektordners: Einheit / Mieter /
+   Jahr (bereinigt). Das Objekt IST der Ordner (seit US-141 einziges Ablageschema, der frühere
+   globale Ordner mit Objekt-Segment entfiel). Ralf-Vorgabe 2026-07-10: Jahr ans Ende – die meisten
+   Mietverhältnisse laufen über mehrere Jahre, ein Jahresordner ganz oben hätte den Mieter-Ordner
+   bei jedem Jahreswechsel dupliziert statt seine Belege fortzuführen. Reine Funktion. */
 function nkDokPfadObjekt(jahr, einheit, mieter) {
   return [nkDokSegment(einheit), nkDokSegment(mieter), nkDokSegment(jahr || "ohne Jahr")];
 }
@@ -1280,6 +1275,117 @@ function nkDateiVorschlagAusName(originalName, objektJahrFallback) {
   return out;
 }
 
+/* US-141: feste Unterordner des Objektordners (ein Ordner je Objekt, s. docs.js). Belege selbst
+   liegen in nkBelegPfad(<Jahr>). Reine Daten/Funktion. */
+const NK_ABLAGE = { eingang: ["Eingang"], doppelt: ["Eingang", "Doppelt"], papierkorb: ["Papierkorb"] };
+function nkAblagePfad(art) {
+  return (NK_ABLAGE[art] || []).slice();
+}
+/* US-141: Unterordner, die beim Anlegen/Verknüpfen eines Objektordners sicher vorhanden sein
+   sollen (Belege/<Jahr> entsteht erst beim ersten Beleg eines Jahres). Reine Funktion. */
+function nkAblageStandardOrdner() {
+  return [NK_ABLAGE.eingang, ["Belege"], NK_ABLAGE.papierkorb].map(p => p.slice());
+}
+/* US-138: Dateiname neuer Belege "<JJJJ-MM-TT> <Lieferant> <Bezeichnung> <Betrag>.<ext>"
+   (Ralf-Vorgabe 2026-11-30, z. B. "2025-03-12 Müller Hauswart 480,00.pdf"). Leere Teile
+   entfallen; jeder Teil wird wie ein Ordnername bereinigt (nkDokSegment, ohne "_"-Platzhalter);
+   die Endung kommt klein aus dem Originalnamen. Ganz ohne verwertbare Teile -> bereinigter
+   Originalname. Betrag 0/leer entfällt (ein "0,00" im Namen wäre irreführend). Reine Funktion. */
+function nkBelegDateinameNeu(opts) {
+  opts = opts || {};
+  const ext = (String(opts.originalName || "").match(/\.[^./\\]+$/) || [""])[0].toLowerCase();
+  const teil = s => { const t = nkDokSegment(s); return t === "_" ? "" : t; };
+  const datum = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.datum || "")) ? opts.datum : "";
+  const betrag = (opts.betrag != null && opts.betrag !== "" && isFinite(+opts.betrag) && +opts.betrag !== 0) ? nkFmtBetrag(+opts.betrag) : "";
+  const lieferant = teil(opts.lieferant);
+  let bez = teil(opts.bez);
+  if (bez && lieferant && nkNormName(bez) === nkNormName(lieferant)) bez = "";
+  const kern = [datum, lieferant, bez, betrag].filter(Boolean).join(" ");
+  if (kern) return kern + ext;
+  const titel = teil(nkDateiTitelVorschlag(opts.originalName));
+  return (titel || "Beleg") + ext;
+}
+/* US-138: Namenskollision auflösen, ohne zu überschreiben: "a.pdf" -> "a (2).pdf" -> "a (3).pdf".
+   Vergleich ohne Groß-/Kleinschreibung (macOS/Windows-Dateisysteme unterscheiden sie meist
+   nicht). Reine Funktion. */
+function nkFreierDateiname(name, vorhandene) {
+  const belegt = new Set((vorhandene || []).map(n => String(n).toLowerCase()));
+  if (!belegt.has(String(name).toLowerCase())) return name;
+  const m = String(name).match(/^(.*?)(\.[^.]+)?$/);
+  const stamm = m[1], ext = m[2] || "";
+  for (let i = 2; ; i++) {
+    const kandidat = stamm + " (" + i + ")" + ext;
+    if (!belegt.has(kandidat.toLowerCase())) return kandidat;
+  }
+}
+/* US-138: welche Einträge im Eingang überhaupt als Beleg gelten. Versteckte Systemdateien
+   (".DS_Store", "._…" von macOS, "desktop.ini"/"Thumbs.db" von Windows) und temporäre
+   Browser-Schreibdateien (".crswap") werden ignoriert. Alle übrigen Dateiarten zählen
+   (Ralf-Vorgabe: alle Arten von Belegen). Reine Funktion. */
+function nkEingangDateiRelevant(name) {
+  const n = String(name || "");
+  if (!n || n.charAt(0) === ".") return false;
+  if (/\.crswap$/i.test(n)) return false;
+  return !/^(desktop\.ini|thumbs\.db)$/i.test(n);
+}
+/* US-138: alle Beleg-Hashes eines Objekts über ALLE Jahrgänge (Snapshots mit derselben
+   objekt.id) – Grundlage der Doppel-Erkennung beim Einlesen. Liefert {hash: {jahr, bez,
+   dateiname}} mit der ersten Fundstelle. Reine Funktion. */
+function nkObjektBelegHashes(objekte, objektId) {
+  const out = {};
+  for (const d of (objekte || [])) {
+    if (!d || !d.objekt || d.objekt.id !== objektId) continue;
+    const jahr = nkObjektJahr(d);
+    for (const pos of [].concat(d.kosten || [], d.ausgaben || [])) {
+      for (const b of (pos.belege || [])) {
+        if (b && b.hash && !out[b.hash]) out[b.hash] = { jahr: jahr, bez: pos.bez || "", dateiname: b.dateiname };
+      }
+    }
+  }
+  return out;
+}
+/* US-138: Einträge eines Einlesevorgangs klassifizieren. eintraege: [{name, hash, fehler?}].
+   Ergebnis je Eintrag: status "neu" | "doppelt" (mit fundstelle) | "nicht_lesbar" (mit grund).
+   Doppelt ist ein Eintrag, dessen Hash schon abgeheftet ist ODER der inhaltsgleich zu einem
+   früheren Eintrag desselben Vorgangs ist (der erste bleibt "neu"). Reine Funktion. */
+function nkEingangKlassifizieren(eintraege, bekannteHashes) {
+  const bekannt = bekannteHashes || {};
+  const imVorgang = {};
+  return (eintraege || []).map(e => {
+    if (e.fehler || !e.hash) return Object.assign({}, e, { status: "nicht_lesbar", grund: e.fehler || "Datei konnte nicht gelesen werden" });
+    if (bekannt[e.hash]) return Object.assign({}, e, { status: "doppelt", fundstelle: bekannt[e.hash] });
+    if (imVorgang[e.hash]) return Object.assign({}, e, { status: "doppelt", fundstelle: { jahr: "", bez: "Eingang", dateiname: imVorgang[e.hash] } });
+    imVorgang[e.hash] = e.name;
+    return Object.assign({}, e, { status: "neu" });
+  });
+}
+/* US-138: Jahrgänge eines Objekts (Snapshots mit derselben objekt.id) als {jahr: index in
+   objekte}. Bei mehreren Snapshots desselben Jahres gewinnt der erste. Reine Funktion. */
+function nkObjektJahrgaenge(objekte, objektId) {
+  const out = {};
+  (objekte || []).forEach((d, i) => {
+    if (!d || !d.objekt || d.objekt.id !== objektId) return;
+    const j = nkObjektJahr(d);
+    if (j && out[j] === undefined) out[j] = i;
+  });
+  return out;
+}
+/* US-138: Vorschlag für eine eingelesene Datei aus ihrem Namen: Belegdatum, Zieljahr (Jahr des
+   Belegdatums, sonst Fallback = geöffnetes Jahr) und eine passende Kostenart, wenn deren
+   Bezeichnung oder Dienstleister (normalisiert, mind. 4 Zeichen) im Dateinamen vorkommt.
+   kosten: [{id, bez, dienstleister, typ}]; Heizblöcke zählen mit. Reine Funktion. */
+function nkEingangVorschlag(dateiname, kosten, fallbackJahr) {
+  const datum = nkDatumAusDateiname(dateiname);
+  const jahr = nkAusgabeJahrVorschlag(datum, fallbackJahr);
+  const name = nkNormName(String(dateiname || "").replace(/\.[^.]+$/, "").replace(/[_\-.]+/g, " "));
+  let zielKostenId = null;
+  for (const k of (kosten || [])) {
+    const kandidaten = [k.dienstleister, k.bez].map(nkNormName).filter(s => s && s.length >= 4);
+    if (kandidaten.some(s => name.indexOf(s) >= 0)) { zielKostenId = k.id; break; }
+  }
+  return { datum: datum, jahr: jahr, zielKostenId: zielKostenId };
+}
+
 /* US-104: prozentuale Veränderung neu ggü. alt (Vorjahr), auf eine Nachkommastelle gerundet.
    Liefert null, wenn alt nicht endlich oder 0 ist (kein sinnvoller Bezug). Reine Funktion (Tests). */
 function nkProzentDelta(neu, alt) {
@@ -2165,6 +2271,16 @@ function nkSicherungFaellig(letzteIso, jetztIso, tage) {
    Hinzufügen neuer Funktionen. */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    NK_ABLAGE,
+    nkAblagePfad,
+    nkAblageStandardOrdner,
+    nkBelegDateinameNeu,
+    nkFreierDateiname,
+    nkEingangDateiRelevant,
+    nkObjektBelegHashes,
+    nkEingangKlassifizieren,
+    nkObjektJahrgaenge,
+    nkEingangVorschlag,
     NK_SCHEMA_VERSION,
     NK_SICHERUNG_FORMAT,
     nkSicherungBauen,
@@ -2249,7 +2365,6 @@ if (typeof module !== "undefined" && module.exports) {
     nkHeizkosten,
     nkColLetter,
     nkDokSegment,
-    nkDokPfad,
     nkDokPfadObjekt,
     nkEurProQm,
     nkVerbrauchAusreisser,

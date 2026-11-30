@@ -344,7 +344,7 @@ function belegSpalteHtml(art, idx, pos){
        Stelle und ist schlecht anzuklicken. */
     return '<span class="dok-chip">'+
       '<button type="button" class="row-del" title="Beleg löschen" onclick="belegLoeschen(\''+jsArg(art)+'\','+idx+','+bi+')">×</button> '+
-      esc(b.dateiname)+
+      esc(b.dateiname)+(b.quelle==='eingang'?' <span class="herkunft-badge" title="Über den Beleg-Eingang abgeheftet">aus Eingang</span>':'')+
       ' <button type="button" class="linklike" onclick="belegOeffnen(\''+jsArg(art)+'\','+idx+','+bi+')">öffnen</button>'+sr+'</span>';
   }).join('');
   const status = nkBelegStatus(belege);

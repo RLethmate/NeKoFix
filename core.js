@@ -191,13 +191,10 @@ function migriereAnkuendigungen(){ state.einheiten.forEach(e=>(e.mv||[]).forEach
   delete m.mhAngekuendigt; delete m.stafAngekuendigt;
   (m.idxAnpassungen||[]).forEach(a=>{ if(a){ delete a.angekuendigt; delete a.ankSnapshot; } });
 })); }
-/* Ralf-Vorgabe 2026-07-08: dokAblageVersion markiert das neue, per-Objekt-Stammordner-Schema
-   (docs.js) – nur neu angelegte Objekte bekommen es; ältere/importierte Objekte ohne dieses Feld
-   bleiben beim bisherigen, global geteilten Dokumentenordner (Bestandsschutz, niemand hat noch
-   reale Daten in der neuen Struktur). Kann sich laut Ralf nach weiterem Feedback noch ändern,
-   daher als Versionsnummer statt eines simplen Flags. */
+/* Neues, leeres Objekt. Seit US-141 hat jedes Objekt seinen eigenen Objektordner (docs.js); das
+   frühere Kennzeichen dokAblageVersion entfiel. */
 function makeFreshDaten(){ const von="2025-01-01", bis="2025-12-31"; return {
-  objekt:{ addr:"Neues Objekt", name:"Neues Objekt", von, bis, dokAblageVersion:2 },
+  objekt:{ addr:"Neues Objekt", name:"Neues Objekt", von, bis },
   einheiten:[{ id:1, name:"EG", flaeche:0, personen:1, mv:[{ mieter:"Mieter 1", von, bis, vmonat:0, vmonate:12, vjahr:0, einmal:0, voraus:0, grundmiete:0, stellAnzahl:0, stellPreis:0, bezahlt:{} }] }],
   kosten:[],
   ausgaben:[],

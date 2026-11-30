@@ -1,43 +1,33 @@
-/* NeKoFix – Dokumentenablage je Mieter (US-109), klassisches Script (nach calc.js/core.js/view.js).
-   Speichert Fotos/Belege in ECHTEN Ordnern (File System Access API, nur Chromium). Verzeichnis-
-   Handles werden in IndexedDB persistiert. Kein Backend/Cloud. Anbindung an Chronik-Einträge über
-   c.dateien (Dateinamen).
+/* NeKoFix – Dokumentenablage (US-109, US-131, US-138, US-141), klassisches Script (nach calc.js/
+   core.js/view-*.js). Speichert Belege/Fotos in ECHTEN Ordnern (File System Access API, nur
+   Chromium). Verzeichnis-Handles werden in IndexedDB persistiert. Kein Backend/Cloud.
 
-   Zwei Schemata nebeneinander (Ralf-Vorgabe 2026-07-08, "Datenablage v2"):
-   - v1 (Bestand, kein objekt.dokAblageVersion oder Wert < 2): EIN global gewählter Stammordner
-     (_dokBasis) für ALLE Objekte, Pfad "Objekt/Einheit/Mieter/Jahr" darunter (nkDokPfad). Die JSON
-     ("Speichern unter") landet unabhängig davon an einem frei gewählten Ort (schreibeDatei).
-   - v2 (neu angelegte Objekte ab jetzt, objekt.dokAblageVersion===2): JEDES Objekt bekommt seinen
-     EIGENEN Stammordner (an selbst gewähltem Ort, benannt nach dem Objekt), Pfad "Einheit/Mieter/
-     Jahr" darunter (nkDokPfadObjekt – kein Objekt-Segment mehr, das Objekt IST der Ordner). Die
-     JSON liegt als Kind IN diesem Ordner (dokJsonSpeichern statt schreibeDatei).
-   Umgesetzt nur für künftige Objekte (Bestandsschutz nicht nötig: noch niemand arbeitet mit realen
-   Daten in der alten Struktur). Kann sich laut Ralf nach weiterem Feedback noch ändern – daher eine
-   Versionsnummer statt eines simplen Flags.
+   US-141 (Ralf, 2026-11-30): nur noch EIN Ablageschema – jedes Objekt hat seinen eigenen
+   Objektordner (Handle in IndexedDB unter "objroot:<objektId>"). Der frühere global gewählte
+   Ordner für alle Objekte (v1) entfiel ersatzlos (noch keine Nutzer mit realen Daten). Aufbau:
+     <Objektordner>/NeKoFix-<Objekt>-<Jahr>.json   Objektdatei je Jahrgang
+     <Objektordner>/Eingang/                       Belege zum Einlesen (US-138), Doppel in Eingang/Doppelt
+     <Objektordner>/Belege/<Jahr>/                 abgeheftete Belege (US-131/US-138)
+     <Objektordner>/Papierkorb/                    gelöschte Dateien (US-139)
+     <Objektordner>/<Einheit>/<Mieter>/<Jahr>/     Mieterdokumente (US-109)
    Ralf-Vorgabe 2026-07-10: Jahr steht INNERHALB von Einheit/Mieter statt als oberste Ebene – die
-   meisten Mietverhältnisse laufen über mehrere Jahre, ein Jahresordner ganz oben hätte den Mieter-
-   Ordner bei jedem Jahreswechsel dupliziert statt seine Belege fortzuführen. */
-let _dokBasis = null; /* FileSystemDirectoryHandle, v1 (global) */
-let _dokObjektRootCache = {}; /* {[objektId]: FileSystemDirectoryHandle}, v2 (pro Objekt) */
+   meisten Mietverhältnisse laufen über mehrere Jahre. */
+let _dokObjektRootCache = {}; /* {[objektId]: FileSystemDirectoryHandle} */
 function dokVerfuegbar(){ return typeof window.showDirectoryPicker === 'function'; }
-function dokBasisName(){ return _dokBasis ? _dokBasis.name : ''; }
 function _dokIdb(){ return new Promise((res,rej)=>{ const r=indexedDB.open('nekofix-docs',1);
   r.onupgradeneeded=function(){ r.result.createObjectStore('h'); };
   r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); }; }); }
 async function _dokIdbSet(k,v){ const db=await _dokIdb(); return new Promise((res,rej)=>{ const t=db.transaction('h','readwrite'); t.objectStore('h').put(v,k); t.oncomplete=function(){res();}; t.onerror=function(){rej(t.error);}; }); }
 async function _dokIdbGet(k){ const db=await _dokIdb(); return new Promise((res,rej)=>{ const t=db.transaction('h','readonly'); const q=t.objectStore('h').get(k); q.onsuccess=function(){res(q.result);}; q.onerror=function(){rej(q.error);}; }); }
-async function dokBasisLaden(){ try{ _dokBasis=(await _dokIdbGet('basis'))||null; }catch(e){ _dokBasis=null; } return _dokBasis; }
-/* Ralf-Feedback 2026-07-08: "konnte Datei nicht speichern" beim allerersten Versuch (noch kein
-   Ordner gewählt) – dokBasisWaehlen() öffnete zwar den Ordner-Dialog, brach die eigentliche Aktion
-   (Datei anhängen/hochladen) danach aber ab; man musste ein zweites Mal klicken. Jetzt liefert
-   dokBasisWaehlen() true/false zurück, die Aufrufer machen im selben Zug weiter. */
-async function dokBasisWaehlen(){
-  if(!dokVerfuegbar()){ alert('Die Ordner-Ablage benötigt Chrome, Edge oder Brave (File System Access API).'); return false; }
-  try{ const h=await window.showDirectoryPicker({mode:'readwrite'}); _dokBasis=h; await _dokIdbSet('basis',h); if(typeof renderMieterVertrag==='function') renderMieterVertrag(); return true; }
-  catch(e){ return false; /* vom Nutzer abgebrochen */ }
-}
 async function _dokPerm(h){ if(!h) return false; const o={mode:'readwrite'}; try{ if((await h.queryPermission(o))==='granted') return true; return (await h.requestPermission(o))==='granted'; }catch(e){ return false; } }
-/* ---------- v2: eigener Stammordner je Objekt (Ralf-Vorgabe 2026-07-08) ---------- */
+/* Nur abfragen, nie einen Rechte-Dialog auslösen – für stille Pfade ohne Nutzerklick (z. B. Zähler
+   des Eingangs beim Öffnen eines Reiters). */
+async function _dokPermStill(h){ if(!h) return false; try{ return (await h.queryPermission({mode:'readwrite'}))==='granted'; }catch(e){ return false; } }
+/* US-141: Standard-Unterordner (Eingang, Belege, Papierkorb) anlegen, falls sie fehlen. */
+async function _dokStandardOrdner(root){
+  for(const segs of nkAblageStandardOrdner()){ let d=root; for(const s of segs){ d=await d.getDirectoryHandle(s,{create:true}); } }
+}
+/* ---------- Objektordner je Objekt (Ralf-Vorgabe 2026-07-08, seit US-141 einziges Schema) ---------- */
 function _dokObjektRootKey(objektId){ return 'objroot:'+objektId; }
 async function _dokObjektRootLaden(objektId){ try{ return (await _dokIdbGet(_dokObjektRootKey(objektId)))||null; }catch(e){ return null; } }
 async function _dokObjektRootSetzen(objektId, handle){ await _dokIdbSet(_dokObjektRootKey(objektId), handle); }
@@ -68,6 +58,7 @@ async function _dokOrdnerFuerNamenAnlegen(name){
   let root;
   try{ root=await eltern.getDirectoryHandle(ordnername,{create:true}); }
   catch(e){ alert('Ordner „'+ordnername+'" konnte nicht angelegt werden: '+((e&&e.message)||e)); return null; }
+  try{ await _dokStandardOrdner(root); }catch(e){ /* Unterordner entstehen sonst beim ersten Gebrauch */ }
   return { eltern:eltern, root:root, ordnername:ordnername };
 }
 /* Liefert den Stammordner des übergebenen Objekts (mit Id-Cache); fragt beim allerersten Mal
@@ -87,29 +78,36 @@ async function dokObjektRootSicherstellen(objekt){
   alert('Ordner angelegt: „'+erg.eltern.name+'" / „'+erg.ordnername+'"\n\nDort liegen künftig die Belege und die Objektdatei dieses Objekts.');
   return erg.root;
 }
-/* Liefert den fürs AKTUELLE Objekt zuständigen Stammordner (v2: pro Objekt, v1: global) –
-   Einstiegspunkt, den alle übrigen Funktionen unten nutzen, damit sie nicht selbst zwischen den
-   beiden Schemata unterscheiden müssen. promptWennFehlt=false: nie einen Dialog aufreißen (z. B.
-   beim stillen Nachladen einer Dateiliste); true: bei Bedarf fragen (explizite Nutzeraktion). */
+/* Liefert den Objektordner des AKTUELLEN Objekts. promptWennFehlt=false: nie einen Dialog
+   aufreißen (z. B. beim stillen Nachladen einer Dateiliste); true: bei Bedarf anlegen lassen
+   (explizite Nutzeraktion). */
 async function _dokBasisAktuell(promptWennFehlt){
-  const v2 = state.objekt && (+state.objekt.dokAblageVersion||0)>=2;
-  if(v2){
-    if(!state.objekt.id) return null;
-    let root=_dokObjektRootCache[state.objekt.id] || await _dokObjektRootLaden(state.objekt.id);
-    if(root){ _dokObjektRootCache[state.objekt.id]=root; return root; }
-    return promptWennFehlt ? await dokObjektRootSicherstellen(state.objekt) : null;
-  }
-  if(_dokBasis) return _dokBasis;
-  if(!promptWennFehlt) return null;
-  return (await dokBasisWaehlen()) ? _dokBasis : null;
+  if(!state.objekt) return null;
+  ensureObjektId();
+  let root=_dokObjektRootCache[state.objekt.id] || await _dokObjektRootLaden(state.objekt.id);
+  if(root){ _dokObjektRootCache[state.objekt.id]=root; return root; }
+  return promptWennFehlt ? await dokObjektRootSicherstellen(state.objekt) : null;
+}
+/* US-141: einen BESTEHENDEN Ordner direkt als Objektordner verknüpfen (z. B. nach gelöschtem
+   Browser-Speicher, Browser- oder Rechnerwechsel: Objektdatei aus dem Ordner öffnen, dann den
+   Ordner wieder verknüpfen). Aufruf direkt aus einem Menü-Klick (User Activation für den Picker). */
+async function dokObjektOrdnerVerknuepfen(){
+  if(!dokVerfuegbar()){ alert('Der Objektordner benötigt Chrome, Edge oder Brave (File System Access API).'); return false; }
+  if(!state.objekt) return false;
+  ensureObjektId();
+  let h;
+  try{ h=await window.showDirectoryPicker({mode:'readwrite'}); }catch(e){ return false; /* abgebrochen */ }
+  if(!(await _dokPerm(h))){ alert('Kein Schreibzugriff auf den Ordner „'+h.name+'".'); return false; }
+  try{ await _dokStandardOrdner(h); }catch(e){ alert('Unterordner konnten nicht angelegt werden: '+((e&&e.message)||e)); return false; }
+  _dokObjektRootCache[state.objekt.id]=h; await _dokObjektRootSetzen(state.objekt.id, h);
+  alert('Objektordner verknüpft: „'+h.name+'"\n\nBelege zum Einlesen legst du dort in den Unterordner „Eingang".');
+  if(typeof renderAll==='function') renderAll();
+  eingangStatusAktualisieren();
+  return true;
 }
 function _dokCtx(ei,mi){ const e=state.einheiten[ei], m=e&&e.mv[mi]; if(!m) return null;
   const jahr=(typeof objektJahr==='function')?objektJahr(snapshot()):'';
-  const v2 = state.objekt && (+state.objekt.dokAblageVersion||0)>=2;
-  const segs = v2
-    ? nkDokPfadObjekt(jahr, e.name, m.mieter)
-    : nkDokPfad((state.objekt&&(state.objekt.name||state.objekt.addr))||'', jahr, e.name, m.mieter);
-  return { segs:segs, e:e, m:m }; }
+  return { segs:nkDokPfadObjekt(jahr, e.name, m.mieter), e:e, m:m }; }
 /* Wirft statt still null zurückzugeben – Aufrufer bekommen so eine konkrete, im Alert anzeigbare
    Fehlermeldung statt des immer gleichen "konnte nicht speichern" (Ralf-Feedback 2026-07-08). */
 async function _dokOrdner(basis, segs, create){
@@ -124,7 +122,7 @@ async function dokListe(ei,mi){ const ctx=_dokCtx(ei,mi); if(!ctx) return;
   const box=document.querySelector('.dok-liste[data-mid="'+ctx.m.id+'"]'); if(!box) return;
   if(!dokVerfuegbar()){ box.innerHTML='<span class="hint">Nur in Chrome/Edge/Brave verfügbar.</span>'; return; }
   const basis=await _dokBasisAktuell(false);
-  if(!basis){ box.innerHTML='<span class="hint">Noch kein Dokumentenordner gewählt.</span>'; return; }
+  if(!basis){ box.innerHTML='<span class="hint">Noch kein Objektordner verknüpft.</span>'; return; }
   try{ const dir=await _dokOrdner(basis,ctx.segs,false);
     const namen=[]; for await (const entry of dir.values()){ if(entry.kind==='file') namen.push(entry.name); } namen.sort();
     box.innerHTML = namen.length
@@ -177,13 +175,49 @@ async function nkDateiHash(file){
   const digest = await crypto.subtle.digest('SHA-256', buf);
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2,'0')).join('');
 }
+/* US-138: Namen aller Dateien eines Ordners (für die Kollisionsprüfung nkFreierDateiname). */
+async function _dokDateinamen(dir){ const namen=[]; for await (const [n,h] of dir.entries()){ if(h.kind==='file') namen.push(n); } return namen; }
+/* US-138: Datei schreiben, ohne eine vorhandene zu überschreiben – liefert den tatsächlich
+   verwendeten (ggf. um " (2)" ergänzten) Namen. */
+async function _dokSchreibeFrei(dir, wunschName, inhalt){
+  const name=nkFreierDateiname(wunschName, await _dokDateinamen(dir));
+  const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(inhalt); await w.close();
+  return name;
+}
+/* US-138: Datei verschieben = kopieren, Kopie per Hash prüfen, erst dann das Original löschen
+   (FileSystemHandle.move() ist außerhalb des browsereigenen Speichers nicht verlässlich
+   verfügbar; Kopieren + Löschen ist im Projekt bewährt, s. belegNamenAktualisieren). Schlägt die
+   Prüfung fehl, wird die Kopie entfernt und das Original bleibt unangetastet. Liefert den
+   Zielnamen. erwarteterHash optional (spart ein erneutes Lesen des Originals). */
+async function _dokVerschieben(quellDir, name, zielDir, zielWunschName, erwarteterHash){
+  const datei=await (await quellDir.getFileHandle(name)).getFile();
+  const hash=erwarteterHash || await nkDateiHash(datei);
+  const zielName=await _dokSchreibeFrei(zielDir, zielWunschName, datei);
+  const kopie=await (await zielDir.getFileHandle(zielName)).getFile();
+  if((await nkDateiHash(kopie))!==hash){ await zielDir.removeEntry(zielName).catch(()=>{}); throw new Error('Kopie von „'+name+'" stimmt nicht mit dem Original überein – Original bleibt liegen.'); }
+  await quellDir.removeEntry(name);
+  return zielName;
+}
+/* US-138: Wunsch-Dateiname eines Belegs. Neue Belege (schema 2) heißen
+   "<Datum> <Lieferant> <Bezeichnung> <Betrag>.<ext>" (nkBelegDateinameNeu); ältere Belege behalten
+   ihr Kürzel-Schema (nkBelegDateiname) – Ralf-Vorgabe 2026-11-30: vorhandene nicht umbenennen. */
+function _belegWunschName(art, pos, beleg, belegIdx, jahr){
+  if(beleg.schema===2){
+    return nkBelegDateinameNeu({
+      datum: beleg.belegdatum || (art==='ausgabe' ? pos.datum : '') || '',
+      lieferant: beleg.lieferant || pos.dienstleister || '',
+      bez: pos.bez || '',
+      betrag: (beleg.betrag!=null && beleg.betrag!=='') ? beleg.betrag : pos.betrag,
+      originalName: beleg.originalName || beleg.dateiname,
+    });
+  }
+  return nkBelegDateiname({ zurechnungsjahr:jahr, laufendeNummer:pos.id, belegNr:belegIdx+1, bez:pos.bez, dienstleister:pos.dienstleister||'', betrag:pos.betrag, originalName:beleg.originalName||beleg.dateiname });
+}
 async function belegHochladen(art, idx, file){
   if(!dokVerfuegbar()){ alert('Belege ablegen benötigt Chrome, Edge oder Brave (File System Access API).'); return; }
   ensureIds(); /* Sicherheit: Objekt-/Positions-ID müssen gesetzt sein, bevor sie in Ordner-/Dateinamen einfließen */
   /* Ralf-Vorgabe 2026-07-30: Belege liegen IMMER im Objekt-Stammordner (bei Bedarf selbstständig
-     angelegt) – unabhängig vom v1/v2-Ablageschema der bestehenden Mieter-Dokumente oben. Vorher
-     fragte dies über _dokBasisAktuell bei v1-Objekten (u. a. dem mitgelieferten Demo-Objekt) nach
-     einem generischen, global geteilten Ordner statt selbstständig einen Objektordner anzulegen. */
+     angelegt). */
   const basis=await dokObjektRootSicherstellen(state.objekt); if(!basis) return;
   /* Ralf-Vorgabe 2026-08-06: Schreibzugriff SOFORT nach der Nutzeraktion (Drop/Datei-Auswahl) prüfen,
      VOR der Hash-Berechnung/Duplikat-Prüfung unten – sonst kann die dafür nötige "User Activation"
@@ -197,20 +231,18 @@ async function belegHochladen(art, idx, file){
   /* Ralf-Feedback 2026-07-30: Kostenarten bekommen jetzt ebenfalls ein Dienstleister-Feld (view-
      kosten.js appendKostenRow), damit auch dort abgelegte Belege ein aussagekräftiges Kürzel
      bekommen statt nur "<Jahr>-<Nummer>.pdf" ohne jeden Hinweis auf den Aussteller. */
-  const dienstleister = pos.dienstleister || '';
   /* Ralf-Feedback 2026-07-30: inhaltsgleiche Datei erkennen, BEVOR sie erneut abgelegt wird. */
   const hash = await nkDateiHash(file);
   const dup = nkBelegDuplikat(state.kosten, state.ausgaben, hash);
   if(dup && !confirm('Diese Datei ist inhaltsgleich bereits als „'+dup.dateiname+'" bei „'+dup.bez+'" hinterlegt.\n\nTrotzdem zusätzlich ablegen?')) return;
-  const belegNr = (pos.belege||[]).length + 1; /* 1-basiert, macht den Namen bei mehreren Belegen je Position eindeutig */
-  const name = nkBelegDateiname({ zurechnungsjahr:jahr, laufendeNummer:pos.id, belegNr:belegNr, bez:pos.bez, dienstleister:dienstleister, betrag:pos.betrag, originalName:file.name });
+  /* US-138: neues Namensschema "<Datum> <Lieferant> <Bezeichnung> <Betrag>" (schema 2); das
+     Belegdatum kommt – solange es nicht anders erfasst ist – aus dem Dateinamen. */
+  const beleg = { dateiname:'', jahr:jahr, angehaengtAm:new Date().toISOString().slice(0,10), schlussrechnung:false, hash:hash, originalName:file.name,
+    schema:2, quelle:'ablage', belegdatum:nkDatumAusDateiname(file.name) };
   try{
     const dir=await _dokOrdner(basis, nkBelegPfad(jahr), true);
-    const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(file); await w.close();
-    /* originalName wird mitgespeichert, damit die spätere Live-Umbenennung (belegNamenAktualisieren)
-       weiterhin auf den echten Original-Dateinamen als Vorbelegung zurückgreifen kann, falls
-       Dienstleister leer bleibt – s. nkBelegDateiname. */
-    store.addBeleg(art, idx, { dateiname:name, jahr:jahr, angehaengtAm:new Date().toISOString().slice(0,10), schlussrechnung:false, hash:hash, originalName:file.name });
+    beleg.dateiname = await _dokSchreibeFrei(dir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, jahr), file);
+    store.addBeleg(art, idx, beleg);
     /* Ralf-Feedback 2026-07-30: bestehenden "Beleg"-Status (US-58, VERFUEGBAR) konsistent mitziehen,
        statt zwei getrennte, unsynchronisierte Beleg-Anzeigen zu haben – gilt jetzt für Kostenarten
        UND Sonstige Ausgaben (die Ampel wurde für Ausgaben nachgerüstet, s. renderAusgaben). */
@@ -239,6 +271,7 @@ async function dokZugriffErteilen(){
     return; /* Dialog offen lassen, damit der Hinweis sichtbar bleibt */
   }
   closeDokZugriffDialog();
+  if(typeof retry.fn==='function'){ await retry.fn(); return; } /* US-138: generischer Wiederholungs-Schritt (z. B. Eingang einlesen) */
   await belegHochladen(retry.art, retry.idx, retry.file);
   if(retry.art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
   if(retry.art==='kosten' && typeof renderKosten==='function') renderKosten();
@@ -390,17 +423,30 @@ async function belegNamenAktualisieren(art, idx){
   for(let i=0;i<pos.belege.length;i++){
     const beleg=pos.belege[i];
     const altesJahr=beleg.jahr||jahrAktuell;
-    const neuerName=nkBelegDateiname({ zurechnungsjahr:jahrAktuell, laufendeNummer:pos.id, belegNr:i+1, bez:pos.bez, dienstleister:pos.dienstleister||'', betrag:pos.betrag, originalName:beleg.originalName||beleg.dateiname });
-    if(neuerName===beleg.dateiname && altesJahr===jahrAktuell) continue; /* nichts zu tun */
+    const neuerName=_belegWunschName(art, pos, beleg, i, jahrAktuell);
+    /* schema 2 kann durch den Kollisionszähler " (2)" tragen – gleicher Kern gilt als unverändert. */
+    const kernGleich = beleg.dateiname===neuerName || (beleg.schema===2 && beleg.dateiname.replace(/ \(\d+\)(\.[^.]+)?$/,'$1')===neuerName);
+    if(kernGleich && altesJahr===jahrAktuell) continue; /* nichts zu tun */
     try{
       const altDir=await _dokOrdner(basis, nkBelegPfad(altesJahr), false);
-      const altFh=await altDir.getFileHandle(beleg.dateiname);
-      const datei=await altFh.getFile();
       const neuDir=await _dokOrdner(basis, nkBelegPfad(jahrAktuell), true);
-      const neuFh=await neuDir.getFileHandle(neuerName,{create:true});
-      const w=await neuFh.createWritable(); await w.write(datei); await w.close();
-      if(!(neuerName===beleg.dateiname && altesJahr===jahrAktuell)) await altDir.removeEntry(beleg.dateiname).catch(()=>{});
-      beleg.dateiname=neuerName; beleg.jahr=jahrAktuell; geaendert=true;
+      let zielName;
+      if(beleg.schema===2){
+        /* Kollisionsfrei verschieben; die eigene, noch vorhandene Datei zählt nicht als Kollision. */
+        const datei=await (await altDir.getFileHandle(beleg.dateiname)).getFile();
+        const andere=(await _dokDateinamen(neuDir)).filter(n=>!(altesJahr===jahrAktuell && n===beleg.dateiname));
+        zielName=nkFreierDateiname(neuerName, andere);
+        if(zielName===beleg.dateiname && altesJahr===jahrAktuell) continue;
+        const fh=await neuDir.getFileHandle(zielName,{create:true}); const w=await fh.createWritable(); await w.write(datei); await w.close();
+        await altDir.removeEntry(beleg.dateiname).catch(()=>{});
+      } else {
+        const datei=await (await altDir.getFileHandle(beleg.dateiname)).getFile();
+        const neuFh=await neuDir.getFileHandle(neuerName,{create:true});
+        const w=await neuFh.createWritable(); await w.write(datei); await w.close();
+        await altDir.removeEntry(beleg.dateiname).catch(()=>{});
+        zielName=neuerName;
+      }
+      beleg.dateiname=zielName; beleg.jahr=jahrAktuell; geaendert=true;
     }catch(e){ /* Datei extern verschoben/gelöscht - Name im State bewusst unangetastet lassen */ }
   }
   if(geaendert){ if(typeof scheduleSave==='function') scheduleSave();
@@ -416,7 +462,219 @@ function belegNamenAktualisierenDebounced(art, idx){
   _belegRenameTimer[key]=setTimeout(function(){ belegNamenAktualisieren(art, idx); }, 600);
 }
 
-/* Ralf-Vorgabe 2026-07-08: JSON-Speicherstand ("Speichern unter") bei v2-Objekten als KIND des
+/* ---------- US-138: Beleg-Eingang einlesen und abheften ----------
+   Der Nutzer legt Belege in <Objektordner>/Eingang/. „Eingang einlesen" (Klick, keine Hintergrund-
+   überwachung) liest die Dateien, verschiebt inhaltsgleiche Doppel nach Eingang/Doppelt/ und zeigt
+   eine Prüfliste mit Vorschlägen (Datum, Lieferant, Betrag, Jahr, Ziel-Position). Erst „Abheften"
+   verschiebt die bestätigten Dateien nach Belege/<Jahr>/ (Name: nkBelegDateinameNeu) und hängt sie
+   an die Position – auch in einem anderen, bereits angelegten Jahrgang desselben Objekts.
+   Nicht zugeordnete oder nicht lesbare Dateien bleiben im Eingang. */
+let _eingang = null; /* {root, eintraege:[…], fertig:boolean} */
+async function _eingangDir(root, create){ let d=root; for(const s of nkAblagePfad('eingang')){ d=await d.getDirectoryHandle(s,{create:!!create}); } return d; }
+async function _eingangDateien(root){
+  let dir; try{ dir=await _eingangDir(root,false); }catch(e){ return []; }
+  const out=[]; for await (const [n,h] of dir.entries()){ if(h.kind==='file' && nkEingangDateiRelevant(n)) out.push(n); }
+  return out.sort((a,b)=>a.localeCompare(b,'de'));
+}
+/* Knopf/Zähler im Aktionsstreifen (Reiter Kosten und Steuer & Belege). Fragt den Zugriff nur
+   still ab – ohne erteilten Zugriff erscheint „Eingang prüfen", erst der Klick fordert ihn an. */
+async function eingangStatusAktualisieren(){
+  const btn=document.getElementById('eingang_btn'); if(!btn) return;
+  if(!dokVerfuegbar() || !state.objekt){ btn.hidden=true; return; }
+  btn.hidden=false;
+  const root=await _belegBasisVorhanden();
+  if(!root){ btn.textContent='Beleg-Eingang einrichten'; btn.title='Objektordner anlegen; danach Belege in dessen Unterordner „Eingang" legen'; return; }
+  if(!(await _dokPermStill(root))){ btn.textContent='Eingang prüfen'; btn.title='Zugriff auf den Objektordner „'+root.name+'" erteilen und den Eingang einlesen'; return; }
+  const n=(await _eingangDateien(root)).length;
+  btn.textContent = n ? 'Eingang einlesen ('+n+')' : 'Eingang leer';
+  btn.title = n ? (n+' Datei(en) im Ordner „'+root.name+' / Eingang" – einlesen und abheften') : ('Lege Belege in den Ordner „'+root.name+' / Eingang", dann hier einlesen');
+}
+async function eingangEinlesen(){
+  if(!dokVerfuegbar()){ alert('Der Beleg-Eingang benötigt Chrome, Edge oder Brave (File System Access API).'); return; }
+  ensureIds();
+  const root=await dokObjektRootSicherstellen(state.objekt); if(!root) return;
+  if(!(await _dokPerm(root))){ zeigeDokZugriffDialog(root, {basis:root, fn:eingangEinlesen}); return; }
+  let eingangDir;
+  try{ eingangDir=await _eingangDir(root,true); }catch(e){ alert('Ordner „Eingang" konnte nicht angelegt werden: '+((e&&e.message)||e)); return; }
+  const namen=await _eingangDateien(root);
+  /* Hash und Lesbarkeit je Datei */
+  const roh=[];
+  for(const name of namen){
+    try{
+      const f=await (await eingangDir.getFileHandle(name)).getFile();
+      if(!f.size){ roh.push({name, hash:'', fehler:'leere Datei'}); continue; }
+      roh.push({name, hash:await nkDateiHash(f)});
+    }catch(e){ roh.push({name, hash:'', fehler:(e&&e.message)||'nicht lesbar'}); }
+  }
+  objekte[aktivIdx]=snapshot();
+  const klass=nkEingangKlassifizieren(roh, nkObjektBelegHashes(objekte, state.objekt.id));
+  /* Doppel sofort nach Eingang/Doppelt verschieben (Ralf-Vorgabe 2026-11-30). */
+  let doppelDir=null;
+  for(const e of klass){
+    if(e.status!=='doppelt') continue;
+    try{
+      if(!doppelDir){ doppelDir=root; for(const s of nkAblagePfad('doppelt')) doppelDir=await doppelDir.getDirectoryHandle(s,{create:true}); }
+      e.zielName=await _dokVerschieben(eingangDir, e.name, doppelDir, e.name, e.hash);
+      e.ergebnis='doppelt';
+    }catch(err){ e.ergebnis='fehler'; e.grund='Doppel konnte nicht verschoben werden: '+((err&&err.message)||err); }
+  }
+  const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
+  const aktJahr=objektJahr(snapshot());
+  const eintraege=klass.map(e=>{
+    if(e.status!=='neu') return e;
+    const jahr0=nkEingangVorschlag(e.name, [], aktJahr).jahr;
+    const d=objekte[jahrgaenge[jahr0]!==undefined ? jahrgaenge[jahr0] : aktivIdx];
+    const v=nkEingangVorschlag(e.name, (d&&d.kosten)||[], aktJahr);
+    return Object.assign(e, { datum:v.datum, jahr:v.jahr, lieferant:'', betrag:'', ziel: v.zielKostenId!=null && jahrgaenge[v.jahr]!==undefined ? ('kosten:'+v.zielKostenId) : '' });
+  });
+  _eingang={ root, eintraege, fertig:false };
+  renderEingangDialog();
+  const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=false;
+  eingangStatusAktualisieren();
+}
+function closeEingangDialog(){ const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=true; _eingang=null; eingangStatusAktualisieren(); }
+function _eingangZielOptionen(e, jahrgaenge){
+  const opt=(v,t)=>'<option value="'+esc(v)+'"'+(e.ziel===v?' selected':'')+'>'+esc(t)+'</option>';
+  let h=opt('', '— im Eingang lassen —');
+  const j=jahrgaenge[e.jahr]; if(j===undefined) return h;
+  const d = j===aktivIdx ? snapshot() : objekte[j];
+  h+=opt('ausgabe', 'Sonstige Ausgabe (neu anlegen)');
+  const ks=(d.kosten||[]).filter(k=>k.id!=null);
+  if(ks.length) h+='<optgroup label="Kostenart">'+ks.map(k=>opt('kosten:'+k.id, k.bez||'(ohne Bezeichnung)')).join('')+'</optgroup>';
+  return h;
+}
+function renderEingangDialog(){
+  const box=document.getElementById('eingangdlg_liste'), info=document.getElementById('eingangdlg_info'), ok=document.getElementById('eingangdlg_ok');
+  if(!box || !_eingang) return;
+  const E=_eingang.eintraege;
+  objekte[aktivIdx]=snapshot();
+  const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
+  const jahre=Object.keys(jahrgaenge).sort();
+  const zaehl=st=>E.filter(e=>(e.ergebnis||e.status)===st).length;
+  if(!E.length){ info.textContent='Der Eingang ist leer. Lege Belege in den Ordner „'+_eingang.root.name+' / Eingang" und lies ihn dann erneut ein.'; box.innerHTML=''; if(ok) ok.hidden=true; return; }
+  if(_eingang.fertig){
+    info.textContent='Ergebnis: '+zaehl('abgeheftet')+' abgeheftet, '+E.filter(e=>e.status==='neu' && e.ergebnis!=='abgeheftet').length+' im Eingang verblieben, '+zaehl('doppelt')+' als Doppel nach „Eingang/Doppelt" verschoben, '+zaehl('nicht_lesbar')+' nicht lesbar.';
+  } else {
+    info.textContent='Prüfe die Vorschläge und wähle je Beleg das Ziel. „Abheften" verschiebt die Datei nach „Belege/<Jahr>" und benennt sie nach Datum, Lieferant, Bezeichnung und Betrag. Ohne Ziel bleibt sie im Eingang.';
+  }
+  if(ok) ok.hidden=_eingang.fertig || !E.some(e=>e.status==='neu');
+  box.innerHTML='<div class="eingang-kopf"><span>Datei</span><span>Datum</span><span>Lieferant</span><span>Betrag (€)</span><span>Jahr</span><span>Ziel</span></div>'+E.map((e,i)=>{
+    const datei='<span class="eingang-datei" title="'+esc(e.name)+'">'+esc(e.name)+(e.status==='neu' && !e.ergebnis ? ' <button type="button" class="linklike" onclick="eingangOeffnen('+i+')">öffnen</button>' : '')+'</span>';
+    if(e.status==='doppelt' || e.status==='nicht_lesbar' || e.ergebnis){
+      let txt;
+      if(e.ergebnis==='abgeheftet') txt='abgeheftet als „'+e.zielName+'" ('+e.zielText+')';
+      else if(e.ergebnis==='doppelt') txt='Doppel von „'+(e.fundstelle.dateiname||'')+'"'+(e.fundstelle.bez?' ('+e.fundstelle.bez+(e.fundstelle.jahr?', '+e.fundstelle.jahr:'')+')':'')+' – nach „Eingang/Doppelt" verschoben';
+      else if(e.status==='nicht_lesbar') txt='nicht lesbar: '+e.grund+' – bleibt im Eingang';
+      else txt=(e.grund||'bleibt im Eingang');
+      return '<div class="eingang-zeile eingang-info eingang-'+esc(e.ergebnis||e.status)+'">'+datei+'<span class="eingang-text">'+esc(txt)+'</span></div>';
+    }
+    const jahrOpts=jahre.concat(jahre.indexOf(e.jahr)<0 && e.jahr ? [e.jahr] : []).sort().map(j=>'<option value="'+esc(j)+'"'+(j===e.jahr?' selected':'')+'>'+esc(j)+(jahrgaenge[j]===undefined?' (fehlt)':'')+'</option>').join('');
+    const warn = jahrgaenge[e.jahr]===undefined ? '<span class="eingang-text">Abrechnungsjahr '+esc(e.jahr||'?')+' noch nicht angelegt – bleibt im Eingang</span>' : '';
+    return '<div class="eingang-zeile">'+datei+
+      '<input type="date" value="'+esc(e.datum||'')+'" onchange="eingangFeld('+i+',\'datum\',this.value)">'+
+      '<input value="'+esc(e.lieferant||'')+'" placeholder="z. B. Stadtwerke" onchange="eingangFeld('+i+',\'lieferant\',this.value)">'+
+      '<input value="'+esc(e.betrag||'')+'" placeholder="0,00" inputmode="decimal" onchange="eingangFeld('+i+',\'betrag\',this.value)">'+
+      '<select onchange="eingangFeld('+i+',\'jahr\',this.value)">'+jahrOpts+'</select>'+
+      '<select onchange="eingangFeld('+i+',\'ziel\',this.value)">'+_eingangZielOptionen(e, jahrgaenge)+'</select>'+warn+
+    '</div>';
+  }).join('');
+}
+function eingangFeld(i, feld, wert){
+  if(!_eingang) return; const e=_eingang.eintraege[i]; if(!e) return;
+  e[feld]=wert;
+  if(feld==='datum' && /^\d{4}/.test(wert||'')){ e.jahr=String(wert).slice(0,4); }
+  if(feld==='datum' || feld==='jahr'){ e.ziel = String(e.ziel||'').indexOf('kosten:')===0 ? '' : e.ziel; renderEingangDialog(); }
+}
+async function eingangOeffnen(i){
+  if(!_eingang) return; const e=_eingang.eintraege[i]; if(!e) return;
+  try{ const dir=await _eingangDir(_eingang.root,false); const f=await (await dir.getFileHandle(e.name)).getFile();
+    const url=URL.createObjectURL(f); window.open(url,'_blank'); setTimeout(()=>URL.revokeObjectURL(url),60000); }
+  catch(err){ alert('Datei nicht gefunden – wurde sie evtl. außerhalb verschoben/gelöscht?'); }
+}
+/* Nächste freie Positions-ID eines (nicht aktiven) Jahrgangs – gleiche Logik wie ensureIds(). */
+function _naechstePosId(d){ let max=0; const b=o=>{ if(o&&o.id>max) max=o.id; };
+  (d.einheiten||[]).forEach(e=>{ b(e); (e.mv||[]).forEach(b); }); (d.kosten||[]).forEach(b); (d.ausgaben||[]).forEach(b); return max+1; }
+/* Änderung an einem NICHT aktiven Jahrgang: auf den Arbeitsstand UND den gespeicherten Stand
+   anwenden, damit ein späteres „Verwerfen" beim Wechsel in dieses Jahr die Zuordnung der bereits
+   verschobenen Datei nicht verliert. War der Jahrgang sauber gespeichert, bleibt er es. */
+function _jahrgangAendern(j, fn){
+  const sauber = savedSigs[j]===nkSig(objekte[j]);
+  fn(objekte[j]); if(savedData[j]) fn(savedData[j]);
+  if(sauber) savedSigs[j]=nkSig(objekte[j]);
+}
+async function eingangAbheften(){
+  if(!_eingang || _eingang.fertig) return;
+  const root=_eingang.root;
+  if(!(await _dokPerm(root))){ zeigeDokZugriffDialog(root, {basis:root, fn:async function(){ const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=false; await eingangAbheften(); }}); return; }
+  let eingangDir; try{ eingangDir=await _eingangDir(root,false); }catch(e){ alert('Ordner „Eingang" nicht gefunden.'); return; }
+  objekte[aktivIdx]=snapshot();
+  const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
+  const heute=new Date().toISOString().slice(0,10);
+  for(const e of _eingang.eintraege){
+    if(e.status!=='neu' || e.ergebnis) continue;
+    if(!e.ziel){ e.grund='kein Ziel gewählt – bleibt im Eingang'; continue; }
+    const j=jahrgaenge[e.jahr];
+    if(j===undefined){ e.grund='Abrechnungsjahr '+(e.jahr||'?')+' noch nicht angelegt – bleibt im Eingang'; continue; }
+    const aktiv = j===aktivIdx;
+    const d = aktiv ? snapshot() : objekte[j];
+    const betrag = String(e.betrag||'').trim() ? nkParseBetrag(e.betrag) : '';
+    const beleg = { dateiname:'', jahr:e.jahr, angehaengtAm:heute, schlussrechnung:false, hash:e.hash, originalName:e.name,
+      schema:2, quelle:'eingang', belegdatum:e.datum||'', lieferant:String(e.lieferant||'').trim(), betrag:betrag };
+    let art, pos, kIdx=-1, neueAusgabe=null;
+    if(e.ziel==='ausgabe'){
+      art='ausgabe';
+      neueAusgabe=Object.assign(nkAusgabeNeu(e.jahr), { herkunft:'beleg', bez:nkDateiVorschlagAusName(e.name, e.jahr).bez, datum:e.datum||'', dienstleister:beleg.lieferant, betrag:betrag===''?0:betrag, zurechnungsjahr:e.jahr });
+      pos=neueAusgabe;
+    } else {
+      art='kosten';
+      const kid=+String(e.ziel).slice(7);
+      kIdx=(d.kosten||[]).findIndex(k=>k.id===kid); pos=d.kosten[kIdx];
+      if(!pos){ e.grund='Kostenart nicht mehr vorhanden – bleibt im Eingang'; continue; }
+    }
+    try{
+      const zielDir=await _dokOrdner(root, nkBelegPfad(e.jahr), true);
+      e.zielName=await _dokVerschieben(eingangDir, e.name, zielDir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, e.jahr), e.hash);
+    }catch(err){ e.grund='konnte nicht verschoben werden: '+((err&&err.message)||err)+' – bleibt im Eingang'; continue; }
+    beleg.dateiname=e.zielName;
+    e.zielText=(art==='ausgabe'?'Sonstige Ausgabe':(pos.bez||'Kostenart'))+', '+e.jahr;
+    if(aktiv){
+      if(art==='ausgabe'){ store.addAusgabePos(neueAusgabe); ensureIds(); const idx=state.ausgaben.length-1; store.addBeleg('ausgabe', idx, beleg); store.setAusgabeFeld(idx,'verfuegbar','vorhanden'); }
+      else { store.addBeleg('kosten', kIdx, beleg); store.setKostenFeld(kIdx,'verfuegbar','vorhanden'); }
+    } else {
+      const neueId = art==='ausgabe' ? _naechstePosId(objekte[j]) : null;
+      _jahrgangAendern(j, function(dd){
+        if(art==='ausgabe'){ if(!dd.ausgaben) dd.ausgaben=[]; dd.ausgaben.push(Object.assign(nkClone(neueAusgabe), { id:neueId, belege:[nkClone(beleg)], verfuegbar:'vorhanden' })); }
+        else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
+      });
+    }
+    e.ergebnis='abgeheftet';
+  }
+  _eingang.fertig=true;
+  saveState();
+  if(typeof renderAll==='function') renderAll();
+  renderEingangDialog();
+  eingangStatusAktualisieren();
+}
+/* US-141: „Speichern" schreibt die Objektdatei zusätzlich in den Objektordner, wenn er verknüpft
+   ist. Aufruf aus speichern() (Nutzeraktion: Menü oder Strg+S) – fehlt der Zugriff, wird er dort
+   angefragt; ohne Ordner bleibt es still beim Speichern im Browser. daten/idx werden beim Aufruf
+   festgehalten: speichern() läuft auch unmittelbar vor einem Objektwechsel (switchObjekt), das
+   asynchrone Schreiben darf dann nicht schon das neue Objekt erwischen. */
+async function dokJsonAutoSpeichern(daten, idx){
+  if(!dokVerfuegbar() || !daten || !daten.objekt || !daten.objekt.id) return { ok:false, grund:'kein-ordner' };
+  const oid=daten.objekt.id;
+  const root=_dokObjektRootCache[oid] || await _dokObjektRootLaden(oid);
+  if(!root) return { ok:false, grund:'kein-ordner' };
+  _dokObjektRootCache[oid]=root;
+  if(!(await _dokPerm(root))) return { ok:false, grund:'kein-zugriff', ordner:root.name };
+  const dateiname=nkObjektDateiname(daten);
+  try{
+    const fh=await root.getFileHandle(dateiname,{create:true}); const w=await fh.createWritable(); await w.write(JSON.stringify(daten,null,2)); await w.close();
+    if(objekte[idx] && objekte[idx].objekt && objekte[idx].objekt.id===oid) dateiSigs[idx]=nkSig(daten);
+    return { ok:true, dateiname:dateiname, ordner:root.name };
+  }catch(e){ return { ok:false, grund:'fehler', ordner:root.name, fehler:(e&&e.message)||String(e) }; }
+}
+/* Ralf-Vorgabe 2026-07-08: JSON-Speicherstand ("Speichern unter") als KIND des
    Objekt-Stammordners ablegen statt an einem beliebigen, unabhängigen Ort (showSaveFilePicker) –
    siehe speichernUnter() in view-shell.js. Legt den Stammordner bei Bedarf gleich mit an. */
 async function dokJsonSpeichern(objekt, dateiname, jsonText){
@@ -431,8 +689,8 @@ async function dokJsonSpeichern(objekt, dateiname, jsonText){
    (verschieben, nicht nur kopieren – Original wird nach vollständig erfolgreichem Kopieren
    geleert, damit nicht zwei Stände parallel existieren). Bricht der Kopiervorgang irgendwo ab,
    bleibt der bisherige Ordner unangetastet aktiv – es wird NIE gelöscht, bevor nicht alles
-   vollständig kopiert ist. v2: zieht NUR den Ordner des aktuellen Objekts um (eigener Ort, gleicher
-   Name im neuen Elternordner); v1: weiterhin der EINE globale Stammordner für alle Objekte. */
+   vollständig kopiert ist. Zieht den Ordner des aktuellen Objekts um (gleicher Name im neuen
+   Elternordner). */
 async function _dokKopiereRekursiv(quelle, ziel){
   for await (const [name, handle] of quelle.entries()){
     if(handle.kind==='directory'){
@@ -454,34 +712,29 @@ async function _dokLoescheInhalt(dir){
    dass vorher ein blockierender nativer Dialog die Aktivierung verstreichen lässt. */
 async function dokOrdnerUmziehen(){
   if(!dokVerfuegbar()){ alert('Die Ordner-Ablage benötigt Chrome, Edge oder Brave (File System Access API).'); return; }
-  const v2 = state.objekt && (+state.objekt.dokAblageVersion||0)>=2;
   const quelle = await _dokBasisAktuell(false);
-  if(!quelle){ alert('Es ist noch kein Dokumentenordner gewählt – nichts zum Umziehen.'); await _dokBasisAktuell(true); return; }
-  const bezeichnung = v2 ? ('„'+quelle.name+'" (Objekt „'+(state.objekt.name||state.objekt.addr)+'")') : ('„'+quelle.name+'"');
+  if(!quelle){ alert('Für dieses Objekt ist noch kein Objektordner verknüpft – nichts zum Umziehen.'); return; }
+  const bezeichnung = '„'+quelle.name+'" (Objekt „'+(state.objekt.name||state.objekt.addr)+'")';
   openBestaetigDialog(
     'Objektordner umziehen',
     'Alle Dateien aus '+bezeichnung+' in einen neuen Ordner verschieben?\n\nDanach ist der neue Ordner aktiv; der bisherige wird geleert.',
     'Ordner wählen',
-    function(){ return _dokOrdnerUmziehenWeiter(quelle, v2, bezeichnung); }
+    function(){ return _dokOrdnerUmziehenWeiter(quelle, bezeichnung); }
   );
 }
-async function _dokOrdnerUmziehenWeiter(quelle, v2, bezeichnung){
+async function _dokOrdnerUmziehenWeiter(quelle, bezeichnung){
   let elternOderZiel;
   try{ elternOderZiel=await window.showDirectoryPicker({mode:'readwrite'}); }catch(e){ return {ok:false}; /* vom Nutzer abgebrochen, Dialog bleibt offen */ }
   if(!(await _dokPerm(quelle))){ alert('Kein Schreibzugriff auf den bisherigen Ordner '+bezeichnung+' – Umzug abgebrochen, nichts wurde verändert.'); return {ok:false}; }
   if(!(await _dokPerm(elternOderZiel))){ alert('Kein Schreibzugriff auf den neu gewählten Ordner „'+elternOderZiel.name+'" – Umzug abgebrochen, nichts wurde verändert.'); return {ok:false}; }
   try{
-    let ziel=elternOderZiel;
-    if(v2){
-      /* v2: der gewählte Ordner ist der neue ELTERNORDNER, der Objektordner (gleicher Name wie
-         bisher) wird darin neu angelegt – konsistent mit dokObjektRootSicherstellen(). */
-      ziel=await elternOderZiel.getDirectoryHandle(quelle.name,{create:true});
-    }
+    /* Der gewählte Ordner ist der neue ELTERNORDNER, der Objektordner (gleicher Name wie bisher)
+       wird darin neu angelegt – konsistent mit dokObjektRootSicherstellen(). */
+    const ziel=await elternOderZiel.getDirectoryHandle(quelle.name,{create:true});
     await _dokKopiereRekursiv(quelle, ziel);
     await _dokLoescheInhalt(quelle);
     const alterName=quelle.name;
-    if(v2){ _dokObjektRootCache[state.objekt.id]=ziel; await _dokObjektRootSetzen(state.objekt.id, ziel); }
-    else { _dokBasis=ziel; await _dokIdbSet('basis', ziel); }
+    _dokObjektRootCache[state.objekt.id]=ziel; await _dokObjektRootSetzen(state.objekt.id, ziel);
     alert('Umzug abgeschlossen: „'+alterName+'" → „'+ziel.name+'".');
     if(typeof renderMieterVertrag==='function') renderMieterVertrag();
     return {ok:true};
@@ -490,5 +743,3 @@ async function _dokOrdnerUmziehenWeiter(quelle, v2, bezeichnung){
     return {ok:false};
   }
 }
-/* Basisordner-Handle beim Laden wiederherstellen (persistiert). */
-dokBasisLaden();

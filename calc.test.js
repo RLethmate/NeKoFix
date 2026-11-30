@@ -1830,7 +1830,7 @@ test("nkVerbrauchAusreisser: auffällig niedriger Verbrauch je Einheit (US-105)"
   assert.equal(calc.nkVerbrauchAusreisser(E,[{bez:"Grundsteuer",schluessel:"flaeche"}]).length,0);
 });
 
-test("nkDokSegment / nkDokPfad: dateisystem-sichere Ordnernamen (US-109)", () => {
+test("nkDokSegment: dateisystem-sichere Ordnernamen (US-109)", () => {
   assert.equal(calc.nkDokSegment("EG links"), "EG links");
   assert.ok(!/[\/\\:*?"<>|]/.test(calc.nkDokSegment('A/B:C*?"<>|'))); // keine verbotenen Zeichen mehr
   assert.equal(calc.nkDokSegment("A/B"), "A_B");
@@ -1839,10 +1839,8 @@ test("nkDokSegment / nkDokPfad: dateisystem-sichere Ordnernamen (US-109)", () =>
   assert.equal(calc.nkDokSegment(null), "_");
   // Ralf-Vorgabe 2026-07-10: Jahr ans Ende (Objekt/Einheit/Mieter/Jahr) – Mieter bleiben oft mehrere
   // Jahre, ein Jahresordner ganz oben hätte ihren Beleg-Ordner sonst jedes Jahr neu aufgespalten.
-  assert.deepEqual(calc.nkDokPfad("Lindenhof","2025","EG links","Familie Brandt"), ["Lindenhof","EG links","Familie Brandt","2025"]);
-  assert.deepEqual(calc.nkDokPfad("Haus/1","","E1","M1"), ["Haus_1","E1","M1","ohne Jahr"]); // leeres Jahr -> Platzhalter
 });
-test("nkDokPfadObjekt: wie nkDokPfad ohne Objekt-Segment (Datenablage v2, US-109)", () => {
+test("nkDokPfadObjekt: Einheit/Mieter/Jahr im Objektordner (US-109, US-141)", () => {
   assert.deepEqual(calc.nkDokPfadObjekt("2025","EG links","Familie Brandt"), ["EG links","Familie Brandt","2025"]);
   assert.deepEqual(calc.nkDokPfadObjekt("","E1","M1"), ["E1","M1","ohne Jahr"]);
 });
@@ -2443,4 +2441,75 @@ test("US-137: Sicherungs-Hinweis ist nach 30 Tagen bzw. ohne Sicherung fällig",
   assert.equal(calc.nkSicherungFaellig("2026-11-01T00:00:00Z", "2026-11-15T00:00:00Z"), false);
   assert.equal(calc.nkSicherungFaellig("2026-10-15T00:00:00Z", "2026-11-15T00:00:00Z"), true);
   assert.equal(calc.nkSicherungFaellig("2026-11-10T00:00:00Z", "2026-11-15T00:00:00Z", 3), true);
+});
+
+/* ---------- US-141/US-138: Objektordner und Beleg-Eingang ---------- */
+test("US-141: feste Unterordner des Objektordners", () => {
+  assert.deepEqual(calc.nkAblagePfad("eingang"), ["Eingang"]);
+  assert.deepEqual(calc.nkAblagePfad("doppelt"), ["Eingang", "Doppelt"]);
+  assert.deepEqual(calc.nkAblagePfad("papierkorb"), ["Papierkorb"]);
+  assert.deepEqual(calc.nkAblagePfad("unbekannt"), []);
+  assert.deepEqual(calc.nkAblageStandardOrdner(), [["Eingang"], ["Belege"], ["Papierkorb"]]);
+  const p = calc.nkAblagePfad("doppelt"); p.push("x");
+  assert.deepEqual(calc.nkAblagePfad("doppelt"), ["Eingang", "Doppelt"]); // Kopie, Konstante bleibt unverändert
+});
+
+test("US-138: Belegdateiname im neuen Schema „Datum Lieferant Bezeichnung Betrag“", () => {
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-03-12", lieferant: "Müller", bez: "Hauswart", betrag: 480, originalName: "scan.PDF" }), "2025-03-12 Müller Hauswart 480,00.pdf");
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-03-12", lieferant: "", bez: "Grundsteuer", betrag: 1234.5, originalName: "a.pdf" }), "2025-03-12 Grundsteuer 1.234,50.pdf");
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "", lieferant: "Stadtwerke", bez: "Wasser", betrag: 0, originalName: "a.xml" }), "Stadtwerke Wasser.xml"); // leere Teile und 0 entfallen
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "12.03.2025", lieferant: "X", bez: "", betrag: null, originalName: "a.jpg" }), "X.jpg"); // nur ISO-Datum gilt
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-01-02", lieferant: "Heiz/Technik: GmbH", bez: "Wartung", betrag: 10, originalName: "a.pdf" }), "2025-01-02 Heiz_Technik_ GmbH Wartung 10,00.pdf"); // dateisystem-sicher
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-01-02", lieferant: "Hauswart", bez: "hauswart", betrag: 5, originalName: "a.pdf" }), "2025-01-02 Hauswart 5,00.pdf"); // keine Doppelung
+  assert.equal(calc.nkBelegDateinameNeu({ originalName: "Rechnung_Elektro.pdf" }), "Rechnung Elektro.pdf"); // Fallback Originalname
+  assert.equal(calc.nkBelegDateinameNeu({ originalName: "" }), "Beleg");
+  assert.equal(calc.nkBelegDateinameNeu({ lieferant: "A", originalName: "ohne-endung" }), "A");
+});
+
+test("US-138: Namenskollision mit Zähler auflösen, nie überschreiben", () => {
+  assert.equal(calc.nkFreierDateiname("a.pdf", []), "a.pdf");
+  assert.equal(calc.nkFreierDateiname("a.pdf", ["a.pdf"]), "a (2).pdf");
+  assert.equal(calc.nkFreierDateiname("a.pdf", ["A.PDF", "a (2).pdf"]), "a (3).pdf"); // ohne Groß-/Kleinschreibung
+  assert.equal(calc.nkFreierDateiname("Beleg", ["Beleg"]), "Beleg (2)");
+  assert.equal(calc.nkFreierDateiname("2025-03-12 Müller 480,00.pdf", ["2025-03-12 Müller 480,00.pdf"]), "2025-03-12 Müller 480,00 (2).pdf");
+});
+
+test("US-138: Systemdateien im Eingang werden ignoriert, alle Belegarten zählen", () => {
+  ["a.pdf", "foto.HEIC", "rechnung.xml", "tabelle.xlsx", "ohne-endung"].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), true, n));
+  [".DS_Store", "._a.pdf", "Thumbs.db", "desktop.ini", "a.pdf.crswap", ""].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), false, n));
+});
+
+test("US-138: Doppel-Erkennung über alle Jahrgänge und innerhalb eines Einlesevorgangs", () => {
+  const objekte = [
+    { objekt: { id: 7, von: "2025-01-01" }, kosten: [{ bez: "Hauswart", belege: [{ hash: "h1", dateiname: "x.pdf" }] }], ausgaben: [] },
+    { objekt: { id: 7, von: "2026-01-01" }, kosten: [], ausgaben: [{ bez: "Wärmepumpe", belege: [{ hash: "h2", dateiname: "y.pdf" }] }] },
+    { objekt: { id: 8, von: "2025-01-01" }, kosten: [{ bez: "Fremd", belege: [{ hash: "h3", dateiname: "z.pdf" }] }] },
+  ];
+  const bekannt = calc.nkObjektBelegHashes(objekte, 7);
+  assert.deepEqual(Object.keys(bekannt).sort(), ["h1", "h2"]); // anderes Objekt zählt nicht
+  assert.deepEqual(bekannt.h2, { jahr: "2026", bez: "Wärmepumpe", dateiname: "y.pdf" });
+  const erg = calc.nkEingangKlassifizieren([
+    { name: "a.pdf", hash: "h1" },
+    { name: "b.pdf", hash: "h9" },
+    { name: "c.pdf", hash: "h9" },
+    { name: "d.pdf", hash: "", fehler: "leere Datei" },
+    { name: "e.pdf", hash: "h3" },
+  ], bekannt);
+  assert.deepEqual(erg.map(e => e.status), ["doppelt", "neu", "doppelt", "nicht_lesbar", "neu"]);
+  assert.equal(erg[0].fundstelle.bez, "Hauswart");
+  assert.equal(erg[2].fundstelle.dateiname, "b.pdf"); // erstes Exemplar im selben Vorgang
+  assert.equal(erg[3].grund, "leere Datei");
+});
+
+test("US-138: Jahrgänge eines Objekts und Vorschlag aus dem Dateinamen", () => {
+  const objekte = [
+    { objekt: { id: 7, von: "2025-01-01" } }, { objekt: { id: 8, von: "2026-01-01" } },
+    { objekt: { id: 7, von: "2026-01-01" } }, { objekt: { id: 7, von: "2026-01-01" } },
+  ];
+  assert.deepEqual(calc.nkObjektJahrgaenge(objekte, 7), { 2025: 0, 2026: 2 });
+  const kosten = [{ id: 1, bez: "Müllabfuhr", dienstleister: "" }, { id: 2, bez: "Hauswart", dienstleister: "Grün Gartenpflege" }, { id: 3, bez: "Gas", dienstleister: "" }];
+  assert.deepEqual(calc.nkEingangVorschlag("2026-02-03_Gruen-Gartenpflege_Rechnung.pdf", kosten, "2025"), { datum: "2026-02-03", jahr: "2026", zielKostenId: 2 });
+  assert.deepEqual(calc.nkEingangVorschlag("Scan 0001.pdf", kosten, "2025"), { datum: "", jahr: "2025", zielKostenId: null });
+  assert.equal(calc.nkEingangVorschlag("Gas-Rechnung.pdf", kosten, "2025").zielKostenId, null); // „gas" zu kurz für sicheren Treffer
+  assert.equal(calc.nkEingangVorschlag("Bescheid Muellabfuhr 2025.pdf", kosten, "2025").zielKostenId, 1);
 });

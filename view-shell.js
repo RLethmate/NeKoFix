@@ -248,6 +248,7 @@ function go(i){
      Kostenarten, Sonstige Ausgaben UND Mieter-Zahlungen), aber nur sinnvoll sichtbar, solange
      einer der beiden Reiter aktiv ist, die ihn tatsächlich nutzen. */
   const streifen=document.getElementById('beleg_aktionsstreifen'); if(streifen) streifen.hidden = !(i===3 || i===11);
+  if((i===3 || i===11) && typeof eingangStatusAktualisieren==='function') eingangStatusAktualisieren(); /* US-138: Zähler des Beleg-Eingangs */
   const r=RENDERERS[i]; if(r) r();
   renderStepper();
   renderSchnellstart(); /* UX-Review 2026-07-15 (Kano): Sichtbarkeits-Bedingung (frisches Objekt) bei jedem Reiterwechsel neu prüfen */
@@ -472,25 +473,33 @@ function speicherFehlerMelden(){
   setTimeout(()=>alert((voll?'Der Speicher dieses Browsers ist voll – deine letzten Änderungen konnten nicht gespeichert werden.':'Deine letzten Änderungen konnten im Browser nicht gespeichert werden ('+name+').')
     +'\n\nBitte sichere jetzt alle Objekte als Datei (Datei → Alle Objekte sichern…).'+(voll?' Platz schaffen kannst du, indem du nicht mehr benötigte Objekte löschst oder ein kleineres Logo verwendest.':'')),0);
 }
-/* US-84: expliziter Speicherbefehl – setzt den gespeicherten Stand (Dokument). „Speichern unter…"
-   schreibt zusätzlich die Datei. (Phase 2: „Speichern" schreibt in Chromium direkt in die Datei.) */
-function speichern(){ markGespeichert(); nkSpeicherDauerhaftAnfragen(); }
+/* US-84: expliziter Speicherbefehl – setzt den gespeicherten Stand (Dokument).
+   US-141: ist ein Objektordner verknüpft, schreibt „Speichern" die Objektdatei zusätzlich dorthin
+   (die Datei auf dem eigenen Rechner ist die primäre Ablage, der Browser-Speicher Zwischenablage). */
+function speichern(){
+  markGespeichert(); nkSpeicherDauerhaftAnfragen();
+  if(typeof dokJsonAutoSpeichern!=='function') return;
+  dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx).then(function(r){
+    if(r.ok){ updateSaveStatus(); return; }
+    if(r.grund==='kein-zugriff') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" wurde nicht aktualisiert, weil der Zugriff auf den Ordner nicht erteilt ist.');
+    else if(r.grund==='fehler') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" konnte nicht geschrieben werden: '+r.fehler);
+  });
+}
 /* Speicher: „Speichern unter…" wie im Office – legt aus dem AKTUELLEN (ggf. geänderten) Stand ein
    NEUES Dokument an und schaltet darauf um. Das Ausgangsobjekt wird auf seinen zuletzt
    gespeicherten Stand zurückgesetzt (Änderungen dort verworfen). So bleiben Quelle und Kopie
    getrennt (z. B. Folgejahr aus einem bestehenden Jahr ableiten). */
 async function speichernUnter(){
-  /* Ralf-Vorgabe 2026-07-08 (Datenablage v2): bei Objekten mit eigenem Stammordner (dokAblageVersion
-     2) landet die JSON als Kind DIESES Ordners statt an einem beliebigen, unabhängigen Ort – dafür
-     wird hier (statt im freien Speichern-Dialog) explizit nach dem Namen gefragt, der zugleich den
-     Ordnernamen bestimmt (nur beim allerersten Mal je Objekt, danach wiederverwendet). Ältere/
-     importierte Objekte ohne dieses Feld bleiben beim bisherigen freien Speicherort.
+  /* Ralf-Vorgabe 2026-07-08, seit US-141 für alle Objekte (Chromium): die JSON landet als Kind des
+     Objektordners statt an einem beliebigen, unabhängigen Ort – dafür wird hier (statt im freien
+     Speichern-Dialog) explizit nach dem Namen gefragt, der zugleich den Ordnernamen bestimmt.
+     Firefox/Safari: freier Speicherort (kein Ordnerzugriff).
      Namensabfrage läuft über den seitenintegrierten Dialog (nicht mehr prompt()) - siehe
      openNamensDialog weiter oben: dessen "Speichern"-Klick ruft dokJsonSpeichern()/
      showDirectoryPicker() direkt auf, ohne dass ein blockierender nativer Dialog vorher die
      Aktivierung verstreichen lässt. */
-  const istV2 = (+state.objekt.dokAblageVersion||0)>=2 && typeof dokVerfuegbar==='function' && dokVerfuegbar();
-  if(istV2){
+  const mitOrdner = typeof dokVerfuegbar==='function' && dokVerfuegbar(); /* US-141: in Chromium immer der Objektordner */
+  if(mitOrdner){
     const vorschlag = state.objekt.name || state.objekt.addr || '';
     openNamensDialog('Speichern unter…', 'Name für dieses Objekt (bestimmt auch den Ordnernamen). Legt aus dem aktuellen Stand ein neues, eigenständiges Objekt an.', vorschlag, 'Speichern', _speichernUnterMitName);
     return;
@@ -715,13 +724,10 @@ async function _neuesObjektMitName(name){
 async function objektLoeschen(){
   if(!objekte.length) return;
   const name = objektLabel(objekte[aktivIdx], aktivIdx);
-  const istV2 = (+state.objekt.dokAblageVersion||0)>=2;
   let ordnerHinweis = '';
-  if(istV2 && state.objekt.id && typeof dokObjektOrdnerName==='function'){
+  if(state.objekt.id && typeof dokObjektOrdnerName==='function'){
     const on = await dokObjektOrdnerName(state.objekt.id);
-    if(on) ordnerHinweis = '\n\nHinweis: der verknüpfte Dokumentenordner „'+on+'" bleibt davon unberührt auf der Festplatte erhalten – bei Bedarf dort manuell aufräumen.';
-  } else if(typeof dokBasisName==='function' && dokBasisName()){
-    ordnerHinweis = '\n\nHinweis: eventuell abgelegte Dokumente liegen im gemeinsamen Ordner „'+dokBasisName()+'" und bleiben davon unberührt.';
+    if(on) ordnerHinweis = '\n\nHinweis: der verknüpfte Objektordner „'+on+'" bleibt davon unberührt auf der Festplatte erhalten – bei Bedarf dort manuell aufräumen.';
   }
   const msg = (objekte.length<=1
     ? 'Dies ist das einzige Objekt. „Löschen" leert es und lädt ein neues, leeres Objekt.\n\nFortfahren?'

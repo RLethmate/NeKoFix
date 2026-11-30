@@ -702,6 +702,18 @@
   }
   /* US-135: reiterunabhängiger Aktionsstreifen (Kosten + Steuer & Belege teilen sich den CSV-Import) */
   .beleg-aktionsstreifen{display:flex;justify-content:flex-end;margin-bottom:10px;}
+  /* US-138: Beleg-Eingang (Aktionsstreifen-Knopf + Prüfliste) */
+  .beleg-aktionsstreifen{gap:8px;}
+  .eingang-dlg{width:min(1040px,96vw);}
+  .eingang-liste{margin:0 18px;max-height:60vh;overflow:auto;font-size:13px;}
+  .eingang-kopf,.eingang-zeile{display:grid;grid-template-columns:minmax(160px,2fr) 128px minmax(100px,1.2fr) 84px 118px minmax(150px,1.6fr);gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);}
+  .eingang-kopf{font-size:11px;color:var(--muted);font-weight:600;}
+  .eingang-zeile input,.eingang-zeile select{width:100%;min-width:0;}
+  .eingang-datei{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .eingang-zeile .eingang-text{grid-column:2 / -1;font-size:12px;color:var(--muted);}
+  .eingang-info .eingang-text{grid-column:2 / -1;}
+  .eingang-abgeheftet .eingang-text{color:var(--accent);}
+  @media (max-width:720px){ .eingang-kopf{display:none;} .eingang-zeile{grid-template-columns:1fr 1fr;} .eingang-datei,.eingang-zeile .eingang-text{grid-column:1 / -1;} }
   .beleg-aktionsstreifen .csv-import-btn{margin-left:0;}
   .combo{position:relative;}
   .picker-list .picker-item{display:block;width:100%;text-align:left;background:none;border:none;cursor:pointer;padding:5px 8px;border-radius:6px;font-size:13px;color:var(--ink);}
@@ -842,10 +854,9 @@
       <button id="btn_techem_import" hidden onclick="techemImportStarten();toggleDateiMenu(true)" title="Kostenarten aus einer Techem-Heizkostenabrechnung (PDF) übernehmen – experimentell, Namens-/Einheiten-Erkennung unzuverlässig">Techem-Abrechnung importieren… (Debug)</button>
       <button onclick="exportExcel();toggleDateiMenu(true)" title="Objektdaten als Excel exportieren – Verteilung als prüfbare Formeln">Nach Excel exportieren (.xlsx)</button>
       <div class="menu-sep"></div>
-      <!-- Ralf-Vorgabe 2026-07-08: expliziter Menüpunkt statt nur beiläufigem Angebot beim ersten
-           "Datei anfügen" – der Ordner ist global (nicht je Objekt), daher hier statt in Mieter &
-           Vertrag. -->
-      <button onclick="dokBasisWaehlen();toggleDateiMenu(true)" title="Ordner für Belege, Fotos und Verträge festlegen oder wechseln">Dokumentenordner wählen…</button>
+      <!-- US-141: ein Ordner je Objekt. „Verknüpfen" wählt einen BESTEHENDEN Ordner direkt als
+           Objektordner (z. B. nach gelöschtem Browser-Speicher oder auf einem anderen Rechner). -->
+      <button onclick="toggleDateiMenu(true);dokObjektOrdnerVerknuepfen()" title="Einen bestehenden Ordner als Objektordner dieses Objekts verwenden (Objektdatei, Belege, Eingang)">Objektordner verknüpfen…</button>
       <button onclick="dokOrdnerUmziehen();toggleDateiMenu(true)" title="Alle bisherigen Dateien in einen neuen Ordner verschieben">Objektordner umziehen…</button>
       <div class="menu-sep"></div>
       <button onclick="toggleVorjahr();toggleDateiMenu(true)">Vorjahr ein-/ausblenden<span class="menu-kbd">Alt+v</span></button>
@@ -941,6 +952,18 @@
        (z. B. Browser-Neustart) verlorengehen (queryPermission() nicht mehr "granted"). Dieses Dialog
        fordert die Freigabe gezielt aus einem frischen Klick heraus erneut an (statt einer reinen
        Fehlermeldung) und wiederholt bei Erfolg automatisch den Beleg-Upload, der ausgelöst hat. -->
+  <!-- US-138: Prüfliste des Beleg-Eingangs (Inhalt: renderEingangDialog in docs.js). -->
+  <div class="overlay-obj" id="eingangdlg_overlay" hidden onclick="if(event.target===this)closeEingangDialog()">
+    <div class="dialog-obj eingang-dlg">
+      <h2>Beleg-Eingang</h2>
+      <p class="hint" id="eingangdlg_info" style="margin:0 18px 12px;"></p>
+      <div id="eingangdlg_liste" class="eingang-liste"></div>
+      <div class="dlg-foot">
+        <button class="btn-ghost" onclick="closeEingangDialog()">Schließen</button>
+        <button class="btn-primary" id="eingangdlg_ok" onclick="eingangAbheften()">Abheften</button>
+      </div>
+    </div>
+  </div>
   <div class="overlay-obj" id="dokzugriffdlg_overlay" hidden onclick="if(event.target===this)closeDokZugriffDialog()">
     <div class="dialog-obj" style="width:min(440px,94vw)">
       <h2>Zugriff auf Ordner erneuern</h2>
@@ -1021,6 +1044,8 @@
        Ausgaben UND Mieter-Zahlungen gleichermaßen, gehört also keinem der beiden Reiter allein.
        Sichtbarkeit wird in go() (view-shell.js) an "Kosten" (3) und "Steuer & Belege" (11) geknüpft. -->
   <div id="beleg_aktionsstreifen" class="beleg-aktionsstreifen" hidden>
+    <!-- US-138: Beleg-Eingang – Text/Zähler setzt eingangStatusAktualisieren() (docs.js). -->
+    <button id="eingang_btn" class="btn-ghost" hidden onclick="eingangEinlesen()">Eingang einlesen</button>
     <button class="btn-ghost csv-import-btn" onclick="document.getElementById('csv_import').click()" title="Kosten, Zahlungseingänge und Sonstige Ausgaben aus dem Bank-CSV übernehmen">Kontoauszug (.csv) importieren</button>
   </div>
 
