@@ -2,6 +2,7 @@
    da hier die Render-Funktionen aller Reiter aufgerufen werden. */
 
 /* ---------- Init ---------- */
+zeigeUmgebung(); /* US-144: zuerst, damit die Kennzeichnung auch bei Ladeproblemen steht */
 const _geladen=loadState();
 loadBriefkopf(); /* US-136: Logo/Textvorlagen – global, unabhängig vom objektbezogenen Stand */
 /* Website-Einstieg (Hero-Buttons "Kostenlos ausprobieren"/"Demodaten laden"): ?start=leer liefert

@@ -2444,3 +2444,36 @@ test("US-137: Sicherungs-Hinweis ist nach 30 Tagen bzw. ohne Sicherung fällig",
   assert.equal(calc.nkSicherungFaellig("2026-10-15T00:00:00Z", "2026-11-15T00:00:00Z"), true);
   assert.equal(calc.nkSicherungFaellig("2026-11-10T00:00:00Z", "2026-11-15T00:00:00Z", 3), true);
 });
+
+test("US-144: Umgebung aus dem Hostnamen – nur app.nekofix.de ist live", () => {
+  assert.equal(calc.nkUmgebung("app.nekofix.de"), "live");
+  assert.equal(calc.nkUmgebung("APP.nekofix.de."), "live");
+  for (const h of ["", "localhost", "127.0.0.1", "[::1]"]) assert.equal(calc.nkUmgebung(h), "lokal");
+  for (const h of ["test.nekofix.de", "rlethmate.github.io", "app.nekofix.de.example.com", "unbekannt.example"]) assert.equal(calc.nkUmgebung(h), "test");
+});
+
+test("US-144: Herkunftsvermerk steht nur in der Datei und wird beim Lesen abgetrennt", () => {
+  const d = { objekt: { name: "Muster" }, einheiten: [] };
+  const datei = JSON.parse(JSON.stringify(calc.nkMitHerkunft(d, "live")));
+  assert.equal(datei.herkunft, "live");
+  assert.equal(d.herkunft, undefined);
+  assert.deepEqual(calc.nkHerkunftTrennen(datei), { herkunft: "live", daten: d });
+  assert.equal(calc.nkHerkunftTrennen(d).herkunft, null);
+  assert.equal(calc.nkHerkunftTrennen({ herkunft: "quatsch" }).herkunft, null);
+  assert.deepEqual(calc.nkHerkunftTrennen(null), { herkunft: null, daten: null });
+  const sicherung = calc.nkHerkunftTrennen(calc.nkMitHerkunft(calc.nkSicherungBauen([d], ""), "test"));
+  assert.equal(sicherung.herkunft, "test");
+  assert.equal(calc.nkSicherungLesen(sicherung.daten).sicherung, true);
+});
+
+test("US-144: Import-Regel – Live-Dateien sind in der Testinstanz gesperrt", () => {
+  assert.equal(calc.nkImportRegel("test", "live"), "sperren");
+  assert.equal(calc.nkImportRegel("test", null), "fragen");
+  assert.equal(calc.nkImportRegel("test", "test"), "ok");
+  assert.equal(calc.nkImportRegel("test", "lokal"), "ok");
+  assert.equal(calc.nkImportRegel("live", "live"), "ok");
+  assert.equal(calc.nkImportRegel("live", null), "ok");
+  assert.equal(calc.nkImportRegel("live", "test"), "fragen");
+  assert.equal(calc.nkImportRegel("live", "lokal"), "fragen");
+  assert.equal(calc.nkImportRegel("lokal", "live"), "ok");
+});
