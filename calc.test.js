@@ -2641,3 +2641,9 @@ test("US-144: Import-Regel – Live-Dateien sind in der Testinstanz gesperrt", (
   assert.equal(calc.nkImportRegel("live", "lokal"), "fragen");
   assert.equal(calc.nkImportRegel("lokal", "live"), "ok");
 });
+
+test("Versionsanzeige ist gesetzt und kein lokaler Platzhalter (version-setzen.sh)", () => {
+  const quelle = require("node:fs").readFileSync(require("node:path").join(__dirname, "view-shell.js"), "utf8");
+  assert.match(quelle, /^const APP_VERSION="v-\d+\.[1-9]\d*\.\d+";$/m);
+  assert.match(quelle, /^const BUILD_DATE="\d{4}-\d{2}-\d{2}";$/m);
+});

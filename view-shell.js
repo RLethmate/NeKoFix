@@ -448,10 +448,10 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 
 /* ---------- Version / Header (US-30) ---------- */
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
-   mehr automatisch: Coolify liefert die Dateien unverändert aus. Beide Werte daher von Hand pflegen. */
+   mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.0.0 (lokal: us-135-steuer-belege-reiter)";
-const BUILD_DATE="2026-07-31";
+const APP_VERSION="v-0.186.0";
+const BUILD_DATE="2026-12-25";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 
