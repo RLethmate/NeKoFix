@@ -2403,6 +2403,31 @@ function nkSicherungLesen(d) {
   const f = nkPruefeObjektImport(d);
   return f ? { fehler: f } : { objekte: [d], sicherung: false };
 }
+/* US-144: Umgebung aus dem Hostnamen ableiten. Nur die ausdrücklich genannten Adressen gelten als
+   Live – jede unbekannte Adresse ist im Zweifel eine Testinstanz, damit eine neue Test-Adresse nie
+   unbemerkt wie das Live-System aussieht. */
+const NK_LIVE_HOSTS = ["app.nekofix.de"];
+function nkUmgebung(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/\.$/, "");
+  if (NK_LIVE_HOSTS.includes(h)) return "live";
+  if (h === "" || h === "localhost" || h.endsWith(".localhost") || h === "127.0.0.1" || h === "[::1]") return "lokal";
+  return "test";
+}
+/* US-144: Herkunftsvermerk für geschriebene Objekt-/Sicherungsdateien. Bewusst nur in der Datei und
+   nicht im State, sonst gälten alle bestehenden Objekte als „ungespeichert geändert". */
+function nkMitHerkunft(d, umgebung) { return Object.assign({ herkunft: umgebung }, d); }
+/* US-144: Vermerk vor der Übernahme wieder abtrennen. */
+function nkHerkunftTrennen(roh) {
+  if (roh === null || typeof roh !== "object" || Array.isArray(roh)) return { herkunft: null, daten: roh };
+  const daten = Object.assign({}, roh); delete daten.herkunft;
+  return { herkunft: ["live", "test", "lokal"].includes(roh.herkunft) ? roh.herkunft : null, daten };
+}
+/* US-144: Darf eine Datei dieser Herkunft hier importiert werden? "ok" | "fragen" | "sperren". */
+function nkImportRegel(umgebung, herkunft) {
+  if (umgebung === "test") return herkunft === "live" ? "sperren" : (herkunft ? "ok" : "fragen");
+  if (umgebung === "live") return (herkunft === "test" || herkunft === "lokal") ? "fragen" : "ok";
+  return "ok";
+}
 /* Fälligkeit des Sicherungs-Hinweises: noch nie gesichert oder letzte Sicherung älter als `tage`. */
 function nkSicherungFaellig(letzteIso, jetztIso, tage) {
   const t = (tage == null) ? 30 : tage;
@@ -2440,6 +2465,10 @@ if (typeof module !== "undefined" && module.exports) {
     nkSicherungLesen,
     nkSicherungFaellig,
     nkPruefeObjektImport,
+    nkUmgebung,
+    nkMitHerkunft,
+    nkHerkunftTrennen,
+    nkImportRegel,
     nkFreischaltKey,
     nkFreischaltCode,
     nkFreischaltGueltig,

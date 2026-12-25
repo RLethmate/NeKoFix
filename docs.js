@@ -806,7 +806,7 @@ async function dokJsonAutoSpeichern(daten, idx){
   if(!(await _dokPerm(root))) return { ok:false, grund:'kein-zugriff', ordner:root.name };
   const dateiname=nkObjektDateiname(daten);
   try{
-    const fh=await root.getFileHandle(dateiname,{create:true}); const w=await fh.createWritable(); await w.write(JSON.stringify(daten,null,2)); await w.close();
+    const fh=await root.getFileHandle(dateiname,{create:true}); const w=await fh.createWritable(); await w.write(JSON.stringify(nkMitHerkunft(daten,UMGEBUNG),null,2)); await w.close();
     if(objekte[idx] && objekte[idx].objekt && objekte[idx].objekt.id===oid) dateiSigs[idx]=nkSig(daten);
     return { ok:true, dateiname:dateiname, ordner:root.name };
   }catch(e){ return { ok:false, grund:'fehler', ordner:root.name, fehler:(e&&e.message)||String(e) }; }

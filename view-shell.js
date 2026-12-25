@@ -138,6 +138,18 @@ function renderStepper(){
   });
   renderNavPlausi();
 }
+/* US-144: Umgebung (live/test/lokal) sichtbar machen – fester Streifen und Präfix im Tab-Titel.
+   Live bleibt unverändert. */
+const UMGEBUNG=nkUmgebung(location.hostname);
+function zeigeUmgebung(){
+  if(UMGEBUNG==='live') return;
+  const test=UMGEBUNG==='test';
+  document.documentElement.classList.add('umg-'+UMGEBUNG);
+  document.title=(test?'[TEST] ':'[LOKAL] ')+document.title;
+  const s=document.getElementById('umgebung_streifen'); if(!s) return;
+  s.innerHTML=test?'<b>TESTINSTANZ</b><span>Nur Testdaten eingeben – deine Live-Daten sind hier nicht vorhanden.</span>':'<b>LOKALE ENTWICKLUNG</b>';
+  s.hidden=false;
+}
 const NAV_KEY="nekofix-nav-collapsed";
 function updateNavToggleGlyph(){ const s=document.getElementById('sidenav'); const b=s&&s.querySelector('.nav-toggle'); if(b) b.textContent = s.classList.contains('collapsed')?'»':'«'; }
 function toggleNav(){ const s=document.getElementById('sidenav'); if(!s) return; s.classList.toggle('collapsed'); try{ localStorage.setItem(NAV_KEY, s.classList.contains('collapsed')?'1':'0'); }catch(e){} updateNavToggleGlyph(); }
@@ -435,15 +447,9 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* PDF-Export (US-18) ausgelagert nach pdf.js (US-33). */
 
 /* ---------- Version / Header (US-30) ---------- */
-/* Bei jedem Release pflegen: APP_VERSION hochzählen, BUILD_DATE auf das Deploy-Datum setzen. */
-/* Versionsschema v-x.y.z: nur x (Release) wird manuell gepflegt – bei Erstauslieferung APP_MAJOR
-   auf "1" setzen. y = Gesamtzahl der Commits (vom Deploy automatisch gesetzt), z = 0.
-   APP_VERSION und BUILD_DATE werden beim Deploy automatisch gestempelt (siehe pages.yml). */
+/* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
+   mehr automatisch: Coolify liefert die Dateien unverändert aus. Beide Werte daher von Hand pflegen. */
 const APP_MAJOR="0";
-/* Lokaler Test-Stempel: pages.yml überschreibt beides beim Deploy (sed-Ersetzung), lokal (file://)
-   läuft dieser Schritt nie. Damit sich beim lokalen Testen sofort erkennen lässt, welcher Branch/
-   Stand gerade offen ist (statt eines immer gleichen Platzhalters), hier den Branch-/Story-Namen
-   + heutiges Datum eintragen, sobald ein Stand zum lokalen Testen ansteht. */
 const APP_VERSION="v-0.0.0 (lokal: us-135-steuer-belege-reiter)";
 const BUILD_DATE="2026-07-31";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
@@ -506,7 +512,7 @@ async function speichernUnter(){
   }
   const modSnap = nkClone(snapshot());            /* aktueller, evtl. geänderter Stand = die Kopie */
   modSnap.objekt = modSnap.objekt || {};
-  const res = await schreibeDatei(JSON.stringify(modSnap,null,2), nkObjektDateiname(modSnap));
+  const res = await schreibeDatei(JSON.stringify(nkMitHerkunft(modSnap,UMGEBUNG),null,2), nkObjektDateiname(modSnap));
   if(!res.ok) return;                              /* vom Nutzer abgebrochen */
   const neuerName = nkNameAusDateiname(res.dateiname);
   if(neuerName) modSnap.objekt.name = neuerName;
@@ -517,7 +523,7 @@ async function _speichernUnterMitName(neuerName){
   modSnap.objekt = modSnap.objekt || {};
   if(neuerName.trim()) modSnap.objekt.name = neuerName.trim();
   modSnap.objekt.id = naechsteObjektId(); /* "Speichern unter" = neue, eigenständige Identität (Fork) */
-  const res = await dokJsonSpeichern(modSnap.objekt, nkObjektDateiname(modSnap), JSON.stringify(modSnap,null,2));
+  const res = await dokJsonSpeichern(modSnap.objekt, nkObjektDateiname(modSnap), JSON.stringify(nkMitHerkunft(modSnap,UMGEBUNG),null,2));
   if(!res.ok) return {ok:false}; /* Dialog bleibt offen, erneuter Klick = neue Aktivierung */
   _speichernUnterUebernehmen(modSnap);
   return {ok:true};
@@ -708,7 +714,7 @@ async function _neuesObjektMitName(name){
      ZWEITE, eigenständige Objekt-ID angelegt. Daher hier direkt die erste JSON in den neuen Ordner
      schreiben (dokJsonSpeichern findet den Root schon im Cache, fragt also nicht erneut). */
   const dateiname = nkObjektDateiname(snapshot());
-  const schreibRes = await dokJsonSpeichern(state.objekt, dateiname, JSON.stringify(snapshot(),null,2));
+  const schreibRes = await dokJsonSpeichern(state.objekt, dateiname, JSON.stringify(nkMitHerkunft(snapshot(),UMGEBUNG),null,2));
   if(schreibRes.ok) markDateiGesichert();
   ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   /* Der Browser liefert aus Sicherheitsgründen keinen absoluten Dateisystem-Pfad, nur Ordnernamen –
@@ -764,7 +770,7 @@ async function schreibeDatei(json, vorschlag){
    (Header) folgt dem gewählten Dateinamen; das Adressfeld bleibt unberührt. */
 async function exportObjekt(){
   const d=snapshot();
-  const res=await schreibeDatei(JSON.stringify(d,null,2), nkObjektDateiname(d));
+  const res=await schreibeDatei(JSON.stringify(nkMitHerkunft(d,UMGEBUNG),null,2), nkObjektDateiname(d));
   if(!res.ok) return false;
   const neuerName=nkNameAusDateiname(res.dateiname);
   if(neuerName && neuerName!==state.objekt.name){ store.setObjektFeld('name', neuerName); renderObjTitle(); }
@@ -777,7 +783,7 @@ async function exportAlleObjekte(){
   saveState();
   const heute=new Date(); const d=nkSicherungBauen(objekte, heute.toISOString());
   const datum=heute.getFullYear()+'-'+String(heute.getMonth()+1).padStart(2,'0')+'-'+String(heute.getDate()).padStart(2,'0');
-  const res=await schreibeDatei(JSON.stringify(d,null,2), 'NeKoFix-Sicherung-'+datum+'.json');
+  const res=await schreibeDatei(JSON.stringify(nkMitHerkunft(d,UMGEBUNG),null,2), 'NeKoFix-Sicherung-'+datum+'.json');
   if(!res.ok) return false;
   markAlleDateiGesichert(); merkeLetzteSicherung(); nkSpeicherDauerhaftAnfragen();
   const b=document.getElementById('sicherung_banner'); if(b) b.innerHTML='';
@@ -866,10 +872,20 @@ function zeigeWillkommen(){
   const ov=document.getElementById('willkommen_overlay'); if(ov) ov.hidden=false;
 }
 function closeWillkommen(){ const ov=document.getElementById('willkommen_overlay'); if(ov) ov.hidden=true; }
+/* US-144: Live-Dateien kommen nicht in die Testinstanz; Testdateien nur nach Rückfrage ins Live-System. */
+function importHerkunftErlaubt(herkunft){
+  const regel=nkImportRegel(UMGEBUNG, herkunft);
+  if(regel==='sperren'){ alert('Diese Datei stammt aus dem Live-System. In der Testinstanz können keine Live-Daten geöffnet werden.'); return false; }
+  if(regel==='fragen') return confirm(UMGEBUNG==='test'
+    ? 'Die Herkunft dieser Datei ist unbekannt (sie wurde vor Einführung der Kennzeichnung gespeichert).\n\nIn die Testinstanz gehören keine echten Daten. Enthält die Datei nur Testdaten?'
+    : 'Diese Datei stammt aus einer Testumgebung. Trotzdem in dein Live-System übernehmen?');
+  return true;
+}
 function importObjekt(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ return; }
   const dateiname=f.name; /* Speicher: Objektname (Header) folgt dem Dateinamen, nicht dem Adressfeld */
   const r=new FileReader();
-  r.onload=function(){ try{ const roh=JSON.parse(r.result);
+  r.onload=function(){ try{ const {herkunft, daten:roh}=nkHerkunftTrennen(JSON.parse(r.result));
+      if(!importHerkunftErlaubt(herkunft)) return;
       /* Due Diligence 2026-11-15 / US-137: Strukturprüfung vor Übernahme; Einzelobjekt oder Sicherungsdatei */
       const gelesen=nkSicherungLesen(roh);
       if(gelesen.fehler){ alert(gelesen.fehler); return; }
