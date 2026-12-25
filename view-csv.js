@@ -60,6 +60,7 @@ function setUmsatzZiel(i, val){
    gesetzt; hatte es schon einen Wert, wird aufaddiert UND als unbestätigter Vorschlag markiert
    (blaues Dreieck ▲ am Feld – k.vorschlag.betrag bzw. m.erhaltenVorschlag[monat]). */
 function uebernehmeUmsaetze(){
+  const csvBelege=nkBelegListe(state.kosten, state.ausgaben);
   const plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], objektJahr:objektJahr(snapshot()) });
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length){
     alert('Nichts zu übernehmen.'+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
@@ -83,12 +84,19 @@ function uebernehmeUmsaetze(){
   });
   /* US-130: jede Buchung bleibt eine eigene Position (keine Summierung wie bei Kostenarten) –
      eine Anschaffung soll als einzelner, wiedererkennbarer Beleg erhalten bleiben. */
-  plan.ausgaben.forEach(a=>{ store.addAusgabePos(a); });
+  /* US-146: Ausgaben, die über ihren Beleg schon erfasst sind, nicht ein zweites Mal anlegen. */
+  const ausgBelege=csvBelege.filter(b=>b.art==='ausgabe');
+  const schonDa=nkBelegeZuUmsaetzen(plan.ausgaben.map(a=>({ betrag:-a.betrag, name:a.dienstleister, datum:a.datum })), ausgBelege);
+  const ausgNeu=plan.ausgaben.filter((a,i)=>!(schonDa[i]&&schonDa[i].sicher));
+  const ausgUebersprungen=plan.ausgaben.length-ausgNeu.length;
+  ausgNeu.forEach(a=>{ store.addAusgabePos(a); });
+  if(ausgNeu.length) teile.push(ausgNeu.length+' sonstige Ausgabe(n)');
   store.setObjektFeld('importGesehen', (state.objekt.importGesehen||[]).concat(plan.fingerprints));
   if(ui.csvAutoProtokoll) exportUmsatzProtokoll(); /* US-108: Prüfprotokoll auf Wunsch direkt öffnen (vor dem Schließen, solange die Daten noch da sind) */
   closeUmsatzReview(); renderAll();
   if(plan.kosten.length) go(3); else if(plan.zahlungen.length) go(6); /* US-87/88: nach der Übernahme zum betroffenen Reiter (Kosten=3 bzw. Zahlungen=6; go(2) war ein Altstand von vor dem Heizung/Kosten-Reitertausch aus US-91) */
-  alert('Übernommen: '+teile.join(' und ')+'.'
+  alert((teile.length?('Übernommen: '+teile.join(' und ')+'.'):'')
+    +(ausgUebersprungen?(' '+ausgUebersprungen+' sonstige Ausgabe(n) waren über ihren Beleg schon erfasst und wurden nicht doppelt angelegt.'):'')
     +(plan.offen?(' '+plan.offen+' nicht zugeordnete Buchung(en) wurden NICHT übernommen.'):'')
     +(markiert?('\n\n'+markiert+' Feld(er) hatten bereits einen Wert – dort wurde aufaddiert und mit einem blauen Dreieck ▲ markiert: bitte prüfen, dann ▲ anklicken (oder den Wert anpassen).'):'')
     +'\n\nKosten ggf. im Reiter „Kosten" benennen und einer Rubrik zuordnen.');
@@ -106,6 +114,14 @@ function renderUmsatzReview(){
   const sumPos=pos.reduce((s,b)=>s+b.betrag,0), sumNeg=neg.reduce((s,b)=>s+b.betrag,0);
   const daten=bs.map(b=>b.datum).filter(Boolean).sort();
   const zeitraum=daten.length?(fmtDatum(daten[0])+' – '+fmtDatum(daten[daten.length-1])):'–';
+  /* US-146: abgeheftete Belege den Buchungen gegenüberstellen */
+  const belege=nkBelegListe(state.kosten, state.ausgaben), abgleich=nkBelegeZuUmsaetzen(bs, belege);
+  const brauchtBeleg=(b,i)=>{ if(b.betrag>=0) return false; const z=nkMatchRegel(b, regeln); return !(z&&z.art==='ignorieren') || !!abgleich[i]; };
+  const nBrauch=bs.filter(brauchtBeleg).length, nBeleg=abgleich.filter(a=>a&&a.sicher).length, nPruefen=abgleich.filter(a=>a&&!a.sicher).length;
+  const belegZelle=(b,i)=>{ const a=abgleich[i];
+    if(a){ const l=belege[a.beleg]; const t=esc(l.dateiname+' – '+l.bez);
+      return a.sicher ? '<span class="csv-ok" title="Beleg erfasst: '+t+'">✓ erfasst</span>' : '<span class="csv-orange" title="Betrag und Datum passen, der Name nicht: '+t+'">prüfen</span>'; }
+    return brauchtBeleg(b,i) ? '<span class="csv-ohne-beleg" title="Kein passender Beleg abgeheftet">fehlt</span>' : ''; };
   /* Zuordnungs-Status für die Summenzeile */
   let nMieter=0,sMieter=0,nKosten=0,sKosten=0,nAusgabe=0,sAusgabe=0,nIgnor=0,nOffen=0;
   bs.forEach(b=>{ const z=nkMatchRegel(b, regeln);
@@ -114,13 +130,15 @@ function renderUmsatzReview(){
     else if(z.art==='ausgabe'){ nAusgabe++; sAusgabe+=Math.abs(b.betrag); } else { nIgnor++; } });
   /* US-86: Filter „nur nicht zugeordnete" – Originalindex i bleibt erhalten (für setUmsatzZiel). */
   const nurOffen=!!ui.csvImport.nurOffen, rowsArr=[];
+  const nurOhneBeleg=!!ui.csvImport.nurOhneBeleg;
   bs.forEach((b,i)=>{ if(nurOffen && nkMatchRegel(b, regeln)) return;
+    if(nurOhneBeleg && (!brauchtBeleg(b,i) || (abgleich[i]&&abgleich[i].sicher))) return;
     const k=umsatzKategorie(b); const cls=b.betrag>0?'pos':(b.betrag<0?'neg':'');
     rowsArr.push('<tr><td>'+esc(b.buchungstag||'')+'</td><td>'+esc(b.name||'')+'</td><td class="zweck">'+esc(b.zweck||'')+'</td>'+
-      '<td class="betrag '+cls+'">'+nkFmtBetrag(b.betrag)+' €</td><td><span class="csv-badge '+k.key+'">'+esc(k.label)+'</span></td>'+
+      '<td class="betrag '+cls+'">'+nkFmtBetrag(b.betrag)+' €</td><td>'+belegZelle(b,i)+'</td><td><span class="csv-badge '+k.key+'">'+esc(k.label)+'</span></td>'+
       '<td>'+umsatzZielSelect(b,i)+'</td></tr>'); });
   const rows=rowsArr.join('');
-  const filterZeile='<div class="csv-filterzeile"><label class="csv-filter"><input type="checkbox"'+(nurOffen?' checked':'')+' onchange="toggleNurOffen(this.checked)"> nur nicht zugeordnete</label></div>';
+  const filterZeile='<div class="csv-filterzeile"><label class="csv-filter"><input type="checkbox"'+(nurOffen?' checked':'')+' onchange="toggleNurOffen(this.checked)"> nur nicht zugeordnete</label> <label class="csv-filter"><input type="checkbox"'+(nurOhneBeleg?' checked':'')+' onchange="toggleNurOhneBeleg(this.checked)"> nur ohne Beleg</label></div>';
   /* US-107: Kontrollzeile – alle Buchungen berücksichtigt, Betragskontrolle, weiche Warnung, Vertrauens-Hinweis. */
   const netto=sumPos+sumNeg;
   const csvKontrolle = bs.length ? '<div class="csv-kontrolle"><b>Kontrolle:</b> alle '+bs.length+' Buchungen berücksichtigt · Eingänge '+nkFmtBetrag(sumPos)+' € − Kosten '+nkFmtBetrag(Math.abs(sumNeg))+' € = <b>'+nkFmtBetrag(netto)+' €</b> (Saldo der Datei) '+(nOffen?'<span class="csv-orange">⚠ '+nOffen+' Umsätze bitte noch zuordnen, falls relevant</span>':'<span class="csv-ok">✓ alle zugeordnet</span>')+'<br><span class="csv-hinweis">Es wird nichts gespeichert, bis du auf „Importieren" klickst. Prüfe die Zuordnung und lade bei Bedarf das Prüfprotokoll (.xlsx).</span></div>' : '';
@@ -141,13 +159,14 @@ function renderUmsatzReview(){
     statPill(nKosten+' ('+nkFmtBetrag(sKosten)+' €)', 'Kosten')+
     statPill(nAusgabe+' ('+nkFmtBetrag(sAusgabe)+' €)', 'sonstige Ausgabe(n)')+
     statPill(nIgnor, 'ignoriert')+
+    statPill(nBeleg+' von '+nBrauch, 'mit Beleg'+(nPruefen?(' · '+nPruefen+' prüfen'):''))+
     '<span class="csv-stat'+(nOffen?' csv-offen':'')+'"><b>'+nOffen+'</b> nicht zugeordnet</span>'+
     '</div>' : '';
   const wrap0=box.querySelector('.csv-tablewrap'); const scroll0=wrap0?wrap0.scrollTop:0; /* Scroll-Position über das Re-Rendern erhalten */
   box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung</h2>'+
     csvMeta+
     (bs.length? csvSumme+csvKontrolle+filterZeile+
-      '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Vorschlag</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Beleg</th><th>Vorschlag</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
               : '<div class="csv-err">Keine Buchungen gefunden (Kopfzeile erkannt, aber keine Datenzeilen).</div>')+
     /* Ralf-Feedback 2026-07-30: Hinweistext über die volle Breite, Buttons in eigener Zeile darunter
        statt in einer gemeinsamen, dadurch zu schmal umbrechenden Zeile. */
@@ -162,6 +181,7 @@ function renderUmsatzReview(){
 }
 /* US-86: Filter „nur nicht zugeordnete" in der Review-Liste umschalten. */
 function toggleNurOffen(v){ ui.csvImport.nurOffen=!!v; renderUmsatzReview(); }
+function toggleNurOhneBeleg(v){ ui.csvImport.nurOhneBeleg=!!v; renderUmsatzReview(); } /* US-146 */
 /* US-108: Prüfprotokoll des Imports als .xlsx – Reiter „Umsätze" (Originalzeilen + Kategorie/Ziel/
    erfasst) und „Kontrollsummen" mit lebenden Formeln (selbstprüfend). Nutzt SheetJS (excel.js). */
 async function exportUmsatzProtokoll(){
@@ -170,12 +190,14 @@ async function exportUmsatzProtokoll(){
   const regeln=state.objekt.importRegeln||[];
   const header=ui.csvImport.header||[]; const nCols=header.length;
   const bIdx=(ui.csvImport.betragIdx==null?-1:ui.csvImport.betragIdx);
-  const erfasstVon=b=>{ const z=nkMatchRegel(b,regeln); return !!(z&&(z.art==='mieter'||z.art==='kosten')); };
+  const erfasstVon=b=>{ const z=nkMatchRegel(b,regeln); return !!(z&&(z.art==='mieter'||z.art==='kosten'||z.art==='ausgabe')); };
+  const belege=nkBelegListe(state.kosten, state.ausgaben), abgleich=nkBelegeZuUmsaetzen(bs, belege); /* US-146: Belegname als letzte Spalte, damit die Formeln unverändert bleiben */
   /* Blatt „Umsätze" = exakte Kopie der Original-Tabelle, „erfasst" (x) als erste Spalte A. */
   const erklaerung='Alle importierten (erfassten) Umsätze sind in Spalte „erfasst" mit „x" gekennzeichnet.';
-  const aoa=[[erklaerung], ['erfasst'].concat(header)];
-  bs.forEach(b=>{ const roh=b.roh||[]; const row=[erfasstVon(b)?'x':''];
+  const aoa=[[erklaerung], ['erfasst'].concat(header, ['Beleg'])];
+  bs.forEach((b,i)=>{ const roh=b.roh||[]; const row=[erfasstVon(b)?'x':''];
     for(let j=0;j<nCols;j++){ row.push(j===bIdx ? (+b.betrag||0) : String(roh[j]==null?'':roh[j])); }
+    const a=abgleich[i]; row.push(a ? (a.sicher?'':'prüfen: ')+belege[a.beleg].dateiname : '');
     aoa.push(row); });
   const wb=XL.utils.book_new();
   XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet(aoa), 'Umsätze');

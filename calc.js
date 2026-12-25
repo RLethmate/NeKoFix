@@ -1754,6 +1754,73 @@ function nkUmsatzFingerprint(tx) {
   return [String(tx.buchungstag || ""), String(tx.betrag || 0), nkNormIban(tx.iban), nkNormName(tx.zweck)].join("|");
 }
 
+/* US-146: Passen Zahlungsbeteiligter und Lieferant zusammen? Gleich, enthalten oder gleiches erstes
+   Wort (ab 4 Zeichen) – ein gemeinsamer Ortsname allein reicht bewusst nicht. */
+function nkNamePasst(a, b) {
+  const x = nkNormName(a), y = nkNormName(b);
+  if (!x || !y) return false;
+  if (x === y || (" " + x + " ").includes(" " + y + " ") || (" " + y + " ").includes(" " + x + " ")) return true;
+  const wx = x.split(" ")[0], wy = y.split(" ")[0];
+  return wx.length >= 4 && wx === wy;
+}
+/* US-146: Buchungen mit erfassten Belegen abgleichen. belege = [{betrag, lieferant, belegdatum, jahr}].
+   Rückgabe je Buchung: null oder { beleg:<Index>, sicher:true|false }. Jeder Beleg wird höchstens
+   einmal verwendet. Stufen: 1) Betrag + Name, Datum höchstens 62 Tage auseinander (nächstes zuerst);
+   2) Jahresbeleg = Summe aller gleich hohen Abschläge desselben Namens im Jahr; 3) nur Betrag und
+   Datum (14 Tage), wenn eindeutig – gilt als unsicher und muss geprüft werden. Reine Funktion. */
+function nkBelegeZuUmsaetzen(buchungen, belege) {
+  const B = buchungen || [], L = belege || [];
+  const cent = v => Math.round((+v || 0) * 100);
+  const tage = (a, b) => (a && b) ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : null;
+  const out = B.map(() => null), benutzt = new Set();
+  const paare = [];
+  B.forEach((b, i) => L.forEach((l, j) => {
+    if (!cent(l.betrag) || -cent(b.betrag) !== cent(l.betrag) || !nkNamePasst(b.name, l.lieferant)) return;
+    const t = tage(b.datum, l.belegdatum);
+    if (t !== null && t > 62) return;
+    paare.push({ i, j, t: t === null ? 63 : t });
+  }));
+  paare.sort((p, q) => p.t - q.t || p.i - q.i || p.j - q.j).forEach(p => {
+    if (out[p.i] || benutzt.has(p.j)) return;
+    out[p.i] = { beleg: p.j, sicher: true }; benutzt.add(p.j);
+  });
+  L.forEach((l, j) => {
+    if (benutzt.has(j) || cent(l.betrag) <= 0) return;
+    const jahr = String(l.jahr || l.belegdatum || "").slice(0, 4);
+    const gruppen = {};
+    B.forEach((b, i) => {
+      if (out[i] || cent(b.betrag) >= 0 || !nkNamePasst(b.name, l.lieferant)) return;
+      if (jahr && String(b.datum || "").slice(0, 4) !== jahr) return;
+      (gruppen[cent(b.betrag)] = gruppen[cent(b.betrag)] || []).push(i);
+    });
+    const treffer = Object.keys(gruppen).filter(c => gruppen[c].length > 1 && -c * gruppen[c].length === cent(l.betrag));
+    if (treffer.length !== 1) return;
+    gruppen[treffer[0]].forEach(i => { out[i] = { beleg: j, sicher: true }; }); benutzt.add(j);
+  });
+  const lose = [];
+  B.forEach((b, i) => L.forEach((l, j) => {
+    if (out[i] || benutzt.has(j) || !cent(l.betrag) || -cent(b.betrag) !== cent(l.betrag)) return;
+    const t = tage(b.datum, l.belegdatum);
+    if (t !== null && t <= 14) lose.push({ i, j });
+  }));
+  lose.forEach(p => {
+    if (lose.filter(q => q.i === p.i).length === 1 && lose.filter(q => q.j === p.j).length === 1) out[p.i] = { beleg: p.j, sicher: false };
+  });
+  return out;
+}
+/* US-146: abgeheftete Belege eines Jahrgangs flach auflisten. Fehlt an einem einzelnen Beleg einer
+   Sonstigen Ausgabe der Betrag (direkt abgelegt statt über den Eingang), gelten die Werte der Position. */
+function nkBelegListe(kosten, ausgaben) {
+  const out = [];
+  const sammle = (art, pos) => (pos.belege || []).forEach(b => {
+    const allein = art === "ausgabe" && pos.belege.length === 1;
+    out.push({ art, posId: pos.id, bez: pos.bez || "", dateiname: b.dateiname || "", jahr: b.jahr || "",
+      betrag: (b.betrag != null && b.betrag !== "") ? b.betrag : (allein ? pos.betrag : ""),
+      lieferant: b.lieferant || pos.dienstleister || "", belegdatum: b.belegdatum || (allein ? pos.datum : "") || "" });
+  });
+  (kosten || []).forEach(p => sammle("kosten", p)); (ausgaben || []).forEach(p => sammle("ausgabe", p));
+  return out;
+}
 /* US-87: Abrechnungsmonat einer Buchung bestimmen: Monatsname oder MM.JJJJ im Verwendungszweck,
    sonst Monat des Buchungstags (ISO-Datum). Rückgabe "JJJJ-MM". Reine Funktion. */
 const NK_MONATSNAMEN_NORM = ["januar", "februar", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
@@ -2466,6 +2533,9 @@ if (typeof module !== "undefined" && module.exports) {
     nkSicherungFaellig,
     nkPruefeObjektImport,
     nkUmgebung,
+    nkNamePasst,
+    nkBelegeZuUmsaetzen,
+    nkBelegListe,
     nkMitHerkunft,
     nkHerkunftTrennen,
     nkImportRegel,

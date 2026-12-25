@@ -331,7 +331,7 @@ function herkunftBadgeHtml(pos){
    nötig. Bei mehreren Belegen (Teilzahlungen) kann einer als Schlussrechnung markiert werden –
    bei genau einem Beleg reicht der bereits als Nachweis (s. nkBelegStatus). */
 function belegSpalteHtml(art, idx, pos){
-  if(!(typeof dokVerfuegbar==='function' && dokVerfuegbar())) return '<span class="hint">Nur in Chrome/Edge/Brave verfügbar.</span>';
+  if(!(typeof dokVerfuegbar==='function' && dokVerfuegbar())) return '<div class="beleg-drop" title="In diesem Browser nicht möglich" ondragover="event.preventDefault()" ondrop="belegDrop(\''+jsArg(art)+'\','+idx+',event)" onclick="belegAuswaehlen(\''+jsArg(art)+'\','+idx+')">PDF ablegen</div>';
   const belege = pos.belege||[];
   const chips = belege.map((b,bi)=>{
     const mehrere = belege.length>1;

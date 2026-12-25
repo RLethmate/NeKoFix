@@ -2647,3 +2647,36 @@ test("Versionsanzeige ist gesetzt und kein lokaler Platzhalter (version-setzen.s
   assert.match(quelle, /^const APP_VERSION="v-\d+\.[1-9]\d*\.\d+";$/m);
   assert.match(quelle, /^const BUILD_DATE="\d{4}-\d{2}-\d{2}";$/m);
 });
+
+test("US-146: Namensvergleich – gemeinsamer Ortsname allein reicht nicht", () => {
+  assert.equal(calc.nkNamePasst("Reinigungsdienst Klar GmbH", "Reinigungsdienst Klar"), true);
+  assert.equal(calc.nkNamePasst("Stadt Beispielstadt", "Stadtwerke Beispielstadt"), false);
+  assert.equal(calc.nkNamePasst("", "Klar"), false);
+});
+
+test("US-146: Belege werden Buchungen einmalig und nach Datum zugeordnet", () => {
+  const b = (datum, name, betrag) => ({ datum, name, betrag });
+  const buch = [b("2025-03-12", "Klar GmbH", -270), b("2025-06-12", "Klar GmbH", -270), b("2025-09-12", "Klar GmbH", -270), b("2025-03-01", "Mieter", 270)];
+  const bel = [{ betrag: 270, lieferant: "Klar GmbH", belegdatum: "2025-06-02" }, { betrag: 270, lieferant: "Klar GmbH", belegdatum: "2025-03-03" }];
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, bel), [{ beleg: 1, sicher: true }, { beleg: 0, sicher: true }, null, null]);
+});
+
+test("US-146: Jahresbescheid deckt alle gleich hohen Abschläge des Jahres ab", () => {
+  const buch = ["02", "05", "08", "11"].map(m => ({ datum: "2025-" + m + "-15", name: "Stadt Beispielstadt", betrag: -410 }));
+  const bel = [{ betrag: 1640, lieferant: "Stadt Beispielstadt", belegdatum: "2025-01-10", jahr: "2025" }];
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, bel).map(x => x && x.beleg), [0, 0, 0, 0]);
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch.slice(1), bel), [null, null, null]);
+});
+
+test("US-146: ohne passenden Namen nur ein Prüfhinweis, bei Mehrdeutigkeit nichts", () => {
+  const buch = [{ datum: "2025-09-24", name: "Gartenbau GbR", betrag: -270 }];
+  const bel = [{ betrag: 270, lieferant: "", belegdatum: "2025-09-20" }];
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, bel), [{ beleg: 0, sicher: false }]);
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch.concat(buch), bel), [null, null]);
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, [{ betrag: "", lieferant: "Gartenbau GbR" }]), [null]);
+});
+
+test("US-146: Belegliste – Ausgabe mit einem Beleg erbt Werte der Position", () => {
+  const l = calc.nkBelegListe([{ id: 1, bez: "Müll", belege: [{ dateiname: "a.pdf" }] }], [{ id: 2, bez: "Dach", betrag: 1190, dienstleister: "Dach GmbH", datum: "2025-05-01", belege: [{ dateiname: "b.pdf" }] }]);
+  assert.deepEqual(l.map(x => [x.art, x.betrag, x.lieferant, x.belegdatum]), [["kosten", "", "", ""], ["ausgabe", 1190, "Dach GmbH", "2025-05-01"]]);
+});

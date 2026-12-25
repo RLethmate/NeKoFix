@@ -14,6 +14,20 @@
    meisten Mietverhältnisse laufen über mehrere Jahre. */
 let _dokObjektRootCache = {}; /* {[objektId]: FileSystemDirectoryHandle} */
 function dokVerfuegbar(){ return typeof window.showDirectoryPicker === 'function'; }
+/* US-145: Safari und Firefox haben keinen Ordnerzugriff. Statt stiller Lücken erscheint an jeder
+   betroffenen Stelle derselbe Hinweis (ohne Unterbrechung). Außerhalb von Live zählt er mit, damit
+   sichtbar wird, wie oft die Einschränkung im Alltag stört. */
+let _ordnerHinweisAnzahl=0, _ordnerHinweisTimer=null;
+function ordnerFehlt(was){
+  if(dokVerfuegbar()) return false;
+  _ordnerHinweisAnzahl++;
+  const el=document.getElementById('ordner_hinweis'); if(!el) return true;
+  const ua=navigator.userAgent, browser=/Firefox\//.test(ua)?'Firefox':(/Safari\//.test(ua)&&!/Chrom(e|ium)\//.test(ua)?'Safari':'Dieser Browser');
+  document.getElementById('ordner_hinweis_text').innerHTML='<b>'+esc(was)+'</b><br>'+esc(browser)+' erlaubt NeKoFix keinen Zugriff auf Ordner. In Chrome, Edge oder Brave funktioniert es.'+
+    (UMGEBUNG!=='live' ? '<br><span class="ordner-hinweis-zahl">Hinweis Nr. '+_ordnerHinweisAnzahl+' seit dem Öffnen der Seite</span>' : '');
+  el.hidden=false; clearTimeout(_ordnerHinweisTimer); _ordnerHinweisTimer=setTimeout(function(){ el.hidden=true; }, 12000);
+  return true;
+}
 function _dokIdb(){ return new Promise((res,rej)=>{ const r=indexedDB.open('nekofix-docs',1);
   r.onupgradeneeded=function(){ r.result.createObjectStore('h'); };
   r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); }; }); }
@@ -92,7 +106,7 @@ async function _dokBasisAktuell(promptWennFehlt){
    Browser-Speicher, Browser- oder Rechnerwechsel: Objektdatei aus dem Ordner öffnen, dann den
    Ordner wieder verknüpfen). Aufruf direkt aus einem Menü-Klick (User Activation für den Picker). */
 async function dokObjektOrdnerVerknuepfen(){
-  if(!dokVerfuegbar()){ alert('Der Objektordner benötigt Chrome, Edge oder Brave (File System Access API).'); return false; }
+  if(ordnerFehlt('Objektordner können hier nicht verknüpft werden.')) return false;
   if(!state.objekt) return false;
   ensureObjektId();
   let h;
@@ -137,6 +151,7 @@ async function _dokSchreibe(ctx, file){
   const dir=await _dokOrdner(basis,ctx.segs,true);
   const fh=await dir.getFileHandle(file.name,{create:true}); const w=await fh.createWritable(); await w.write(file); await w.close(); return file.name; }
 async function dokUpload(ei,mi){
+  if(ordnerFehlt('Dokumente können hier nicht abgelegt werden.')) return;
   const basis=await _dokBasisAktuell(true); if(!basis) return;
   const inp=document.createElement('input'); inp.type='file'; inp.multiple=true;
   inp.onchange=async function(){ const ctx=_dokCtx(ei,mi); const files=[...inp.files];
@@ -165,6 +180,7 @@ async function dokLoeschen(ei,mi,encName){ const name=decodeURIComponent(encName
 }
 /* US-109: Datei an einen Chronik-Eintrag anhängen (in den Mieter-Ordner schreiben + Namen merken). */
 async function dokChronikAnhang(ei,mi,ci){
+  if(ordnerFehlt('Dateien können hier nicht an die Chronik angehängt werden.')) return;
   const basis=await _dokBasisAktuell(true); if(!basis) return;
   const inp=document.createElement('input'); inp.type='file';
   inp.onchange=async function(){ const f=inp.files[0]; if(!f) return; const ctx=_dokCtx(ei,mi);
@@ -225,7 +241,7 @@ function _belegWunschName(art, pos, beleg, belegIdx, jahr){
   return nkBelegDateiname({ zurechnungsjahr:jahr, laufendeNummer:pos.id, belegNr:belegIdx+1, bez:pos.bez, dienstleister:pos.dienstleister||'', betrag:pos.betrag, originalName:beleg.originalName||beleg.dateiname });
 }
 async function belegHochladen(art, idx, file){
-  if(!dokVerfuegbar()){ alert('Belege ablegen benötigt Chrome, Edge oder Brave (File System Access API).'); return; }
+  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   ensureIds(); /* Sicherheit: Objekt-/Positions-ID müssen gesetzt sein, bevor sie in Ordner-/Dateinamen einfließen */
   /* Ralf-Vorgabe 2026-07-30: Belege liegen IMMER im Objekt-Stammordner (bei Bedarf selbstständig
      angelegt). */
@@ -289,6 +305,7 @@ async function dokZugriffErteilen(){
 }
 /* Klick-Auswahl als Fallback zu Drag & Drop – eine oder mehrere Dateien auf einmal. */
 function belegAuswaehlen(art, idx){
+  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   const inp=document.createElement('input'); inp.type='file'; inp.multiple=true;
   inp.onchange=async function(){ for(const f of [...inp.files]){ await belegHochladen(art, idx, f); }
     if(art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
@@ -298,6 +315,7 @@ function belegAuswaehlen(art, idx){
 /* Drag & Drop einer/mehrerer Dateien auf eine BESTEHENDE Position. */
 async function belegDrop(art, idx, ev){
   ev.preventDefault(); if(ev.currentTarget&&ev.currentTarget.classList) ev.currentTarget.classList.remove('drag-over');
+  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   const files=(ev.dataTransfer&&ev.dataTransfer.files)?[...ev.dataTransfer.files]:[];
   for(const f of files){ await belegHochladen(art, idx, f); }
   if(art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
@@ -377,6 +395,7 @@ function belegZeileAufblinken(art, idx){
 }
 async function belegDropNeu(ev){
   ev.preventDefault(); if(ev.currentTarget&&ev.currentTarget.classList) ev.currentTarget.classList.remove('drag-over');
+  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   const files=(ev.dataTransfer&&ev.dataTransfer.files)?[...ev.dataTransfer.files]:[];
   openBelegZielDialog(files);
 }
@@ -384,6 +403,7 @@ async function belegDropNeu(ev){
    Beleg-Dropzones (belegAuswaehlen) einen Datei-Auswahldialog öffnen, statt nur auf Drag & Drop zu
    reagieren. */
 function belegAuswaehlenNeu(){
+  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   const inp=document.createElement('input'); inp.type='file'; inp.multiple=true;
   inp.onchange=function(){ openBelegZielDialog([...inp.files]); };
   inp.click();
@@ -576,8 +596,9 @@ async function _eingangDateien(root){
    still ab – ohne erteilten Zugriff erscheint „Eingang prüfen", erst der Klick fordert ihn an. */
 async function eingangStatusAktualisieren(){
   const btn=document.getElementById('eingang_btn'); if(!btn) return;
-  if(!dokVerfuegbar() || !state.objekt){ btn.hidden=true; return; }
+  if(!state.objekt){ btn.hidden=true; return; }
   btn.hidden=false;
+  if(!dokVerfuegbar()){ btn.textContent='Beleg-Eingang'; btn.title='In diesem Browser nicht möglich'; return; }
   const root=await _belegBasisVorhanden();
   if(!root){ btn.textContent='Beleg-Eingang einrichten'; btn.title='Objektordner anlegen; danach Belege in dessen Unterordner „Eingang" legen'; return; }
   if(!(await _dokPermStill(root))){ btn.textContent='Eingang prüfen'; btn.title='Zugriff auf den Objektordner „'+root.name+'" erteilen und den Eingang einlesen'; return; }
@@ -586,7 +607,7 @@ async function eingangStatusAktualisieren(){
   btn.title = n ? (n+' Datei(en) im Ordner „'+root.name+' / Eingang" – einlesen und abheften') : ('Lege Belege in den Ordner „'+root.name+' / Eingang", dann hier einlesen');
 }
 async function eingangEinlesen(){
-  if(!dokVerfuegbar()){ alert('Der Beleg-Eingang benötigt Chrome, Edge oder Brave (File System Access API).'); return; }
+  if(ordnerFehlt('Der Beleg-Eingang ist hier nicht möglich.')) return;
   ensureIds();
   const root=await dokObjektRootSicherstellen(state.objekt); if(!root) return;
   if(!(await _dokPerm(root))){ zeigeDokZugriffDialog(root, {basis:root, fn:eingangEinlesen}); return; }
@@ -848,7 +869,7 @@ async function _dokLoescheInhalt(dir){
    "Weiter"-Klick ruft showDirectoryPicker() direkt auf (siehe _dokOrdnerUmziehenWeiter unten), ohne
    dass vorher ein blockierender nativer Dialog die Aktivierung verstreichen lässt. */
 async function dokOrdnerUmziehen(){
-  if(!dokVerfuegbar()){ alert('Die Ordner-Ablage benötigt Chrome, Edge oder Brave (File System Access API).'); return; }
+  if(ordnerFehlt('Objektordner können hier nicht umgezogen werden.')) return;
   const quelle = await _dokBasisAktuell(false);
   if(!quelle){ alert('Für dieses Objekt ist noch kein Objektordner verknüpft – nichts zum Umziehen.'); return; }
   const bezeichnung = '„'+quelle.name+'" (Objekt „'+(state.objekt.name||state.objekt.addr)+'")';

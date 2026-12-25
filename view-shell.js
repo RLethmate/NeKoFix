@@ -485,6 +485,7 @@ function speicherFehlerMelden(){
 function speichern(){
   markGespeichert(); nkSpeicherDauerhaftAnfragen();
   if(typeof dokJsonAutoSpeichern!=='function') return;
+  if(ordnerFehlt('Gespeichert – aber nur in diesem Browser. Eine Datei im Objektordner entsteht hier nicht.')) return;
   dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx).then(function(r){
     if(r.ok){ updateSaveStatus(); return; }
     if(r.grund==='kein-zugriff') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" wurde nicht aktualisiert, weil der Zugriff auf den Ordner nicht erteilt ist.');
@@ -700,6 +701,7 @@ async function neuesObjekt(){
   saveState();
   const frisch = makeFreshDaten();
   objekte.push(frisch); aktivIdx=objekte.length-1; ladeDaten(frisch); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+  ordnerFehlt('Objekt angelegt – aber ohne Objektordner.'); /* US-145 */
 }
 async function _neuesObjektMitName(name){
   const erg = await _dokOrdnerFuerNamenAnlegen(name); /* Picker + Unterordner, ohne Id-Cache (die Objekt-ID entsteht erst unten) */
