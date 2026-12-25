@@ -804,7 +804,7 @@ function neuesJahrAusVorjahr(){
 /* US-90: Einmalige Erklärung des Vorbeleg-/Übernehmen-Musters (beim ersten Jahreswechsel). */
 function vorjahrHinweisEinmal(){
   try{ if(localStorage.getItem('nk_vorjahr_hint')) return; localStorage.setItem('nk_vorjahr_hint','1'); }catch(e){}
-  alert('So funktioniert der Jahreswechsel:\n\n• Die Kostenbeträge sind mit den Vorjahreswerten vorbelegt und mit einem blauen Dreieck ▲ (oben rechts im Feld) markiert.\n• Prüfen Sie jeden Wert und übernehmen Sie ihn: Klick auf das ▲ oder den Wert anpassen.\n• Solange noch Werte offen sind, lässt sich kein PDF erstellen.\n\nMit „Alle übernehmen" oben bestätigen Sie alle Werte auf einmal.');
+  alert('So funktioniert der Jahreswechsel:\n\n• Die Kostenbeträge sind mit den Vorjahreswerten vorbelegt und mit einem blauen Dreieck ▲ (oben rechts im Feld) markiert.\n• Prüfe jeden Wert und übernimm ihn: Klick auf das ▲ oder den Wert anpassen.\n• Solange noch Werte offen sind, lässt sich kein PDF erstellen.\n\nMit „Alle übernehmen" oben bestätigst du alle Werte auf einmal.');
 }
 function renderVorjahrBanner(){
   const box=document.getElementById('vorjahr_banner'); if(!box) return;
@@ -833,7 +833,7 @@ function renderSchnellstart(){
   if(!zeigen){ box.innerHTML=''; return; }
   const step=(i,txt)=>'<button type="button" class="ss-step" onclick="go('+i+')">'+txt+'</button>';
   box.innerHTML='<div class="schnellstart-banner"><div class="ss-text"><b>Schnellstart – so entsteht die erste Abrechnung:</b> '+
-    (ui.ersterStart&&!frisch?'<span class="ss-demo">Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legen Sie über „Datei → Neu…" an.</span><br>':'')+
+    (ui.ersterStart&&!frisch?'<span class="ss-demo">Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neu…" an.</span><br>':'')+
     '1. '+step(0,'Gebäude & Einheiten')+' (Adresse, Zeitraum, Flächen) · '+
     '2. '+step(7,'Mieter & Vertrag')+' (Mieter, Vorauszahlung) · '+
     '3. '+step(2,'Heizung')+' und '+step(3,'Kosten')+' erfassen · '+

@@ -929,14 +929,14 @@
             <th style="padding:4px 8px;" class="num">Gesamtkosten</th>
             <th style="padding:4px 8px;" class="num">Gesamteinheiten</th>
             <th style="padding:4px 8px;" class="num">Preis/Einh.</th>
-            <th style="padding:4px 8px;" class="num">Ihre Einheiten</th>
-            <th style="padding:4px 8px;" class="num">Ihre Kosten (PDF)</th>
+            <th style="padding:4px 8px;" class="num">Deine Einheiten</th>
+            <th style="padding:4px 8px;" class="num">Deine Kosten (PDF)</th>
             <th style="padding:4px 8px;">Status</th>
           </tr></thead>
           <tbody id="techem_positionen"></tbody>
         </table>
       </div>
-      <p class="hint" style="margin:6px 18px 0;font-size:12px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Ihre Einheiten = Ihre Kosten (Rechenweg lt. Techem-Abrechnung).</p>
+      <p class="hint" style="margin:6px 18px 0;font-size:12px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Deine Einheiten = Deine Kosten (Rechenweg lt. Techem-Abrechnung).</p>
       <div class="dlg-foot">
         <button class="btn-ghost" onclick="techemReviewSchliessen()">Abbrechen</button>
         <button class="btn-primary" onclick="techemUebernehmen()">Übernehmen</button>
@@ -1004,7 +1004,7 @@
        (freigeschalteten) PDF eines Objekts/Jahres – einmalig, kein Konfetti (s. zeigeFertigMoment). -->
   <div class="overlay-obj" id="fertigdlg_overlay" hidden onclick="if(event.target===this)closeFertigDialog()">
     <div class="dialog-obj fertig-dlg" style="width:min(460px,94vw)">
-      <h2>Ihre Abrechnung ist fertig</h2>
+      <h2>Deine Abrechnung ist fertig</h2>
       <p id="fertigdlg_text" style="margin:0 18px 8px;font-size:14px;line-height:1.5;color:var(--ink);"></p>
       <p class="hint" style="margin:0 18px 16px;">Damit ist der aufwendigste Teil geschafft. Die PDFs werden ohne Wasserzeichen erzeugt und können verschickt werden.</p>
       <div class="dlg-foot">
