@@ -716,6 +716,8 @@
   .ordner-hinweis{position:fixed;right:20px;bottom:20px;z-index:70;width:min(380px,calc(100vw - 40px));background:#fff4e5;color:var(--ink);border:1px solid #f0b46b;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.18);display:flex;gap:12px;align-items:flex-start;}
   .ordner-hinweis[hidden]{display:none;}
   .ordner-hinweis-zahl{color:var(--muted);font-size:12px;}
+  .start-wahl{display:flex;flex-direction:column;gap:8px;margin:8px 18px 16px;}
+  .start-wahl[hidden],#willkommen_fuss[hidden]{display:none;}
   .csv-ohne-beleg{color:#8a5a00;}
   /* US-146: Kontrollkästchen im Import-Dialog nicht auf volle Feldbreite ziehen, Ziel-Auswahl lesbar halten. */
   #csv_modal label.csv-filter,#csv_modal label.csv-autoprot{display:inline-flex;align-items:center;gap:6px;width:auto;margin:0 16px 0 0;white-space:nowrap;}
@@ -1028,9 +1030,14 @@
     <div class="dialog-obj" style="width:min(480px,94vw)">
       <h2>Willkommen bei NeKoFix</h2>
       <p id="willkommen_text" style="margin:0 18px 8px;font-size:14px;line-height:1.5;color:var(--ink);"></p>
-      <p class="hint" style="margin:0 18px 8px;">Erzeugte PDFs tragen deshalb ein Wasserzeichen, bis das Objekt für das jeweilige Jahr freigeschaltet wird (Hinweis dazu im Reiter „Fertige Abrechnung").</p>
+      <div id="willkommen_wahl" class="start-wahl" hidden>
+        <button class="btn-primary" onclick="startwahl('leer')">Eigenes Objekt anlegen</button>
+        <button class="btn-ghost" onclick="startwahl('demo')">Beispieldaten laden</button>
+        <button class="btn-ghost" onclick="startwahl('datei')">Vorhandene Objektdatei öffnen…</button>
+      </div>
+      <p class="hint" style="margin:0 18px 8px;">Diese Version dient zum Testen. Erzeugte PDFs tragen deshalb ein Wasserzeichen, bis das Objekt für das jeweilige Jahr freigeschaltet wird (Hinweis dazu im Reiter „Fertige Abrechnung").</p>
       <p class="hint" style="margin:0 18px 16px;">Wichtig: Alle Daten werden ausschließlich lokal in diesem Browser gespeichert – es gibt keinen Server und keine Cloud. Sichere die Daten daher also regelmäßig und lege anfangs über „Datei → Speichern…" einen Objektordner an und nenne ihn am besten nach der Adresse des Objekts z.B. „Musterstr. 10".</p>
-      <div class="dlg-foot">
+      <div class="dlg-foot" id="willkommen_fuss">
         <span></span>
         <button class="btn-primary" onclick="closeWillkommen()">Verstanden</button>
       </div>

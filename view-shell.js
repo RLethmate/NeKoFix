@@ -451,7 +451,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
 const APP_VERSION="v-0.186.0";
-const BUILD_DATE="2026-12-25";
+const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 
@@ -861,18 +861,29 @@ function zeigeFertigMoment(){
   const ov=document.getElementById('fertigdlg_overlay'); if(ov) ov.hidden=false;
 }
 function closeFertigDialog(){ const ov=document.getElementById('fertigdlg_overlay'); if(ov) ov.hidden=true; }
-/* Willkommens-Splash: wird bei JEDEM Start gezeigt (Ralf-Vorgabe 2026-08-06, s. view-init.js) –
-   bewusst kein localStorage-Merker fürs Wegdrücken, unabhängig von ui.ersterStart (das bleibt nur
-   für den Schnellstart-Banner relevant, s. renderSchnellstart weiter unten). */
+/* US-147: Willkommensfenster beim ersten Start. Ohne Vorgabe aus der Adresse fragt es, womit es
+   losgehen soll, und lässt sich nur über eine der Antworten verlassen. */
 function zeigeWillkommen(){
-  const frisch=!(state.kosten||[]).length;
+  const fragen=startwahlOffen(), frisch=!(state.kosten||[]).length;
   const t=document.getElementById('willkommen_text');
-  if(t) t.textContent = (frisch
-    ? 'Du startest mit einem leeren Objekt – du kannst sofort deine eigenen Daten erfassen (Gebäude & Einheiten, Mieter, Kosten). '
-    : 'Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neu…" an. ')
-    + 'Diese Version dient zum Testen.';
+  if(t) t.textContent = fragen ? 'Möchtest du dir NeKoFix zuerst mit Beispieldaten ansehen oder gleich mit deinem eigenen Objekt beginnen?'
+    : (frisch ? 'Du startest mit einem leeren Objekt – du kannst sofort deine eigenen Daten erfassen (Gebäude & Einheiten, Mieter, Kosten).'
+              : 'Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neues Objekt …" an.');
+  const w=document.getElementById('willkommen_wahl'), f=document.getElementById('willkommen_fuss');
+  if(w) w.hidden=!fragen; if(f) f.hidden=fragen;
   const ov=document.getElementById('willkommen_overlay'); if(ov) ov.hidden=false;
 }
+function startwahl(art){
+  if(!startwahlOffen()) return;
+  if(art==='datei'){ document.getElementById('obj_import').click(); return; } /* Fenster bleibt offen, bis der Import gelingt */
+  startwahlAbschliessen(true);
+  ladeDaten(art==='demo' ? nkClone(_beispielDaten) : makeFreshDaten());
+  if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||'';
+  ensureIds(); objekte=[snapshot()]; aktivIdx=0; savedSigs=objekte.map(d=>nkSig(d)); savedData=objekte.map(d=>nkClone(d));
+  closeWillkommen(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+}
+/* US-147: Import während der Startfrage ersetzt den leeren Platzhalter. */
+function startwahlDurchImport(){ if(!startwahlOffen()) return; startwahlAbschliessen(true); closeWillkommen(); }
 function closeWillkommen(){ const ov=document.getElementById('willkommen_overlay'); if(ov) ov.hidden=true; }
 /* US-144: Live-Dateien kommen nicht in die Testinstanz; Testdateien nur nach Rückfrage ins Live-System. */
 function importHerkunftErlaubt(herkunft){
@@ -897,7 +908,7 @@ function importObjekt(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ 
       if(objekte.some(x=>JSON.stringify(x)===sig) && !confirm('Dieses Objekt ist bereits vorhanden (identische Daten). Trotzdem importieren?')) return;
       const nameAusDatei=nkNameAusDateiname(dateiname); /* Speicher: Header-Name aus Dateiname (ohne .json/NeKoFix-/-JJJJ) */
       if(nameAusDatei){ d.objekt=d.objekt||{}; d.objekt.name=nameAusDatei; }
-      saveState(); objekte.push(d); aktivIdx=objekte.length-1; ladeDaten(d); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+      saveState(); startwahlDurchImport(); objekte.push(d); aktivIdx=objekte.length-1; ladeDaten(d); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
     }catch(e){ alert('Datei konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
   r.readAsText(f); }
 /* US-137: Sicherungsdatei einlesen – jedes noch nicht (identisch) vorhandene Objekt wird ergänzt;
@@ -908,7 +919,7 @@ function importSicherung(liste){
   const doppelt=liste.length-neu.length;
   if(!neu.length){ alert('Alle '+liste.length+' Objekte der Sicherung sind bereits vorhanden – nichts zu tun.'); return; }
   if(!confirm('Sicherungsdatei mit '+liste.length+' Objekt'+(liste.length===1?'':'en')+'.\n\n'+neu.length+' werden ergänzt'+(doppelt?', '+doppelt+' sind bereits identisch vorhanden und werden übersprungen':'')+'. Bestehende Objekte bleiben unverändert.\n\nFortfahren?')) return;
-  saveState();
+  saveState(); startwahlDurchImport();
   neu.forEach(d=>{ objekte.push(nkClone(d)); savedSigs.push(nkSig(d)); savedData.push(nkClone(d)); });
   aktivIdx=objekte.length-1; ladeDaten(objekte[aktivIdx]); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   alert(neu.length+' Objekt'+(neu.length===1?'':'e')+' wiederhergestellt.');

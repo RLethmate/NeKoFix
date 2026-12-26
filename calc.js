@@ -2470,6 +2470,14 @@ function nkSicherungLesen(d) {
   const f = nkPruefeObjektImport(d);
   return f ? { fehler: f } : { objekte: [d], sicherung: false };
 }
+/* US-147: Was passiert beim Start? "laden" = gespeicherten Stand zeigen, "fragen" = erster Start ohne
+   Vorgabe, "demo"/"leer" = Vorgabe aus der Adresse (?start=…, Website-Knöpfe). Ein Ladeproblem behält
+   das bisherige Verhalten (Beispieldaten anzeigen), damit die Fehlermeldung im Vordergrund steht. */
+function nkStartModus(geladen, ladeProblem, startParam) {
+  if (geladen) return "laden";
+  if (startParam === "leer") return "leer";
+  return (startParam === "demo" || ladeProblem) ? "demo" : "fragen";
+}
 /* US-144: Umgebung aus dem Hostnamen ableiten. Nur die ausdrücklich genannten Adressen gelten als
    Live – jede unbekannte Adresse ist im Zweifel eine Testinstanz, damit eine neue Test-Adresse nie
    unbemerkt wie das Live-System aussieht. */
@@ -2532,6 +2540,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkSicherungLesen,
     nkSicherungFaellig,
     nkPruefeObjektImport,
+    nkStartModus,
     nkUmgebung,
     nkNamePasst,
     nkBelegeZuUmsaetzen,

@@ -268,7 +268,15 @@ function sperreSpeichern(grund){ if(!_speicherSperre) _speicherSperre=grund; }
 function speicherSperre(){ return _speicherSperre; }
 function ladeProblem(){ return _ladeProblem; }
 function letzterSpeicherFehler(){ return _letzterSpeicherFehler; }
-function saveState(){ let ok=true;
+/* US-147: Solange die Frage beim ersten Start offen ist, wird nichts gespeichert – sonst gälte der
+   Platzhalter nach einem Neuladen als vorhandenes Objekt und die Frage käme nie wieder. */
+let _startwahlOffen=false, _letztesObjektUnklar=false;
+function startwahlOffen(){ return _startwahlOffen; }
+function startwahlBeginnen(){ _startwahlOffen=true; }
+function startwahlAbschliessen(platzhalterVerwerfen){ _startwahlOffen=false;
+  if(platzhalterVerwerfen){ objekte=[]; savedSigs=[]; savedData=[]; dateiSigs=[]; aktivIdx=0; } }
+function letztesObjektUnklar(){ return _letztesObjektUnklar; }
+function saveState(){ if(_startwahlOffen) return; let ok=true;
   if(_speicherSperre){ if(_persistListener) _persistListener(false); return false; }
   try{ if(objekte.length) objekte[aktivIdx]=snapshot(); localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema:NK_SCHEMA_VERSION, objekte, aktivIdx, savedSigs, savedData, mru })); _letzterSpeicherFehler=null; }
   catch(e){ ok=false; _letzterSpeicherFehler=(e&&e.name)||'Fehler'; }
@@ -283,7 +291,7 @@ function _sichereDefektenStand(raw, grund){
 function loadState(){ let raw=null; try{ raw=localStorage.getItem(STORAGE_KEY); if(!raw) return false; const o=JSON.parse(raw);
     if(o && typeof o.schema==='number' && o.schema>NK_SCHEMA_VERSION){ /* US-137: neuerer Stand – nicht anfassen */
       _ladeProblem={ art:'neuereVersion', schema:o.schema }; sperreSpeichern('neuereVersion'); return false; }
-    if(o && Array.isArray(o.objekte) && o.objekte.length){ objekte=nkDedupeObjekte(o.objekte); aktivIdx=Math.max(0,Math.min(o.aktivIdx||0, objekte.length-1));
+    if(o && Array.isArray(o.objekte) && o.objekte.length){ _letztesObjektUnklar=!(Number.isInteger(o.aktivIdx) && o.aktivIdx>=0 && o.aktivIdx<o.objekte.length); objekte=nkDedupeObjekte(o.objekte); aktivIdx=Math.max(0,Math.min(o.aktivIdx||0, objekte.length-1));
       savedSigs = (Array.isArray(o.savedSigs) && o.savedSigs.length===objekte.length) ? o.savedSigs : []; /* US-84: vorhandene Speicherpunkte behalten (dirty übersteht Reload); sonst Baseline im Init */
       savedData = (Array.isArray(o.savedData) && o.savedData.length===objekte.length) ? o.savedData : []; /* Speicher: gespeicherte Daten je Objekt fürs Verwerfen; sonst Baseline im Init */
       mru = Array.isArray(o.mru) ? o.mru : []; /* US-91: Zuletzt verwendet */

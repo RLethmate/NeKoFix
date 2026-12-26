@@ -2680,3 +2680,11 @@ test("US-146: Belegliste – Ausgabe mit einem Beleg erbt Werte der Position", (
   const l = calc.nkBelegListe([{ id: 1, bez: "Müll", belege: [{ dateiname: "a.pdf" }] }], [{ id: 2, bez: "Dach", betrag: 1190, dienstleister: "Dach GmbH", datum: "2025-05-01", belege: [{ dateiname: "b.pdf" }] }]);
   assert.deepEqual(l.map(x => [x.art, x.betrag, x.lieferant, x.belegdatum]), [["kosten", "", "", ""], ["ausgabe", 1190, "Dach GmbH", "2025-05-01"]]);
 });
+
+test("US-147: Startverhalten – fragen nur beim ersten Start ohne Vorgabe", () => {
+  assert.equal(calc.nkStartModus(true, null, "demo"), "laden");
+  assert.equal(calc.nkStartModus(false, null, null), "fragen");
+  assert.equal(calc.nkStartModus(false, null, "demo"), "demo");
+  assert.equal(calc.nkStartModus(false, null, "leer"), "leer");
+  assert.equal(calc.nkStartModus(false, { art: "defekt" }, null), "demo");
+});
