@@ -259,7 +259,10 @@ function go(i){
   /* US-135: der CSV-Import-Aktionsstreifen ist reiterunabhängig (dieselbe Übernahme betrifft
      Kostenarten, Sonstige Ausgaben UND Mieter-Zahlungen), aber nur sinnvoll sichtbar, solange
      einer der beiden Reiter aktiv ist, die ihn tatsächlich nutzen. */
-  const streifen=document.getElementById('beleg_aktionsstreifen'); if(streifen) streifen.hidden = !(i===3 || i===11);
+  const streifen=document.getElementById('beleg_aktionsstreifen'); 
+  /* US-148: Knöpfe stehen rechts neben der Überschrift des Reiters, der sie braucht (Kosten, Steuer & Belege, Zahlungen). */
+  if(streifen){ const da=(i===3 || i===11 || i===6); streifen.hidden=!da; streifen.classList.toggle('nur-konto', i===6);
+    const panel=document.querySelector('.panel[data-step="'+i+'"]'); if(da && panel) panel.insertBefore(streifen, panel.firstChild); }
   if((i===3 || i===11) && typeof eingangStatusAktualisieren==='function') eingangStatusAktualisieren(); /* US-138: Zähler des Beleg-Eingangs */
   const r=RENDERERS[i]; if(r) r();
   renderStepper();
@@ -834,13 +837,14 @@ function renderSchnellstart(){
   const zeigen=!schnellstartWeg() && !(state.objekt&&state.objekt.freigeschaltet) && (frisch || ui.ersterStart);
   if(!zeigen){ box.innerHTML=''; return; }
   const step=(i,txt)=>'<button type="button" class="ss-step" onclick="go('+i+')">'+txt+'</button>';
-  box.innerHTML='<div class="schnellstart-banner"><div class="ss-text"><b>Schnellstart – so entsteht die erste Abrechnung:</b> '+
-    (ui.ersterStart&&!frisch?'<span class="ss-demo">Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neu…" an.</span><br>':'')+
-    '1. '+step(0,'Gebäude & Einheiten')+' (Adresse, Zeitraum, Flächen) · '+
-    '2. '+step(7,'Mieter & Vertrag')+' (Mieter, Vorauszahlung) · '+
-    '3. '+step(2,'Heizung')+' und '+step(3,'Kosten')+' erfassen · '+
-    '4. '+step(5,'Fertige Abrechnung')+' prüfen und als PDF erzeugen. '+
-    'Die Reihenfolge ist nur eine Empfehlung – alle Bereiche sind jederzeit frei erreichbar.</div>'+
+  /* US-148: je Schritt eine Zeile; auf „Gebäude & Einheiten" offen, auf den übrigen Reitern eingeklappt. */
+  box.innerHTML='<div class="schnellstart-banner"><details class="ss-text"'+(ui.current===0?' open':'')+'><summary>Schnellstart – so entsteht die erste Abrechnung</summary>'+
+    (ui.ersterStart&&!frisch?'<div class="ss-demo">Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neues Objekt …" an.</div>':'')+
+    '<ol><li>'+step(0,'Gebäude & Einheiten')+' erfassen (Adresse, Zeitraum, Flächen)</li>'+
+    '<li>'+step(7,'Mieter & Vertrag')+' erfassen (Mieter, Vorauszahlung)</li>'+
+    '<li>'+step(2,'Heizung')+' und '+step(3,'Kosten')+' erfassen</li>'+
+    '<li>'+step(5,'Fertige Abrechnung')+' prüfen und als PDF erzeugen</li></ol>'+
+    '<div class="ss-demo">Die Reihenfolge ist nur eine Empfehlung – alle Bereiche sind jederzeit frei erreichbar.</div></details>'+
     '<button class="ss-x" onclick="dismissSchnellstart()" title="Hinweis dauerhaft ausblenden" aria-label="Hinweis dauerhaft ausblenden">×</button></div>';
 }
 /* UX-Review 2026-07-15 (Kano): ruhiger "Fertig!"-Moment – einmal je Objekt+Jahr (gleicher Schlüssel
@@ -970,15 +974,15 @@ function toggleVorjahr(){
   renderAll(); /* alle Reiter (Einheiten, Vorauszahlung, Kosten …) + Titel mitziehen */
 }
 
-/* US-59: Kosten-Titel im Vorjahr-Modus ergänzen: "4 · Kosten" schwarz, " aus Vorjahr JJJJ (Alt+V)"
+/* US-59: Kosten-Titel im Vorjahr-Modus ergänzen: "Kosten" schwarz, " aus Vorjahr JJJJ (Alt+V)"
    blau kursiv. Kein eigenes Element/keine Extra-Zeile -> kein Layout-Sprung. */
 function renderKostenTitel(){
   const base=document.getElementById('kosten_titel_base'), vjs=document.getElementById('kosten_titel_vj');
   if(!base||!vjs) return;
   if(vjs.classList.contains('vj-titel-hint')) return; /* laufenden „kein Vorjahr"-Hinweis nicht überschreiben */
   const vj = ui.zeigeVorjahr ? nkFindVorjahr(objekte, aktivIdx) : null;
-  if(ui.zeigeVorjahr && vj){ base.textContent='4 · Kosten'; vjs.textContent=' aus Vorjahr '+(nkObjektJahr(vj)||'')+' (Alt+v)'; }
-  else { base.textContent='4 · Kosten erfassen'; vjs.textContent=''; }
+  if(ui.zeigeVorjahr && vj){ base.textContent='Kosten'; vjs.textContent=' aus Vorjahr '+(nkObjektJahr(vj)||'')+' (Alt+v)'; }
+  else { base.textContent='Kosten erfassen'; vjs.textContent=''; }
 }
 
 /* US-59: kurzer Hinweis im Titel, wenn es kein Vorjahr-Objekt gibt (2,5 s, dann zurück). */

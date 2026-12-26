@@ -578,7 +578,7 @@ function mhAutomatikSection(m,ei,mi){
       '<div class="mh-titel" style="grid-column:c0 / c5;color:'+(info.faellig?'var(--nachzahlung)':'inherit')+';">Nächste Erhöhung zum <b>'+fmtDatum(info.datum)+'</b>'+
       (info.faellig?' <span style="color:var(--nachzahlung);">'+WARN_ICON+' fällig</span>':(info.bald?' <span>'+WARN_ICON+' bald fällig</span>':''))+
       '</div>'+
-      '<div class="mv-vcenter" style="grid-column:c5"><label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);"><input type="checkbox" '+(info.checked?'checked':'')+' onchange="'+info.onToggle+'"> angekündigt</label></div>'+
+      '<div class="mv-vcenter" style="grid-column:c5"><label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-s);color:var(--muted);"><input type="checkbox" '+(info.checked?'checked':'')+' onchange="'+info.onToggle+'"> angekündigt</label></div>'+
     '</div>';
   }
   return out;

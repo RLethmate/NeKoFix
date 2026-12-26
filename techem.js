@@ -84,7 +84,7 @@ function techemReviewOeffnen(beleg) {
     const bereitsVorhanden = techemPositionFinden(p) >= 0;
     return '<tr>' +
       '<td style="padding:3px 8px;">' + esc(p.rubrik) + '</td>' +
-      '<td style="padding:3px 8px;">' + esc(p.bez) + '<br><span style="font-size:11px;color:var(--muted);">' + esc(SCHLUESSEL[p.schluessel] || p.schluessel) + '</span></td>' +
+      '<td style="padding:3px 8px;">' + esc(p.bez) + '<br><span style="font-size:var(--fs-xs);color:var(--muted);">' + esc(SCHLUESSEL[p.schluessel] || p.schluessel) + '</span></td>' +
       '<td class="num" style="padding:3px 8px;">' + eur(p.gesamtbetrag) + '</td>' +
       '<td class="num" style="padding:3px 8px;">' + nkFmtZahl(p.gesamtmenge) + ' ' + esc(p.einheit) + '</td>' +
       '<td class="num" style="padding:3px 8px;">' + nkFmtZahl(p.preisJeEinheit) + ' EUR/' + esc(p.einheit) + '</td>' +

@@ -165,6 +165,8 @@ function ensureIds(){
   state.einheiten.forEach(e=>{bump(e);(e.mv||[]).forEach(bump);}); state.kosten.forEach(bump); (state.ausgaben||[]).forEach(bump);
   const set=o=>{ if(!o.id) o.id=++max; };
   state.einheiten.forEach(e=>{set(e);(e.mv||[]).forEach(set);}); state.kosten.forEach(set); (state.ausgaben||[]).forEach(set);
+  /* US-148: Vorsteuersatz schon beim Laden ergänzen – bisher tat das erst renderKosten(), wodurch ohne Eingabe „Ungespeicherte Änderungen" erschien. */
+  state.kosten.forEach(k=>{ if(k.typ!=='heizung' && k.vorsteuer===undefined) k.vorsteuer=nkVorschlagVorsteuer(k.bez); });
   ensureObjektId();
 }
 /* Ralf-Vorgabe 2026-07-08 (Datenablage v2): stabile, GLOBAL (über alle objekte[] hinweg) eindeutige
