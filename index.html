@@ -836,6 +836,21 @@
   .csv-modal .csv-cancel:hover{background:#69727d;}
   .csv-modal .csv-filter{white-space:nowrap;cursor:pointer;}
   .csv-modal .csv-filter input{vertical-align:middle;margin-right:3px;}
+  /* US-149: Aufgabenliste */
+  .sidenav>*{flex-shrink:0;} /* lange Liste: scrollen statt stauchen */
+  .nav-aufgaben:not(:empty){margin-top:8px;border-top:1px solid var(--line);padding-top:6px;}
+  .nav-plausi-head.offen{color:#8a5a00;font-weight:600;}
+  .aufg-zahl{min-width:22px;height:22px;padding:0 6px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;font-size:var(--fs-xs);font-weight:700;background:#f2b705;color:var(--ink);flex:0 0 auto;}
+  .nav-plausi-head.ok .aufg-zahl{background:var(--accent);color:#fff;}
+  .aufgabe{display:flex;align-items:flex-start;gap:8px;padding:4px 2px;}
+  .aufgabe input{width:auto;flex:0 0 auto;margin:4px 0 0;}
+  .aufgabe-auto{flex:0 0 13px;text-align:center;color:var(--muted);line-height:1.4;}
+  .aufgabe button{background:none;border:0;padding:0;text-align:left;font-size:var(--fs-s);font-weight:400;line-height:1.4;color:var(--ink);}
+  .aufgabe button:hover{color:var(--primary);text-decoration:underline;}
+  .aufgabe.erledigt button{color:var(--muted);text-decoration:line-through;}
+  .nav-aufgaben .linklike{text-align:left;margin:4px 0 2px;}
+  @keyframes aufgabeZiel{0%,60%{outline-color:#f2b705;}100%{outline-color:transparent;}}
+  .aufgabe-ziel{outline:3px solid transparent;outline-offset:2px;animation:aufgabeZiel 2.4s ease-out;}
   /* US-148: Lesbarkeit und Platznutzung */
   @media(min-width:761px){
     .stepper{gap:2px;} .step{padding:6px 11px;} .nav-group{margin-top:8px;} .nav-plausi{margin-top:6px;padding-top:6px;} .nav-version{margin-top:4px;}
@@ -1098,6 +1113,7 @@
   <aside class="sidenav" id="sidenav">
     <button class="nav-toggle" onclick="toggleNav()" title="Navigation ein-/ausklappen" aria-label="Navigation ein-/ausklappen">«</button>
     <div class="stepper" id="stepper"></div>
+    <div class="nav-aufgaben" id="nav_aufgaben"></div>
     <div class="nav-plausi" id="nav_plausi"></div>
     <div class="nav-version" id="app_version" title="Programmversion"></div>
   </aside>

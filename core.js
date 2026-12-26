@@ -73,6 +73,10 @@ const store = {
   setZahlungVorschlagFeld(field,val){ if(!state.zahlung) state.zahlung={}; if(!state.zahlung.vorschlag) state.zahlung.vorschlag={}; state.zahlung.vorschlag[field]=val; commit(); },
   setAbrechnungStatus(val){ state.abrechnungStatus=val; commit(); },
   // Einheiten
+  /* US-149: Aufgabenliste am Objekt (reist mit der Objektdatei mit, Rückgängig inklusive). */
+  addAufgaben(neue){ if(!neue.length) return; state.objekt.aufgaben=nkAufgabenErgaenzen(state.objekt.aufgaben,neue); commit(); },
+  setAufgabeErledigt(id,val){ const a=(state.objekt.aufgaben||[]).find(x=>x.id===id); if(a){ a.erledigt=!!val; commit(); } },
+  removeErledigteAufgaben(ids){ state.objekt.aufgaben=(state.objekt.aufgaben||[]).filter(a=>!ids.includes(a.id)); if(!state.objekt.aufgaben.length) delete state.objekt.aufgaben; commit(); },
   addEinheit(){ const name=nkNaechsteEinheitName(state.einheiten.map(e=>e.name)); const id=state.einheiten.reduce((m,e)=>Math.max(m,e.id||0),0)+1; state.einheiten.push({ id, name, flaeche:0, personen:1, mv:[neuesMv()] }); commit(); },
   removeEinheit(ei){ if(state.einheiten.length>1){ state.einheiten.splice(ei,1); commit(); } },
   /* nkParseBetrag statt (+val): flaeche/unbeheizt zeigen seit US-121-Nachschliff die Einheit (z.B.

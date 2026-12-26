@@ -847,6 +847,41 @@ function nkUmlageInfo(bez) {
 }
 
 /* Plausibilitätsprüfung (US-14): liefert Prüfpunkte und ob die Abrechnung „bereit" ist. */
+/* US-149: Aufgabenliste eines Objekts. Zwei Quellen:
+   1. unbestätigte Importwerte (blaue Ecken) – werden aus den Daten abgeleitet und verschwinden mit der
+      Bestätigung von selbst (auto:true);
+   2. am Objekt gespeicherte Aufgaben (objekt.aufgaben) – zum Abhaken; solche mit `pruef` erledigen sich,
+      sobald der Wert erfasst ist. Aufgaben zu gelöschten Einheiten/Kostenarten entfallen.
+   Ergebnis je Aufgabe: {id, text, step, ziel, auto, erledigt}. */
+function nkAufgaben(s) {
+  const E = s.einheiten || [], K = s.kosten || [], Z = s.zahlung || {}, O = s.objekt || {}, out = [];
+  const offen = v => !!v && Object.keys(v).some(k => v[k]);
+  const namen = l => l.slice(0, 3).join(", ") + (l.length > 3 ? " und " + (l.length - 3) + " weitere" : "");
+  E.forEach(e => { if (e.vorschlag && e.vorschlag.flaeche) out.push({ id: "v-fl-" + e.id, text: "Einheit „" + e.name + "“: importierte Fläche bestätigen", step: 0, ziel: { art: "einheit", id: e.id }, auto: true, erledigt: false }); });
+  const zf = [["empfaenger", "Empfänger"], ["anschrift", "Anschrift"], ["iban", "IBAN"]].filter(f => Z.vorschlag && Z.vorschlag[f[0]]);
+  if (zf.length) out.push({ id: "v-zahlung", text: "Vermieterangaben bestätigen: " + zf.map(f => f[1]).join(", "), step: 9, ziel: { art: "zahlung", id: zf[0][0] }, auto: true, erledigt: false });
+  E.forEach(e => (e.mv || []).forEach(m => { if (m.mieterVorschlag) out.push({ id: "v-mv-" + m.id, text: "Einheit „" + e.name + "“: importierten Mieternamen bestätigen", step: 7, ziel: { art: "mieter", id: m.id }, auto: true, erledigt: false }); }));
+  [[true, 2, "Heizung"], [false, 3, "Kosten"]].forEach(g => {
+    const l = K.filter(k => offen(k.vorschlag) && (k.typ === "heizung") === g[0]);
+    if (l.length) out.push({ id: "v-kosten-" + g[1], text: g[2] + ": importierte Werte bestätigen (" + namen(l.map(k => k.bez)) + ")", step: g[1], ziel: { art: "kosten", id: l[0].id }, auto: true, erledigt: false });
+  });
+  let zahl = 0; E.forEach(e => (e.mv || []).forEach(m => { zahl += Object.keys(m.erhaltenVorschlag || {}).length; }));
+  if (zahl) out.push({ id: "v-erhalten", text: zahl + (zahl === 1 ? " importierten Zahlungseingang" : " importierte Zahlungseingänge") + " bestätigen", step: 6, ziel: null, auto: true, erledigt: false });
+  (O.aufgaben || []).forEach(a => {
+    const z = a.ziel, e = z && z.art === "einheit" ? E.find(x => x.id === z.id) : null;
+    const m = z && z.art === "mieter" ? E.reduce((t, x) => t || (x.mv || []).find(y => y.id === z.id), null) : null;
+    const k = z && z.art === "kosten" ? K.find(x => x.id === z.id) : null;
+    if (z && ["einheit", "mieter", "kosten"].includes(z.art) && !(e || m || k)) return;
+    const fertig = a.pruef === "flaeche" ? +(e && e.flaeche) > 0 : a.pruef === "energieart" ? !!(k && k.energieart) : a.pruef === "mieter" ? !!(m && String(m.mieter || "").trim()) : null;
+    out.push({ id: a.id, text: a.text, step: a.step, ziel: z || null, auto: fertig !== null, erledigt: fertig !== null ? fertig : !!a.erledigt });
+  });
+  return out;
+}
+/* US-149: Aufgaben aufnehmen. Gleiche id (z. B. erneuter Import derselben Einheit) ersetzt den alten Eintrag. */
+function nkAufgabenErgaenzen(liste, neue) {
+  const ids = new Set((neue || []).map(a => a.id));
+  return (liste || []).filter(a => !ids.has(a.id)).concat(neue || []);
+}
 function nkPlausibilitaet(s) {
   const punkte = [];
   const E = s.einheiten || [], K = s.kosten || [], Z = s.zahlung || {}, O = s.objekt || {};
@@ -886,6 +921,8 @@ function nkPlausibilitaet(s) {
   nkVerbrauchAusreisser(E, K).forEach(a => {
     punkte.push({ level: "warn", text: "Einheit „" + a.einheit + "“: auffällig niedriger Verbrauch bei „" + a.kostenart + "“ (" + a.perQm + " je m² gegenüber Median " + a.median + "). Bitte Zähler/Erfassung prüfen." });
   });
+  const aufg = nkAufgaben(s).filter(a => !a.erledigt).length; // US-149: Hinweis, sperrt den Versand nicht
+  if (aufg) punkte.push({ level: "warn", text: aufg + (aufg === 1 ? " Aufgabe" : " Aufgaben") + " noch offen (siehe „Aufgaben“ in der Seitenleiste)." });
   return { bereit: !punkte.some(p => p.level === "fehler"), punkte };
 }
 
@@ -1035,6 +1072,7 @@ function nkVorjahrUebernehmen(src) {
   const o = s.objekt || {};
   const altBis = o.bis;
   const objekt = Object.assign({}, o, { von: nkPlusJahr(o.von), bis: nkPlusJahr(o.bis), freigeschaltet: false }); /* US-40: Folgejahr ist eine eigene Abrechnung -> nicht mitfreigeschaltet */
+  delete objekt.aufgaben; /* US-149: Aufgaben gehören zur Abrechnung, in der sie entstanden sind */
   const einheiten = (s.einheiten || []).map(e => {
     const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis >= altBis);
     const mv = aktive.map(m => {
@@ -2541,6 +2579,8 @@ if (typeof module !== "undefined" && module.exports) {
     nkSicherungFaellig,
     nkPruefeObjektImport,
     nkStartModus,
+    nkAufgaben,
+    nkAufgabenErgaenzen,
     nkUmgebung,
     nkNamePasst,
     nkBelegeZuUmsaetzen,

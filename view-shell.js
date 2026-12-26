@@ -161,7 +161,39 @@ function dokZu(){ try{ return localStorage.getItem(DOK_KEY)==="1"; }catch(e){ re
 function applyDokAnker(){ document.body.classList.toggle('dok-zu', dokZu()); }
 function toggleDokAnker(){ const v=!dokZu(); try{ localStorage.setItem(DOK_KEY, v?"1":"0"); }catch(e){} applyDokAnker(); }
 /* US-54: dauerhaft sichtbare Versand-/Plausi-Ampel; bereit = keine blockierenden Fehler. */
+/* US-149: Aufgabenliste über der Plausibilitätsprüfung – hält fest, was nach einem Import noch zu tun ist. */
+function renderNavAufgaben(){
+  const box=document.getElementById('nav_aufgaben'); if(!box) return;
+  const alle=nkAufgaben(state); if(!alle.length){ box.innerHTML=''; return; }
+  const offen=alle.filter(a=>!a.erledigt), fertig=alle.filter(a=>a.erledigt), auf=ui.navAufgabenOpen;
+  const zeile=a=>'<div class="aufgabe'+(a.erledigt?' erledigt':'')+'">'+
+    (a.auto ? '<span class="aufgabe-auto" title="Erledigt sich von selbst, sobald der Wert erfasst oder bestätigt ist">'+(a.erledigt?'✓':'•')+'</span>'
+            : '<input type="checkbox"'+(a.erledigt?' checked':'')+' aria-label="Aufgabe erledigt" onchange="aufgabeHaken('+esc(JSON.stringify(a.id))+',this.checked)">')+
+    '<button type="button" onclick="aufgabeOeffnen('+esc(JSON.stringify(a.id))+')" title="Zum Reiter „'+STEPS[a.step]+'“">'+esc(a.text)+'</button></div>';
+  box.innerHTML='<button class="nav-plausi-head nav-aufg-head'+(auf?' open':'')+' '+(offen.length?'offen':'ok')+'" onclick="toggleNavAufgaben()" title="Aufgaben – klicken für die Liste">'+
+    '<span class="aufg-zahl">'+(offen.length||'✓')+'</span><span class="np-label">'+(offen.length?(offen.length===1?'Aufgabe offen':'Aufgaben offen'):'Aufgaben erledigt')+'</span><span class="np-caret">'+(auf?'▴':'▾')+'</span></button>'+
+    (auf?'<div class="nav-plausi-list">'+offen.concat(fertig).map(zeile).join('')+(fertig.length?'<button type="button" class="linklike" onclick="aufgabenAufraeumen()">Erledigte entfernen</button>':'')+'</div>':'');
+}
+function toggleNavAufgaben(){
+  const s=document.getElementById('sidenav');
+  if(s && s.classList.contains('collapsed')){ s.classList.remove('collapsed'); try{ localStorage.setItem(NAV_KEY,'0'); }catch(e){} ui.navAufgabenOpen=false; }
+  ui.navAufgabenOpen=!ui.navAufgabenOpen; renderNavAufgaben();
+}
+function aufgabeHaken(id,val){ store.setAufgabeErledigt(id,val); renderNavPlausi(); }
+function aufgabenAufraeumen(){ store.removeErledigteAufgaben(nkAufgaben(state).filter(a=>a.erledigt).map(a=>a.id)); renderNavPlausi(); }
+/* Zum betroffenen Reiter springen und die Stelle kurz hervorheben. */
+function aufgabeOeffnen(id){
+  const a=nkAufgaben(state).find(x=>x.id===id); if(!a) return; go(a.step);
+  const z=a.ziel||{}; let el=null;
+  if(z.art==='einheit') el=document.getElementById('einh-flaeche-wrap-'+state.einheiten.findIndex(e=>e.id===z.id));
+  if(z.art==='zahlung') el=document.getElementById(z.id==='anschrift'?'z_strasse_wrap':'z_'+z.id+'_wrap');
+  if(z.art==='mieter') state.einheiten.forEach((e,ei)=>(e.mv||[]).forEach((m,mi)=>{ if(m.id===z.id) el=document.getElementById('mvname-wrap-'+ei+'-'+mi); }));
+  if(z.art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===z.id); el=document.getElementById(a.step===2?'heiz-energieart-wrap-'+i:'krow-'+i); }
+  if(!el) return;
+  setTimeout(()=>{ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.remove('aufgabe-ziel'); void el.offsetWidth; el.classList.add('aufgabe-ziel'); },60);
+}
 function renderNavPlausi(){
+  renderNavAufgaben();
   const box=document.getElementById('nav_plausi'); if(!box) return;
   const r=nkPlausibilitaet(state);
   const fehler=r.punkte.filter(p=>p.level==='fehler').length;
@@ -470,7 +502,7 @@ function updateSaveStatus(){
   if(istGespeichert()){ el.textContent='✓ Gespeichert'; el.classList.remove('dirty'); el.title='Der aktuelle Stand ist gespeichert.'; }
   else { el.textContent='● Ungespeicherte Änderungen'; el.classList.add('dirty'); el.title='Es gibt ungespeicherte Änderungen. Speichern mit Strg/Cmd+S oder über „Datei → Speichern". Der Arbeitsstand ist im Browser zwischengespeichert (Absturzschutz).'; }
 }
-onStateChange(updateSaveStatus);
+onStateChange(function(){ updateSaveStatus(); renderNavAufgaben(); }); /* US-149: Aufgaben folgen jeder Änderung */
 onPersist(function(ok){ if(!ok){ setSaveStatus('⚠ nicht gespeichert'); speicherFehlerMelden(); } else { updateSaveStatus(); } });
 /* US-137: Speicherfehler (z. B. voller Browser-Speicher) einmal pro Sitzung verständlich melden;
    eine aktive Sperre hat ihren eigenen Hinweis. */

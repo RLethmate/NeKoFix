@@ -2688,3 +2688,24 @@ test("US-147: Startverhalten – fragen nur beim ersten Start ohne Vorgabe", () 
   assert.equal(calc.nkStartModus(false, null, "leer"), "leer");
   assert.equal(calc.nkStartModus(false, { art: "defekt" }, null), "demo");
 });
+
+test("US-149: Aufgaben aus blauen Ecken und gespeicherten Einträgen", () => {
+  const s = { objekt: { von: "2025-01-01", bis: "2025-12-31", aufgaben: [
+      { id: "a", text: "Fläche", step: 0, ziel: { art: "einheit", id: 1 }, pruef: "flaeche" }, { id: "b", text: "Haken", step: 3, erledigt: true },
+      { id: "c", text: "weg", step: 0, ziel: { art: "einheit", id: 99 } }] },
+    einheiten: [{ id: 1, name: "2G", flaeche: 0, mv: [{ id: 5, mieter: "X", mieterVorschlag: true }] }],
+    kosten: [{ id: 7, bez: "Müll", vorschlag: { betrag: true } }, { id: 8, bez: "Strom", vorschlag: { betrag: false } }],
+    zahlung: { vorschlag: { iban: true, empfaenger: false } } };
+  assert.deepEqual(calc.nkAufgaben(s).map(a => [a.id, a.erledigt]), [["v-zahlung", false], ["v-mv-5", false], ["v-kosten-3", false], ["a", false], ["b", true]]);
+  assert.ok(calc.nkPlausibilitaet(s).punkte.some(p => p.level === "warn" && /^4 Aufgaben/.test(p.text)));
+  s.einheiten[0].flaeche = 50; s.kosten[0].vorschlag.betrag = false;
+  assert.deepEqual(calc.nkAufgaben(s).filter(a => !a.erledigt).map(a => a.id), ["v-zahlung", "v-mv-5"]);
+  assert.equal(calc.nkVorjahrUebernehmen(s).objekt.aufgaben, undefined);
+  assert.equal(s.objekt.aufgaben.length, 3);
+  assert.deepEqual(calc.nkAufgaben({}), []);
+});
+
+test("US-149: erneuter Import ersetzt gleiche Aufgaben statt sie zu verdoppeln", () => {
+  const l = calc.nkAufgabenErgaenzen([{ id: "a", erledigt: true }, { id: "x" }], [{ id: "a", erledigt: false }]);
+  assert.deepEqual(l, [{ id: "x" }, { id: "a", erledigt: false }]);
+});

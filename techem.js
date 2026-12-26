@@ -194,6 +194,7 @@ function techemUebernehmen() {
     einheitIdx = state.einheiten.findIndex(e => e.id === einheitId);
   }
   if (!einheitId) { alert('Bitte eine Einheit auswählen.'); return; }
+  const kostenVorher = state.kosten.slice(); /* US-149: für die Aufgabe „auf doppelte Positionen prüfen" */
   /* Fund 2026-07-11 (Ralf): "Ihre Kosten" einer schluessel="flaeche"-Position ergibt sich bei Techem
      aus Gesamtkosten : Gesamtfläche x Ihre Fläche. NeKoFix berechnet den Anteil dagegen selbst aus
      der in "Objekt & Einheiten" hinterlegten Fläche (nkFactor/nkFaktorFuer liest e.flaeche) – ohne
@@ -388,6 +389,23 @@ function techemUebernehmen() {
   if (typeof renderHeizung === 'function') renderHeizung();
   if (typeof fillObjektKopf === 'function') fillObjektKopf();
   if (typeof updateSaveStatus === 'function') updateSaveStatus();
-  const neuHinweis = neuAngelegteEinheit ? ('Neue Einheit „' + einheitName + '" wurde angelegt – Fläche/Mieter bitte in „Objekt & Einheiten" ergänzen. ') : '';
-  alert(neuHinweis + anzahl + ' Kostenposition(en) aus der Techem-Abrechnung übernommen (Einheit „' + einheitName + '"). Mieter-Name sowie Vermieter/Anschrift/IBAN wurden, soweit erkannt, ebenfalls übernommen – bitte anhand des blauen Ecks in den jeweiligen Feldern prüfen. Betriebskosten-Posten bitte gegen bereits vorhandene Positionen prüfen, falls diese auch manuell gepflegt werden.');
+  /* US-149: statt eines Hinweisfensters, dessen Inhalt nach dem Schließen verloren war, landet alles Offene
+     als Aufgabe am Objekt. Abweichende Importwerte (blaue Ecken) leitet nkAufgaben() selbst ab. */
+  ensureIds();
+  const einheit = state.einheiten.find(e => e.id === einheitId), mvIdx = techemAktiveMvIndex(einheitIdx), mv = einheit && einheit.mv[mvIdx];
+  const aufg = [], neu = (art, text, step, ziel, pruef) => aufg.push(Object.assign({ id: 'techem-' + einheitId + '-' + art, text: text, step: step, erledigt: false }, ziel ? { ziel: ziel } : {}, pruef ? { pruef: pruef } : {}));
+  const E = 'Einheit „' + einheitName + '“: ';
+  if (!(+einheit.flaeche > 0)) neu('flaeche', E + 'Fläche eintragen', 0, { art: 'einheit', id: einheitId }, 'flaeche');
+  if (neuAngelegteEinheit) neu('personen', E + 'Personenzahl prüfen (vorbelegt mit ' + (+einheit.personen || 0) + ')', 0, { art: 'einheit', id: einheitId });
+  if (mv && !String(mv.mieter || '').trim()) neu('name', E + 'Mieternamen eintragen', 7, { art: 'mieter', id: mv.id }, 'mieter');
+  if (mv && neuAngelegteEinheit) neu('vertrag', E + 'Mietzeit, Miete und Vorauszahlung eintragen', 7, { art: 'mieter', id: mv.id });
+  const heizBlock = heiz.verbrauch && state.kosten.find(k => k.typ === 'heizung' && k.bez === 'Heizung');
+  if (heizBlock && !heizBlock.energieart) neu('energieart', 'Heizung: Energieart auswählen', 2, { art: 'kosten', id: heizBlock.id }, 'energieart');
+  neu('abgleich', E + anzahl + ' übernommene Kostenpositionen mit der Techem-Abrechnung vergleichen', 3);
+  const uebernommen = new Set(sonstigePositionen.map(p => techemPositionFinden(p)));
+  if (kostenVorher.some(k => k.typ !== 'heizung' && !uebernommen.has(state.kosten.indexOf(k)))) neu('doppelt', 'Kosten: übernommene und bereits vorhandene Positionen auf Doppeltes prüfen', 3);
+  store.addAufgaben(aufg);
+  ui.navAufgabenOpen = true; renderNavPlausi();
+  const offen = nkAufgaben(state).filter(a => !a.erledigt).length;
+  alert(anzahl + ' Kostenpositionen aus der Techem-Abrechnung übernommen (Einheit „' + einheitName + '“).\n\nWas noch zu tun ist, steht links unter „Aufgaben“ (' + offen + ' offen) und bleibt dort, bis es erledigt ist.');
 }
