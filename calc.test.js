@@ -2709,3 +2709,54 @@ test("US-149: erneuter Import ersetzt gleiche Aufgaben statt sie zu verdoppeln",
   const l = calc.nkAufgabenErgaenzen([{ id: "a", erledigt: true }, { id: "x" }], [{ id: "a", erledigt: false }]);
   assert.deepEqual(l, [{ id: "x" }, { id: "a", erledigt: false }]);
 });
+
+const US150_REGELN = [{ typ: "name", schluessel: "stadt", ziel: { art: "kosten", bez: "Grundsteuer" } }, { typ: "name", schluessel: "gas", ziel: { art: "ignorieren" } },
+  { typ: "name", schluessel: "supermarkt", ziel: { art: "privat" } }, { typ: "name", schluessel: "dach", ziel: { art: "ausgabe" } }];
+const us150b = (name, betrag, datum, zweck) => ({ name, betrag, datum, zweck: zweck || "" });
+
+test("US-150: Ausgaben merken – privat nie, Offenes gezählt, erneutes Einlesen ohne Doppel", () => {
+  const kosten = [{ id: 1, bez: "Grundsteuer" }], ausgaben = [{ id: 2, bez: "Dach", betrag: 1190, datum: "2025-10-15" }];
+  const b = [us150b("Stadt", -410, "2025-02-15"), us150b("Stadt", -410, "2025-02-15"), us150b("Gas", -1320, "2025-01-22"), us150b("Supermarkt", -50, "2025-03-01"),
+    us150b("Dach", -1190, "2025-10-15"), us150b("Neu", -9, "2025-03-02"), us150b("Stadt", 20, "2025-04-01")];
+  const r = calc.nkUmsaetzeErgaenzen(undefined, b, US150_REGELN, kosten, ausgaben);
+  assert.deepEqual([r.liste.length, r.neu, r.offen, r.entfernt], [4, 4, 1, 0]);
+  assert.deepEqual(r.liste.map(u => u.pos), [{ art: "kosten", id: 1 }, { art: "kosten", id: 1 }, undefined, { art: "ausgabe", id: 2 }]);
+  const n = calc.nkUmsaetzeErgaenzen(r.liste, b, US150_REGELN, kosten, ausgaben);
+  assert.equal(n.neu, 0); assert.deepEqual(n.liste, r.liste);
+  const p = calc.nkUmsaetzeErgaenzen(r.liste, [], [{ typ: "name", schluessel: "gas", ziel: { art: "privat" } }], kosten, ausgaben);
+  assert.deepEqual([p.entfernt, p.liste.length], [1, 3]);
+});
+
+test("US-150: Jahresliste – Status, Jahresbeleg, Handzuordnung, Belege ohne Buchung", () => {
+  const u = (id, name, betrag, datum, x) => Object.assign({ id, name, betrag, datum, zweck: "", jahr: datum.slice(0, 4) }, x);
+  const s = { objekt: { umsaetze: [u(1, "Stadt", -410, "2025-02-15"), u(2, "Stadt", -410, "2025-05-15"), u(3, "Haus", -660, "2025-12-19"), u(4, "Bank", -12.5, "2025-06-30", { ohneBeleg: true }), u(5, "Grün", -270, "2025-09-24")] },
+    kosten: [{ id: 1, bez: "Grundsteuer", belege: [{ hash: "g", dateiname: "g.pdf", betrag: 820, lieferant: "Stadt", jahr: "2025", belegdatum: "2025-01-10" }] },
+      { id: 2, bez: "Garten", belege: [{ hash: "x", dateiname: "x.pdf", betrag: 270, belegdatum: "2025-09-15" }] }, { id: 3, bez: "Haus", belege: [{ hash: "h", dateiname: "h.pdf" }] }], ausgaben: [] };
+  const st = () => Object.fromEntries(calc.nkSteuerListe(s, "2025").zeilen.map(z => [z.u.id, z.status]));
+  assert.deepEqual(st(), { 1: "beleg", 2: "beleg", 3: "fehlt", 4: "ohne", 5: "pruefen" });
+  assert.deepEqual(calc.nkSteuerListe(s, "2025").ohneBuchung.map(b => b.key), ["h"]);
+  s.objekt.umsaetze[2].belege = ["h"];
+  assert.equal(st()[3], "beleg"); assert.deepEqual(calc.nkSteuerListe(s, "2025").ohneBuchung, []);
+  s.objekt.umsaetze[2].belege = ["g"]; /* Jahresbeleg zusätzlich von Hand: die Abschläge bleiben abgehakt */
+  assert.deepEqual([st()[1], st()[2], st()[3]], ["beleg", "beleg", "beleg"]);
+  s.objekt.umsaetze[2].belege = ["x"]; /* von Hand vergebener Einzelbeleg gilt nicht zugleich für eine andere Buchung */
+  assert.equal(st()[5], "fehlt");
+  s.objekt.umsaetze[2].belege = ["geloescht"]; assert.equal(st()[3], "fehlt");
+  assert.equal(calc.nkVorjahrUebernehmen(s).objekt.umsaetze, undefined);
+  assert.deepEqual(calc.nkSteuerListe({}, "2025"), { zeilen: [], belege: [], ohneBuchung: [], jahre: ["2025"] });
+});
+
+test("US-150: Steuerjahr einer Sonstigen Ausgabe folgt ihrem Zurechnungsjahr", () => {
+  const s = { objekt: { umsaetze: [{ id: 1, name: "Dach", betrag: -100, datum: "2026-01-05", jahr: "2026", pos: { art: "ausgabe", id: 9 } }] }, kosten: [], ausgaben: [{ id: 9, bez: "Dach", zurechnungsjahr: 2025 }] };
+  const l = calc.nkSteuerListe(s, "2026"); assert.equal(l.zeilen[0].jahr, "2025"); assert.deepEqual(l.jahre, ["2026", "2025"]);
+});
+
+test("US-150: umbenannte Kostenart wird beim erneuten Import nicht doppelt gezählt", () => {
+  const b = [us150b("Stadt", -410, "2025-02-15")], gesehen = [calc.nkUmsatzFingerprint(b[0])];
+  const regeln = calc.nkRegelKostenartUmbenennen(US150_REGELN, "Grundsteuer", "Grundsteuer B");
+  assert.equal(regeln[0].ziel.bez, "Grundsteuer B"); assert.equal(US150_REGELN[0].ziel.bez, "Grundsteuer");
+  assert.equal(calc.nkImportPlan(b, regeln, { kostenBez: ["Grundsteuer B"], gesehen }).kosten.length, 0);
+  const alt = { kostenBez: ["Grundsteuer B"], gesehen };
+  assert.equal(calc.nkImportPlan(b, US150_REGELN, alt).kosten[0].wieder, true);
+  assert.equal(calc.nkImportPlan(b, US150_REGELN, Object.assign({ nurNeue: true }, alt)).kosten.length, 0);
+});

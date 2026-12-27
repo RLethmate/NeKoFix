@@ -240,7 +240,7 @@ function _belegWunschName(art, pos, beleg, belegIdx, jahr){
   }
   return nkBelegDateiname({ zurechnungsjahr:jahr, laufendeNummer:pos.id, belegNr:belegIdx+1, bez:pos.bez, dienstleister:pos.dienstleister||'', betrag:pos.betrag, originalName:beleg.originalName||beleg.dateiname });
 }
-async function belegHochladen(art, idx, file){
+async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchung der Jahresliste, zu der der Beleg gehört */
   if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   ensureIds(); /* Sicherheit: Objekt-/Positions-ID müssen gesetzt sein, bevor sie in Ordner-/Dateinamen einfließen */
   /* Ralf-Vorgabe 2026-07-30: Belege liegen IMMER im Objekt-Stammordner (bei Bedarf selbstständig
@@ -252,7 +252,7 @@ async function belegHochladen(art, idx, file){
      showDirectoryPicker()-Fund weiter oben). Bei fehlendem Zugriff ein Dialog zeigen, das die
      Freigabe aus einem frischen Klick heraus erneut anfordert und den Upload danach automatisch
      wiederholt, statt nur eine Fehlermeldung auszugeben. */
-  if(!(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, {basis:basis, art:art, idx:idx, file:file}); return; }
+  if(!(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, {basis:basis, art:art, idx:idx, file:file, umsatz:umsatz}); return; }
   const pos = art==='kosten' ? store.kosten(idx) : store.ausgabe(idx); if(!pos) return;
   const jahr = art==='ausgabe' ? (pos.zurechnungsjahr||objektJahr(snapshot())) : objektJahr(snapshot());
   /* Ralf-Feedback 2026-07-30: Kostenarten bekommen jetzt ebenfalls ein Dienstleister-Feld (view-
@@ -266,15 +266,24 @@ async function belegHochladen(art, idx, file){
      Belegdatum kommt – solange es nicht anders erfasst ist – aus dem Dateinamen. */
   const beleg = { dateiname:'', jahr:jahr, angehaengtAm:new Date().toISOString().slice(0,10), schlussrechnung:false, hash:hash, originalName:file.name,
     schema:2, quelle:'ablage', belegdatum:nkDatumAusDateiname(file.name) };
+  if(umsatz){
+    /* Lieferant kommt aus der Buchung. Den Betrag nur übernehmen, wenn der Beleg keinen anderen nennt (Jahresbescheid). */
+    let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
+    const soll=Math.abs(+umsatz.betrag||0), ist=erkannt&&erkannt.betrag!=null&&erkannt.betrag!=='' ? +erkannt.betrag : null;
+    beleg.lieferant=umsatz.name||''; if(!beleg.belegdatum) beleg.belegdatum=(erkannt&&erkannt.datum)||'';
+    if(ist===null || Math.abs(ist-soll)<0.005) beleg.betrag=soll;
+  }
   try{
     const dir=await _dokOrdner(basis, nkBelegPfad(jahr), true);
     beleg.dateiname = await _dokSchreibeFrei(dir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, jahr), file);
     store.addBeleg(art, idx, beleg);
+    if(umsatz) store.linkUmsatzBeleg(umsatz.id, hash||beleg.dateiname);
     /* Ralf-Feedback 2026-07-30: bestehenden "Beleg"-Status (US-58, VERFUEGBAR) konsistent mitziehen,
        statt zwei getrennte, unsynchronisierte Beleg-Anzeigen zu haben – gilt jetzt für Kostenarten
        UND Sonstige Ausgaben (die Ampel wurde für Ausgaben nachgerüstet, s. renderAusgaben). */
     if(art==='kosten') store.setKostenFeld(idx,'verfuegbar','vorhanden');
     else store.setAusgabeFeld(idx,'verfuegbar','vorhanden');
+    if(umsatz) umsatzGleicheAnbieten(umsatz.id, hash||beleg.dateiname);
   }catch(e){ alert('Konnte „'+file.name+'" nicht speichern: '+((e&&e.message)||e)); }
 }
 /* Ralf-Vorgabe 2026-08-06: Zugriffs-Dialog – zeigt den konkreten Ordnernamen und fordert die
@@ -299,7 +308,7 @@ async function dokZugriffErteilen(){
   }
   closeDokZugriffDialog();
   if(typeof retry.fn==='function'){ await retry.fn(); return; } /* US-138: generischer Wiederholungs-Schritt (z. B. Eingang einlesen) */
-  await belegHochladen(retry.art, retry.idx, retry.file);
+  await belegHochladen(retry.art, retry.idx, retry.file, retry.umsatz);
   if(retry.art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
   if(retry.art==='kosten' && typeof renderKosten==='function') renderKosten();
 }
@@ -325,19 +334,20 @@ async function belegDrop(art, idx, ev){
    Ausgabe (steuerrelevant) unterscheiden können – analog zum "Ziel"-Dropdown beim CSV-Import
    (view-csv.js umsatzZielSelect). Statt sofort zu entscheiden, öffnet sich ein kleiner, seiten-
    integrierter Dialog mit derselben Ziel-Auswahl; erst danach wird der Beleg zugeordnet. */
-let _belegZielPendingFiles = null;
-function openBelegZielDialog(files){
+let _belegZielPendingFiles = null, _belegZielUmsatz = null;
+function openBelegZielDialog(files, umsatz){
   if(!files.length) return;
+  _belegZielUmsatz = umsatz||null;
   _belegZielPendingFiles = files;
   const opt=(v,t)=>'<option value="'+esc(v)+'">'+esc(t)+'</option>';
-  let h = opt('ausgabe', 'Sonstige Ausgabe (neu anlegen)');
-  const kostenOptionen = state.kosten.filter(k=>k.typ!=='heizung').map(k=>opt('kosten:'+k.id, k.bez)).join('');
+  let h = (umsatz ? opt('', '– bitte wählen –') : '')+opt('ausgabe', 'Sonstige Ausgabe (neu anlegen)');
+  const kostenOptionen = state.kosten.filter(k=>umsatz||k.typ!=='heizung').map(k=>opt('kosten:'+k.id, k.bez)).join('');
   h += '<optgroup label="Kostenart">'+opt('kosten_neu','+ neue Kostenart …')+kostenOptionen+'</optgroup>';
-  const sel=document.getElementById('belegzieldlg_select'); if(sel){ sel.innerHTML=h; sel.value='ausgabe'; }
+  const sel=document.getElementById('belegzieldlg_select'); if(sel){ sel.innerHTML=h; sel.value=umsatz?'':'ausgabe'; }
   const neuName=document.getElementById('belegzieldlg_neu_name'); if(neuName){ neuName.hidden=true; neuName.value=''; }
   const ov=document.getElementById('belegzieldlg_overlay'); if(ov) ov.hidden=false;
 }
-function closeBelegZielDialog(){ _belegZielPendingFiles=null; const ov=document.getElementById('belegzieldlg_overlay'); if(ov) ov.hidden=true; }
+function closeBelegZielDialog(){ _belegZielPendingFiles=null; _belegZielUmsatz=null; const ov=document.getElementById('belegzieldlg_overlay'); if(ov) ov.hidden=true; }
 function _belegZielDialogAuswahlGeaendert(){
   const sel=document.getElementById('belegzieldlg_select'), neuName=document.getElementById('belegzieldlg_neu_name');
   if(neuName) neuName.hidden = !sel || sel.value!=='kosten_neu';
@@ -345,10 +355,12 @@ function _belegZielDialogAuswahlGeaendert(){
 async function _belegZielDialogWeiter(){
   const files=_belegZielPendingFiles; if(!files || !files.length){ closeBelegZielDialog(); return; }
   const sel=document.getElementById('belegzieldlg_select'); const val=sel?sel.value:'ausgabe';
-  let art, idx;
+  const umsatz=_belegZielUmsatz; let art, idx;
+  if(!val){ alert('Bitte wählen, wohin der Beleg gehört.'); return; }
   if(val==='ausgabe'){
     const objJahr=objektJahr(snapshot());
-    const neu=Object.assign(nkAusgabeNeu(objJahr), { herkunft:'beleg' }, nkDateiVorschlagAusName(files[0].name, objJahr));
+    const neu=Object.assign(nkAusgabeNeu(objJahr), { herkunft:'beleg' }, nkDateiVorschlagAusName(files[0].name, objJahr),
+      umsatz ? { bez:umsatz.zweck||umsatz.name||'', dienstleister:umsatz.name||'', datum:umsatz.datum||'', betrag:Math.abs(umsatz.betrag), zurechnungsjahr:umsatz.jahr||objJahr } : {});
     store.addAusgabePos(neu);
     art='ausgabe'; idx=state.ausgaben.length-1;
   } else if(val==='kosten_neu'){
@@ -364,7 +376,9 @@ async function _belegZielDialogWeiter(){
     art='kosten';
   } else { closeBelegZielDialog(); return; }
   closeBelegZielDialog();
-  for(const f of files){ await belegHochladen(art, idx, f); }
+  if(umsatz){ ensureIds(); store.setUmsatzFeld(umsatz.id,'pos',{ art:art, id:(art==='kosten'?state.kosten:state.ausgaben)[idx].id }); }
+  for(const f of files){ await belegHochladen(art, idx, f, umsatz); }
+  if(umsatz){ renderAll(); return; }
   belegZeileAufblinken(art, idx);
 }
 /* Ralf-Feedback 2026-07-30: Aufblinken + Hinscrollen zur Zielzeile, damit sichtbar wird, wohin ein

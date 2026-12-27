@@ -310,13 +310,19 @@ function addSonstigeKosten(){
 }
 function deleteKostenRow(idx){ store.removeKosten(idx); renderKosten(); }
 /* US-03: Kostenart setzen und passenden Verteilerschlüssel vorschlagen (überschreibbar). */
-function applyKostenart(idx, val){ store.setKostenart(idx,val); renderKosten(); }
+function applyKostenart(idx, val){ kostenartRegelnNachziehen(idx,val); store.setKostenart(idx,val); renderKosten(); }
 function resetSchluessel(idx){ store.resetKostenSchluessel(idx); renderKosten(); }
 /* Ralf-Feedback 2026-07-30: Dienstleister-/Bezeichnungs-Änderung soll bereits abgelegte Belege
    dieser Kostenart live umbenennen, nicht erst beim nächsten neuen Beleg (die Bezeichnung steht
    seit dem jüngsten Feedback ebenfalls im Kürzel). */
 function updKostenDienstleister(idx,val){ store.setKostenFeld(idx,'dienstleister',val); belegNamenAktualisierenDebounced('kosten',idx); }
-function updKostenBez(idx,val){ store.setKostenFeld(idx,'bez',val); belegNamenAktualisierenDebounced('kosten',idx); }
+/* US-150: Import-Regeln folgen dem neuen Namen, solange er eindeutig ist. */
+function kostenartRegelnNachziehen(idx,val){
+  const alt=String((state.kosten[idx]||{}).bez||'').trim(), neu=String(val||'').trim(); if(alt===neu || !(state.objekt.importRegeln||[]).length) return;
+  if(state.kosten.some((k,i)=>i!==idx && [alt,neu].includes(String(k.bez||'').trim()))) return;
+  store.setObjektFeld('importRegeln', nkRegelKostenartUmbenennen(state.objekt.importRegeln, alt, neu));
+}
+function updKostenBez(idx,val){ kostenartRegelnNachziehen(idx,val); store.setKostenFeld(idx,'bez',val); belegNamenAktualisierenDebounced('kosten',idx); }
 
 /* US-131: kleines Herkunfts-Badge (manuell bleibt unmarkiert, um die häufigste Herkunft nicht
    optisch aufzublähen) – für Kosten- und Ausgaben-Zeilen gleichermaßen. */
@@ -465,6 +471,7 @@ function renderPapierkorb(){
 }
 function setBelegFilter(v){ ui.belegFilter=v; renderBelegUebersicht(); }
 function renderBelegUebersicht(){
+  renderJahresliste(); /* US-150 */
   const items = nkBelegChecklist(state.kosten, state.ausgaben);
   const fortschritt = nkBelegFortschritt(items);
   const fEl=document.getElementById('beleg_uebersicht_fortschritt');

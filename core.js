@@ -73,6 +73,9 @@ const store = {
   setZahlungVorschlagFeld(field,val){ if(!state.zahlung) state.zahlung={}; if(!state.zahlung.vorschlag) state.zahlung.vorschlag={}; state.zahlung.vorschlag[field]=val; commit(); },
   setAbrechnungStatus(val){ state.abrechnungStatus=val; commit(); },
   // Einheiten
+  /* US-150: Buchung der Jahresliste ändern (null entfernt das Feld) bzw. Beleg von Hand zuordnen. */
+  setUmsatzFeld(id,field,val){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u) return; if(val===null) delete u[field]; else u[field]=val; commit(); },
+  linkUmsatzBeleg(id,key){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u||!key) return; delete u.ohneBeleg; if(!u.belege) u.belege=[]; if(!u.belege.includes(key)) u.belege.push(key); commit(); },
   /* US-149: Aufgabenliste am Objekt (reist mit der Objektdatei mit, Rückgängig inklusive). */
   addAufgaben(neue){ if(!neue.length) return; state.objekt.aufgaben=nkAufgabenErgaenzen(state.objekt.aufgaben,neue); commit(); },
   setAufgabeErledigt(id,val){ const a=(state.objekt.aufgaben||[]).find(x=>x.id===id); if(a){ a.erledigt=!!val; commit(); } },
