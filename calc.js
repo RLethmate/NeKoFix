@@ -1975,6 +1975,34 @@ function nkBelegDifferenzen(U, L, fest, auto) {
   });
   return out;
 }
+/* US-157: erfasster Betrag einer Position gegen die Summe ihrer Belege. null = kein Vergleich möglich (kein
+   Beleg, ein Belegbetrag unbekannt, noch kein Betrag oder erst der Vorschlag aus dem Vorjahr). */
+function nkPositionDifferenz(pos) {
+  const p = pos || {}, b = p.belege || [], cent = v => Math.round((+v || 0) * 100);
+  if (!b.length || !cent(p.betrag) || p.vorjahr || p.typ === "heizung" || b.some(x => !cent(x.betrag))) return null;
+  const summe = cent(nkBelegSumme(b));
+  return { belege: b.length, summeBelege: summe / 100, betrag: cent(p.betrag) / 100, differenz: (summe - cent(p.betrag)) / 100 };
+}
+/* US-157: Buchung ohne Beleg, zu der ein noch freier Beleg mit anderem Betrag passen könnte: gleiche Position
+   oder gleicher Name, höchstens 62 Tage Abstand. Jeder Beleg wird nur der nächstliegenden Buchung angeboten. */
+function nkBelegVorschlaege(zeilen, frei) {
+  const paare = [], out = new Map(), weg = new Set();
+  zeilen.forEach(z => {
+    if (z.status !== "fehlt") return;
+    frei.forEach(b => {
+      const gleichePos = z.pos && z.pos.art === b.art && z.pos.id === b.posId;
+      if (!(+b.betrag > 0) || !(gleichePos || nkNamePasst(z.u.name, b.lieferant))) return;
+      const t = z.u.datum && b.belegdatum ? Math.abs(Date.parse(z.u.datum) - Date.parse(b.belegdatum)) / 86400000 : null;
+      if (t !== null && t > 62) return;
+      paare.push({ z, b, d: Math.abs(+b.betrag + z.u.betrag), t: t === null ? 63 : t });
+    });
+  });
+  paare.sort((p, q) => p.d - q.d || p.t - q.t).forEach(p => {
+    if (out.has(p.z) || weg.has(p.b)) return;
+    out.set(p.z, p.b); weg.add(p.b);
+  });
+  return out;
+}
 function nkSteuerListe(s, objektJahr) {
   const O = s.objekt || {}, U = O.umsaetze || [], L = nkBelegListe(s.kosten, s.ausgaben);
   const fest = U.map(u => (u.belege || []).map(k => L.findIndex(l => l.key === k)).filter(j => j >= 0));
@@ -2000,7 +2028,9 @@ function nkSteuerListe(s, objektJahr) {
     return { u, status: u.ohneBeleg ? "ohne" : manuell ? "beleg" : !beleg ? "fehlt" : auto[i].sicher ? "beleg" : "pruefen", beleg, manuell, pos, bez: p ? p.bez || "" : "", jahr, abgleich: abgl[i] || null };
   }).sort((a, b) => String(b.u.datum).localeCompare(String(a.u.datum)) || a.u.id - b.u.id);
   const jahre = [...new Set(zeilen.map(z => z.jahr).concat(objektJahr ? [String(objektJahr)] : []).filter(Boolean))].sort().reverse();
-  return { zeilen, belege: L, ohneBuchung: L.filter((l, j) => !benutzt.has(j)), jahre };
+  const ohneBuchung = L.filter((l, j) => !benutzt.has(j));
+  nkBelegVorschlaege(zeilen, ohneBuchung).forEach((b, z) => { z.vorschlag = b; });
+  return { zeilen, belege: L, ohneBuchung, jahre };
 }
 /* US-150: Umbenannte Kostenart in den Import-Regeln nachziehen – sonst legt der nächste Import sie unter
    dem alten Namen ein zweites Mal an. Reine Funktion. */
@@ -2769,7 +2799,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkErstattungsHinweis,
     nkObjektFarben,
     nkKontoPruefung,
-    nkBelegDifferenzen, nkSteuerListe,
+    nkBelegDifferenzen, nkPositionDifferenz, nkBelegVorschlaege, nkSteuerListe,
     nkRegelKostenartUmbenennen,
     nkMitHerkunft,
     nkHerkunftTrennen,

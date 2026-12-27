@@ -159,8 +159,9 @@ const store = {
   bestaetigePosWert(art,idx,feld,val){ const pos=this._belegListe(art,idx); if(!pos) return;
     if(pos.vorschlag){ delete pos.vorschlag[feld]; if(!Object.keys(pos.vorschlag).length) delete pos.vorschlag; }
     if(val!==undefined){ if(feld==='betrag') delete pos.betragAusBeleg;
-      const bf={betrag:'betrag',datum:'belegdatum',dienstleister:'lieferant'}[feld], b=pos.belege.length===1?pos.belege[0]:null; if(bf && b && b[bf]!==undefined) b[bf]=val; }
+      /* US-157: der Belegbetrag bleibt stehen, sonst fiele eine Abweichung nie auf */ const bf={datum:'belegdatum',dienstleister:'lieferant'}[feld], b=pos.belege.length===1?pos.belege[0]:null; if(bf && b && b[bf]!==undefined) b[bf]=val; }
     commit(); },
+  setBelegBetrag(art,idx,belegIdx,val){ const pos=this._belegListe(art,idx); if(pos&&pos.belege[belegIdx]){ pos.belege[belegIdx].betrag=val; commit(); } },
   // US-139: Papierkorb-Einträge (gelöschte Belege/Mieterdokumente) je Jahrgang.
   addPapierkorb(e){ if(!state.papierkorb) state.papierkorb=[]; state.papierkorb.push(e); commit(); },
   removePapierkorb(id){ state.papierkorb=(state.papierkorb||[]).filter(e=>e.id!==id); commit(); },

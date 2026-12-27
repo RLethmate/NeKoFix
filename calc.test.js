@@ -2857,3 +2857,15 @@ test("US-157: Differenz zwischen zugeordnetem Beleg und Buchung", () => {
   U.forEach(u => { u.belege = ["a"]; }); assert.equal(z(3).differenz, 0); assert.equal(z(3).buchungen, 4);
   U[3].ohneBeleg = true; assert.equal(z(1).differenz, 410); assert.equal(z(4), null);
 });
+
+test("US-157: Position gegen Belegsumme; freier Beleg mit anderem Betrag als Vorschlag", () => {
+  const d = p => (calc.nkPositionDifferenz(p) || {}).differenz, B = (...x) => x.map(betrag => ({ betrag }));
+  assert.equal(d({ betrag: 1190, belege: B(1000) }), -190); assert.equal(d({ betrag: 1190, belege: B(1000, 190) }), 0);
+  for (const p of [null, { betrag: 5 }, { betrag: 0, belege: B(5) }, { betrag: 5, belege: B("") }, { betrag: 5, vorjahr: true, belege: B(6) }, { betrag: 5, typ: "heizung", belege: B(6) }]) assert.equal(calc.nkPositionDifferenz(p), null);
+  const s = { objekt: { umsaetze: [{ id: 1, name: "Hausmeister Klar", betrag: -660, datum: "2025-07-01" }, { id: 2, name: "Hausmeister Klar", betrag: -660, datum: "2025-12-19" }, { id: 3, name: "Andere Firma", betrag: -600, datum: "2025-12-19" }] },
+    kosten: [{ id: 1, bez: "Hausmeister", belege: [{ hash: "h", dateiname: "h.pdf", betrag: 600, lieferant: "Hausmeister Klar", belegdatum: "2025-12-15" }] }], ausgaben: [] };
+  s.objekt.umsaetze[2].ohneBeleg = true;
+  const l = () => Object.fromEntries(calc.nkSteuerListe(s, "2025").zeilen.map(z => [z.u.id, z.vorschlag ? z.vorschlag.key : null]));
+  assert.deepEqual(l(), { 1: null, 2: "h", 3: null });
+  s.objekt.umsaetze[1].belege = ["h"]; assert.deepEqual(l(), { 1: null, 2: null, 3: null });
+});
