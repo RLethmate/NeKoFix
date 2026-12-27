@@ -486,7 +486,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.192.0";
+const APP_VERSION="v-0.193.0";
 const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -644,16 +644,22 @@ function waehleObjekt(idx){ closeObjektDialog(); switchObjekt(idx); }
    (Bestätigungs-Dialog) bzw. mit dem eingegebenen Namen (Namens-Dialog); liefert {ok:false} bei
    Abbruch/Fehler (Dialog bleibt offen, erneuter "Weiter"-Klick = neue frische Aktivierung) oder
    {ok:true, msg?} bei Erfolg (Dialog schließt, msg wird danach angezeigt). */
-/* US-159: Rückfrage mit ausgeschriebenen Antworten. Liefert true für Ja, false für Nein (auch Escape). */
-let _frageCallback = null;
-function frageJaNein(titel, text, ja, nein){
-  if(_frageCallback) _frageAntwort(false);
+/* US-159: Rückfrage mit ausgeschriebenen Antworten statt „OK/Abbrechen“. antworten=[{wert,text,haupt}];
+   liefert den Wert der gewählten Antwort, bei Escape (oder einer neuen Rückfrage) den Wert `abbruch`. */
+let _frageCallback = null, _frageAbbruchWert = null;
+function frageAuswahl(titel, text, antworten, abbruch){
+  if(_frageCallback) _frageAbbruch();
   document.getElementById('fragedlg_titel').textContent=titel; document.getElementById('fragedlg_text').textContent=text;
-  document.getElementById('fragedlg_ja').textContent=ja||'Ja'; document.getElementById('fragedlg_nein').textContent=nein||'Nein';
-  document.getElementById('fragedlg_overlay').hidden=false; document.getElementById('fragedlg_ja').focus();
-  return new Promise(res=>{ _frageCallback=res; });
+  const box=document.getElementById('fragedlg_knoepfe'); box.innerHTML=''; box.classList.toggle('untereinander', antworten.length>2);
+  antworten.forEach(a=>{ const b=document.createElement('button'); b.type='button'; b.id='fragedlg_'+a.wert; b.className=a.haupt?'btn-primary':'btn-ghost'; b.textContent=a.text; b.onclick=()=>_frageAntwort(a.wert); box.appendChild(b); });
+  document.getElementById('fragedlg_overlay').hidden=false; (box.querySelector('.btn-primary')||box.firstChild).focus();
+  return new Promise(res=>{ _frageCallback=res; _frageAbbruchWert=abbruch; });
 }
 function _frageAntwort(val){ document.getElementById('fragedlg_overlay').hidden=true; const cb=_frageCallback; _frageCallback=null; if(cb) cb(val); }
+function _frageAbbruch(){ _frageAntwort(_frageAbbruchWert); }
+async function frageJaNein(titel, text, ja, nein){
+  return (await frageAuswahl(titel, text, [{wert:'nein',text:nein||'Nein'},{wert:'ja',text:ja||'Ja',haupt:true}], 'nein'))==='ja';
+}
 let _namensdialogCallback = null;
 function openNamensDialog(titel, hint, vorschlag, weiterLabel, onWeiter){
   const t=document.getElementById('namensdlg_titel'); if(t) t.textContent=titel;
@@ -720,23 +726,18 @@ function renderAll(){ renderObjTitle(); renderVorjahrBanner(); renderSchnellstar
   const r=RENDERERS[ui.current]; if(r) r(); /* aktuellen Reiter über dieselbe Tabelle wie go() rendern */
   renderStepper(); }
 /* Speicher: Objektwechsel mit Schutz vor stillem Mitschleppen ungespeicherter Änderungen.
-   Bei ungespeichertem Stand: speichern / verwerfen / abbrechen (zwei native Dialoge =
-   drei Ausgänge). „Verwerfen" setzt das Objekt auf den gespeicherten Stand zurück. Ein nie
-   gespeichertes neues Objekt (kein savedData) behält seinen Arbeitsstand. */
-function switchObjekt(idx){
+   Bei ungespeichertem Stand eine Rückfrage mit drei Antworten (US-159). Ohne Speichern geht es zurück
+   auf den gespeicherten Stand; ein nie gespeichertes neues Objekt (kein savedData) behält seinen
+   Arbeitsstand. Ist alles gespeichert, läuft der Wechsel ohne Verzögerung durch. */
+async function switchObjekt(idx){
   idx=Math.max(0,Math.min(+idx,objekte.length-1));
   if(idx===aktivIdx){ return; }
   if(!istGespeichert()){
-    if(confirm('Es gibt ungespeicherte Änderungen an diesem Objekt.\n\nOK = jetzt speichern und wechseln\nAbbrechen = ohne Speichern fortfahren')){
-      speichern();
-    } else if(savedData[aktivIdx]){
-      if(confirm('Ungespeicherte Änderungen verwerfen und wechseln?\n\nOK = verwerfen und wechseln\nAbbrechen = im Objekt bleiben')){
-        verwerfeAenderungen();
-      } else {
-        renderObjTitle(); /* Wechsel abgebrochen – Dropdown zurück auf das aktive Objekt */
-        return;
-      }
-    }
+    const verwerfen=!!savedData[aktivIdx];
+    const wahl=await frageAuswahl('Änderungen speichern?', '„'+objektLabel(snapshot(),aktivIdx)+'“ hat ungespeicherte Änderungen.'+(verwerfen?'':' Es wurde noch nie gespeichert, der Stand bleibt aber im Browser erhalten.'),
+      [{wert:'speichern',text:'Speichern und wechseln',haupt:true},{wert:'ohne',text:verwerfen?'Änderungen verwerfen und wechseln':'Ohne Speichern wechseln'},{wert:'bleiben',text:'In diesem Objekt bleiben'}], 'bleiben');
+    if(wahl==='bleiben'){ renderObjTitle(); return; }
+    if(wahl==='speichern') speichern(); else if(verwerfen) verwerfeAenderungen();
   }
   saveState(); aktivIdx=idx; ladeDaten(objekte[aktivIdx]); ensureIds(); renderAll(); neuerVerlauf(); saveState(); updateSaveStatus();
 }

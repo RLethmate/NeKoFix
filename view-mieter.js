@@ -667,7 +667,7 @@ function staffelSync(ei,mi){
 }
 /* Staffel-Parameter ändern – schützt eingefrorene Ankündigungen, deren Stichtag durch die
    Änderung aus dem Plan fiele: Rückfrage mit 3 Ausgängen (Verwerfen / Löschen / Behalten). */
-function staffelParamAendern(ei,mi,field,val,isNum,render){
+async function staffelParamAendern(ei,mi,field,val,isNum,render){
   const m=store.mv(ei,mi);
   const neuVal = isNum ? nkParseBetrag(val) : val;
   const altSet = new Set(nkStaffelPlan(m.stafBeginn,m.stafEnde,m.stafFrequenz,m.stafAusgangsmiete,m.stafBetrag).map(s=>s.datum));
@@ -676,12 +676,12 @@ function staffelParamAendern(ei,mi,field,val,isNum,render){
   const ank = m.ankuendigungen||{};
   const verwaist = Object.keys(ank).filter(d=> ank[d]&&ank[d].snapshot && altSet.has(d) && !neuSet.has(d));
   if(verwaist.length){
-    if(!confirm(verwaist.length+' versendete (eingefrorene) Ankündigung(en) liegen nach dieser Änderung nicht mehr im Staffelplan.\n\nOK = Änderung durchführen\nAbbrechen = Änderung verwerfen')){
-      renderEinheiten(); return; /* Verwerfen – Feld zurücksetzen */
-    }
-    if(!confirm('Versendete Ankündigungen behalten?\n\nOK = behalten (werden separat als Beleg gelistet)\nAbbrechen = löschen')){
-      const map=Object.assign({},ank); verwaist.forEach(d=>delete map[d]); store.setMvFeld(ei,mi,'ankuendigungen',map); /* Löschen */
-    } /* sonst: behalten */
+    const n=verwaist.length, eine=n===1;
+    const wahl=await frageAuswahl('Versendete Ankündigung'+(eine?'':'en')+' betroffen', (eine?'Eine versendete Ankündigung passt':n+' versendete Ankündigungen passen')+' nach dieser Änderung nicht mehr zum Staffelplan ('+verwaist.map(fmtDatum).join(', ')+').\n\nBehalten heißt: Sie bleib'+(eine?'t':'en')+' als Beleg gelistet.',
+      [{wert:'behalten',text:'Ändern und Ankündigung'+(eine?'':'en')+' behalten',haupt:true},{wert:'loeschen',text:'Ändern und Ankündigung'+(eine?'':'en')+' löschen'},{wert:'verwerfen',text:'Nichts ändern'}], 'verwerfen');
+    if(wahl==='verwerfen'){ renderEinheiten(); return; } /* Feld zurücksetzen */
+    if(wahl==='loeschen'){ const map=Object.assign({},m.ankuendigungen||{}); verwaist.forEach(d=>delete map[d]); store.setMvFeld(ei,mi,'ankuendigungen',map); }
+    render=true; /* das Feld hat den Fokus an die Rückfrage abgegeben */
   }
   if(isNum) store.setMvNum(ei,mi,field,+neuVal); else store.setMvFeld(ei,mi,field,neuVal);
   staffelSync(ei,mi);
