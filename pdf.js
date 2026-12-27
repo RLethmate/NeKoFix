@@ -20,9 +20,9 @@ function ensurePdfLib(){
 /* US-158: Die eingebaute PDF-Schrift kennt nur westeuropäische Zeichen („Yılmaz“ wurde zu „Y1lmaz“). Arimo hat
    dieselben Zeichenbreiten wie Helvetica und wird mit den verwendeten Zeichen ins PDF eingebettet. Zusammengesetzte
    Zeichen (z. B. u + Punkte, wie sie macOS in Dateinamen schreibt) werden vorher vereinigt. */
-function neuesPdf(){
+function neuesPdf(einheit){
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({unit:'pt', format:'a4', compress:true});
+  const doc = new jsPDF({unit:einheit||'pt', format:'a4', compress:true});
   [['normal','Arimo-Regular.ttf'],['bold','Arimo-Bold.ttf']].forEach(([stil,datei])=>{ doc.addFileToVFS(datei, window.NK_PDF_SCHRIFT[stil]); doc.addFont(datei,'Arimo',stil); });
   doc.setFont('Arimo','normal');
   const nfc=t=>Array.isArray(t)?t.map(nfc):(typeof t==='string'?t.normalize('NFC'):t);

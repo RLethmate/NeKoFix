@@ -150,13 +150,13 @@ async function _dokSchreibe(ctx, file){
   const basis=await _dokBasisAktuell(true); if(!basis) throw new Error('Kein Dokumentenordner gewählt.');
   const dir=await _dokOrdner(basis,ctx.segs,true);
   const fh=await dir.getFileHandle(file.name,{create:true}); const w=await fh.createWritable(); await w.write(file); await w.close(); return file.name; }
-async function dokUpload(ei,mi){
+async function dokUpload(ei,mi,fertig){
   if(ordnerFehlt('Dokumente können hier nicht abgelegt werden.')) return;
   const basis=await _dokBasisAktuell(true); if(!basis) return;
   const inp=document.createElement('input'); inp.type='file'; inp.multiple=true;
-  inp.onchange=async function(){ const ctx=_dokCtx(ei,mi); const files=[...inp.files];
-    for(const f of files){ try{ await _dokSchreibe(ctx,f); }catch(e){ alert('Konnte „'+f.name+'“ nicht speichern: '+((e&&e.message)||e)); } }
-    dokListe(ei,mi); };
+  inp.onchange=async function(){ const ctx=_dokCtx(ei,mi); const files=[...inp.files]; let ok=0;
+    for(const f of files){ try{ await _dokSchreibe(ctx,f); ok++; }catch(e){ alert('Konnte „'+f.name+'“ nicht speichern: '+((e&&e.message)||e)); } }
+    dokListe(ei,mi); if(ok&&fertig) fertig(); };
   inp.click(); }
 async function dokOeffnen(ei,mi,encName){ const name=decodeURIComponent(encName); const ctx=_dokCtx(ei,mi);
   try{ const basis=await _dokBasisAktuell(false); const dir=await _dokOrdner(basis,ctx.segs,false); const fh=await dir.getFileHandle(name); const file=await fh.getFile();

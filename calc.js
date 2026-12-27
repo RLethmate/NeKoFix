@@ -1177,6 +1177,56 @@ function nkWechselNeu(angaben, vorlage) {
   Object.keys(NK_WECHSEL_PHASEN).forEach(k => { L[k] = T[k].map(p => ({ x: p.x, b: p.b, n: p.n, h: p.h, a: p.a, id: ++nr, s: "" })); });
   return { aus: a.aus || "", ein: a.ein || "", nach: a.nach || "", leer: !!a.leer, altId: a.altId || 0, neuId: 0, nr, L };
 }
+/* ---------- US-163: Übergabeprotokoll ----------
+   Je Einheit: e.protokoll = { nr, raeume:[{id,n,t:[{id,n,z}]}], zae:[{id,a,ort,nr}], sch:[{id,a,nr}], bl:{Abschnitt:bool},
+   ueb:{ <id des Mietverhältnisses>|neu: { name, ein:{…}, aus:{…} } } }. Die Werte hängen an der Einheit, damit sie den
+   Jahreswechsel überstehen, bei dem ausgezogene Mieter wegfallen. Liefert immer eine geprüfte Kopie bzw. den Standard. */
+const NK_PROTOKOLL_BLOECKE = { kontakt: "Kontaktdaten", rest: "Restarbeiten mit Termin", einb: "Übernommene oder eingebaute Gegenstände", kaution: "Kaution (nur beim Einzug)", unter: "Übergebene Unterlagen (nur beim Einzug)", zeuge: "Unterschrift für Zeugen" };
+function nkProtokollPunkte(raum) {
+  const G = ["Wand", "Decke", "Boden", "Sockelleisten", "Tür, Zarge, Griff", "Schalter und Steckdosen"], F = ["Fenster und Fugen", "Leuchten", "Rauchmelder"];
+  const T = { Flur: G.concat("Sprechstelle", "Leuchten", "Rauchmelder"), "Küche": G.concat("Fenster und Fugen", "Spüle, Armatur, Ablauf", "Möbel", "Geräte", "Silikonfugen", "Lüftung"),
+    Bad: ["Wandfliesen", "Decke", "Bodenfliesen", "Tür, Zarge, Griff", "Schalter und Steckdosen", "Dusche, Armatur, Ablauf", "Waschtisch, Armatur, Ablauf", "WC, Spülung", "Silikonfugen", "Lüftung"],
+    Balkon: ["Belag", "Geländer"], Keller: ["Wand, Decke, Boden", "Tür, Schloss", "Licht, Steckdosen"] };
+  return Object.prototype.hasOwnProperty.call(T, raum) ? T[raum] : G.concat(F);
+}
+function nkProtokoll(P) {
+  const txt = v => (v == null || typeof v === "object" ? "" : String(v)), num = v => Math.max(0, Math.round(+v) || 0), obj = v => (v && typeof v === "object" ? v : {}), arr = v => (Array.isArray(v) ? v.filter(x => x && typeof x === "object") : []);
+  const std = !P || typeof P !== "object" || !Array.isArray(P.raeume); let nr = std ? 0 : num(P.nr);
+  const q = std ? { raeume: ["Flur", "Wohnzimmer", "Schlafzimmer", "Küche", "Bad", "Balkon", "Keller"].map(n => ({ id: ++nr, n, t: nkProtokollPunkte(n).map(p => ({ id: ++nr, n: p, z: "" })) })),
+    zae: [["Strom", "Keller"], ["Kaltwasser", "Küche"], ["Warmwasser", "Küche"], ["Kaltwasser", "Bad"], ["Warmwasser", "Bad"], ["Heizung", ""]].map(([a, ort]) => ({ id: ++nr, a, ort, nr: "" })),
+    sch: ["Haustür", "Wohnungstür", "Briefkasten", "Keller"].map(a => ({ id: ++nr, a, nr: "" })) } : P;
+  const out = { nr: 0, raeume: arr(q.raeume).map(r => ({ id: num(r.id), n: txt(r.n), t: arr(r.t).map(t => ({ id: num(t.id), n: txt(t.n), z: txt(t.z) })) })),
+    zae: arr(q.zae).map(z => ({ id: num(z.id), a: txt(z.a), ort: txt(z.ort), nr: txt(z.nr) })), sch: arr(q.sch).map(s => ({ id: num(s.id), a: txt(s.a), nr: txt(s.nr) })), bl: {}, ueb: {} };
+  out.nr = Math.max(nr, 0, ...out.raeume.flatMap(r => [r.id].concat(r.t.map(t => t.id))), ...out.zae.map(z => z.id), ...out.sch.map(s => s.id));
+  Object.keys(NK_PROTOKOLL_BLOECKE).forEach(k => { out.bl[k] = obj(q.bl)[k] !== false; });
+  const werte = (o, f) => { const w = {}; Object.keys(obj(o)).forEach(k => { if (/^\d+$/.test(k)) w[k] = f(o[k]); }); return w; };
+  const teil = u => ({ tag: nkDatum(obj(u).tag) ? txt(u.tag) : "", zeit: /^\d\d:\d\d$/.test(txt(obj(u).zeit)) ? u.zeit : "", sonst: txt(obj(u).sonst), adr: txt(obj(u).adr), st: werte(obj(u).st, txt), sch: werte(obj(u).sch, txt),
+    pk: werte(obj(u).pk, p => { const x = obj(p); return { o: !!x.o, m: txt(x.m), w: x.w === "Mieter" || x.w === "Vermieter" ? x.w : "", b: nkDatum(x.b) ? txt(x.b) : "" }; }) });
+  Object.keys(obj(q.ueb)).forEach(k => { if (k === "neu" || /^\d+$/.test(k)) { const u = obj(q.ueb[k]); out.ueb[k] = { name: txt(u.name), ein: teil(u.ein), aus: teil(u.aus) }; } });
+  return out;
+}
+/* Zählerstand als Zahl; null = leer oder nicht lesbar. „25.110“ ist ein Tausenderpunkt, „412.5“ ein Komma. */
+function nkZaehlerstand(s) {
+  const t = String(s == null ? "" : s).replace(/\s/g, "");
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return parseFloat(t.replace(/\./g, "").replace(",", "."));
+  return /^\d+([.,]\d+)?$/.test(t) ? parseFloat(t.replace(",", ".")) : null;
+}
+/* Vergleich zweier Stände. seit: „Einzug“ (beim Auszug) oder „Auszug“ (beim Einzug). */
+function nkZaehlerVergleich(vorher, jetzt, seit) {
+  const a = nkZaehlerstand(vorher), b = nkZaehlerstand(jetzt), hat = String(jetzt == null ? "" : jetzt).trim() !== "";
+  if (hat && b == null) return { warn: true, text: "Bitte nur die Zahl eintragen" };
+  if (a == null) return { warn: false, text: "" };
+  if (b == null) return { warn: false, text: seit + ": " + String(vorher).trim() };
+  if (b < a) return { warn: true, text: "Niedriger als beim " + seit + " (" + String(vorher).trim() + ")" };
+  return { warn: false, text: "Verbrauch seit " + seit + ": " + (b - a).toLocaleString("de-DE", { maximumFractionDigits: 3 }) };
+}
+function nkSchluesselVergleich(soll, ist) {
+  const zahl = v => (/^\d+$/.test(String(v == null ? "" : v).trim()) ? +v : null), a = zahl(soll), b = zahl(ist);
+  if (a == null) return { warn: false, text: "" };
+  if (b == null) return { warn: false, text: "beim Einzug übergeben: " + a };
+  if (b < a) return { warn: true, text: (a - b) + (a - b === 1 ? " fehlt" : " fehlen") + " (übergeben: " + a + ")" };
+  return { warn: false, text: b > a ? (b - a) + " mehr als übergeben" : "vollständig" };
+}
 function nkPlusTage(iso, tage) {
   const d = nkDatum(iso); if (!d) return "";
   d.setUTCDate(d.getUTCDate() + (+tage || 0)); return d.toISOString().slice(0, 10);
@@ -3235,5 +3285,9 @@ if (typeof module !== "undefined" && module.exports) {
     nkFuellePlatzhalter,
     nkPlatzhalterFehlend,
     nkLogoBox,
+    nkProtokoll,
+    nkZaehlerstand,
+    nkZaehlerVergleich,
+    nkSchluesselVergleich,
   };
 }

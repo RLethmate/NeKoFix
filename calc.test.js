@@ -2994,3 +2994,22 @@ test("US-162: Schild passt in Breite und Höhe, Aufteilung auf A4, Grenzen", () 
   assert.deepEqual(calc.nkSchildMass([5], 191, 25, 1), { ok: false, zuGross: true });
   assert.equal(calc.nkSchildMass([], 70, 25, 1).ok, false); assert.equal(calc.nkSchildMass([5], 70, 25, 201).ok, false); assert.equal(calc.nkSchildMass([5], 0, 25, 1).ok, false);
 });
+
+/* ---------- US-163: Übergabeprotokoll ---------- */
+test("US-163: Protokoll liefert Standard und eine stabile, geprüfte Form", () => {
+  const P = calc.nkProtokoll(null); assert.equal(P.raeume.length, 7); assert.deepEqual(calc.nkProtokoll(P), P); assert.deepEqual(calc.nkProtokoll(JSON.parse(JSON.stringify(P))), P);
+  const ids = P.raeume.flatMap(r => [r.id, ...r.t.map(t => t.id)]).concat(P.zae.map(z => z.id), P.sch.map(s => s.id)); assert.equal(new Set(ids).size, ids.length); assert.equal(P.nr, Math.max(...ids));
+  const B = calc.nkProtokoll({ raeume: [null, { id: "1);alert(1", n: { x: 1 }, t: "x" }], ueb: { "x'": {}, 7: { ein: { st: { 3: 5, "a'": 1 }, tag: "<i>", zeit: "<b>", pk: { 4: { o: 1, w: "Hacker" } } } } } });
+  assert.deepEqual(B.raeume, [{ id: 0, n: "", t: [] }]); assert.deepEqual(Object.keys(B.ueb), ["7"]); assert.deepEqual(B.ueb[7].ein, { tag: "", zeit: "", sonst: "", adr: "", st: { 3: "5" }, sch: {}, pk: { 4: { o: true, m: "", w: "", b: "" } } });
+});
+test("US-163: Zählerstände und Schlüssel vergleichen", () => {
+  assert.equal(calc.nkZaehlerstand("25.110"), 25110); assert.equal(calc.nkZaehlerstand("412,5"), 412.5); assert.equal(calc.nkZaehlerstand("412.5"), 412.5); assert.equal(calc.nkZaehlerstand("00123"), 123); assert.equal(calc.nkZaehlerstand("abc"), null); assert.equal(calc.nkZaehlerstand(""), null);
+  assert.equal(calc.nkZaehlerVergleich("24.310", "25.110", "Einzug").text, "Verbrauch seit Einzug: 800"); assert.ok(calc.nkZaehlerVergleich("500", "499", "Einzug").warn); assert.ok(calc.nkZaehlerVergleich("", "12a", "Einzug").warn);
+  assert.equal(calc.nkZaehlerVergleich("", "5", "Einzug").text, ""); assert.equal(calc.nkZaehlerVergleich("7", "", "Auszug").text, "Auszug: 7"); assert.equal(calc.nkZaehlerVergleich("0", "0", "Einzug").text, "Verbrauch seit Einzug: 0");
+  assert.equal(calc.nkSchluesselVergleich("3", "2").text, "1 fehlt (übergeben: 3)"); assert.equal(calc.nkSchluesselVergleich("3", "0").text, "3 fehlen (übergeben: 3)"); assert.equal(calc.nkSchluesselVergleich("3", "3").text, "vollständig"); assert.equal(calc.nkSchluesselVergleich("", "3").text, "");
+});
+test("US-163: Übergabewerte überstehen den Jahreswechsel, auch wenn der Mieter wegfällt", () => {
+  const P = calc.nkProtokoll(null); P.ueb[5] = { name: "Alt", ein: {}, aus: { st: { 1: "500" } } };
+  const n = calc.nkVorjahrUebernehmen({ objekt: { von: "2026-01-01", bis: "2026-12-31" }, einheiten: [{ id: 1, name: "EG", mv: [{ id: 5, mieter: "Alt", von: "2020-01-01", bis: "2026-12-31", laeuft: false }], protokoll: P }], kosten: [] });
+  assert.equal(n.einheiten[0].mv.length, 0); assert.equal(calc.nkProtokoll(n.einheiten[0].protokoll).ueb[5].aus.st[1], "500");
+});
