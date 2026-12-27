@@ -11,7 +11,7 @@ function _wxE(){ return state.einheiten.find(e=>e.id===wx.auf&&e.wechsel)||null;
 function _wxListe(){ if(wx.vorlage) return wxVorlage()[wx.ph]; const e=_wxE(); return e?e.wechsel.L[wx.ph]:[]; }
 function _wxDatum(d){ return d?fmtDatum(d):''; }
 /* Beim Objektwechsel nichts vom vorigen Objekt offen lassen (IDs der Einheiten wiederholen sich). */
-function _wxObjekt(){ if(wx.obj!==aktivIdx) Object.assign(wx,{obj:aktivIdx,auf:0,edit:0,start:0,frueher:false,mv:false,schild:false,eben:new Set(),alle:new Set()});
+function _wxObjekt(){ if(wx.obj!==aktivIdx) Object.assign(wx,{obj:aktivIdx,auf:0,edit:0,start:0,frueher:false,mv:false,schild:false,prot:0,eben:new Set(),alle:new Set()});
   state.einheiten.forEach(e=>{ if(e.wechsel&&!(e.wechsel.L&&nkSig(nkWechselListen(e.wechsel.L))===nkSig(e.wechsel.L))){ const L=nkWechselListen(e.wechsel.L); if(L) e.wechsel.L=L; else delete e.wechsel; } }); }
 function wxZeige(fokus){ renderEinheiten(); if(ui.current===8) renderTermine(); if(fokus){ const el=document.getElementById(fokus); if(el){ el.focus(); if(el.select&&el.type==='text') el.select(); } } }
 /* Änderung mit „Rückgängig“: Einheit vorher merken. Wurde sie inzwischen weiter bearbeitet, hilft der Pfeil in der Kopfzeile. */
@@ -36,7 +36,7 @@ function wxBereich(e, ei){
 }
 function wxStart(ei){ const e=state.einheiten[ei]; wx.start=wx.start===e.id?0:e.id; wx.frueher=false; wx.auf=0; wxZeige(wx.start?(nkWechselAlt(e,state.objekt)?'wx_aus_'+ei:'wx_ein_'+ei):''); }
 function wxOeffne(ei, ph){ const e=state.einheiten[ei]; if(wx.auf===e.id&&!ph){ wx.auf=0; wxZeige('wx_knopf_'+ei); return; }
-  Object.assign(wx,{auf:e.id,start:0,edit:0,mv:false,schild:false,vorlage:false,S:null,ph:ph||(e.wechsel.leer||e.wechsel.L.auszug.every(p=>p.s)?(e.wechsel.L.vor.every(p=>p.s)?'ein':'vor'):'auszug')});
+  Object.assign(wx,{auf:e.id,start:0,edit:0,mv:false,schild:false,prot:0,vorlage:false,S:null,ph:ph||(e.wechsel.leer||e.wechsel.L.auszug.every(p=>p.s)?(e.wechsel.L.vor.every(p=>p.s)?'ein':'vor'):'auszug')});
   if(ui.current!==7) go(7); wxZeige('wx_knopf_'+ei); }
 function _wxFeld(cap, inp){ return '<label class="wx-feld"><span>'+cap+'</span>'+inp+'</label>'; }
 function wxStartHtml(e, ei){ const alt=nkWechselAlt(e,state.objekt), id=ei;
@@ -76,7 +76,7 @@ function wxAnlegen(ei){ const e=state.einheiten[ei], w=e.wechsel, d=nkWechselDat
   if(_wxMeldung(f)) return;
   const kalt=nkParseBetrag(_wxWert('wx_mkalt_'+ei)), voraus=nkParseBetrag(_wxWert('wx_mvor_'+ei));
   _wxAendere(e,'Mietverhältnis „'+name+'“ angelegt'+(alt?', „'+alt.mieter+'“ endet am '+_wxDatum(d.aus):'')+'.'+_wxVorjahrHinweis(alt,d.aus),()=>{
-    const m=_wxWechsle(e,alt,d.aus,d.ein,name,{grundmiete:kalt,vmonat:voraus}); w.altId=alt?alt.id:0; w.neuId=m.id; w.nach=name; w.L.vor.concat(w.L.auszug,w.L.ein).forEach(p=>{ if(p.a==='MV') p.s=heute(); }); wx.mv=false; wx.S=null; }); }
+    const m=_wxWechsle(e,alt,d.aus,d.ein,name,{grundmiete:kalt,vmonat:voraus}); w.altId=alt?alt.id:0; w.neuId=m.id; w.nach=name; wpZuordnen(e,m.id); w.L.vor.concat(w.L.auszug,w.L.ein).forEach(p=>{ if(p.a==='MV') p.s=heute(); }); wx.mv=false; wx.S=null; }); }
 /* Auszug/Einzug ändern: vor dem Anlegen nur in der Checkliste, danach in den Mietverhältnissen. */
 function wxSetDatum(ei, k, v){ const e=state.einheiten[ei], w=e.wechsel, d=nkWechselDaten(e,state.objekt), o=state.objekt; let f='';
   if(d.fertig){ const aus=k==='aus'?v:d.aus, ein=k==='ein'?v:d.ein;
@@ -94,7 +94,7 @@ function wxBeenden(ei){ const e=state.einheiten[ei], d=nkWechselDaten(e,state.ob
   const chronik=d.fertig&&done.length;
   _wxAendere(e,'Checkliste für '+e.name+' entfernt, die Mietverhältnisse bleiben.'+(chronik?' Erledigtes steht in der Chronik von „'+d.neu.mieter+'“.':''),()=>{
     if(chronik){ store.addChronik(ei,e.mv.indexOf(d.neu)); const c=d.neu.chronik[d.neu.chronik.length-1]; c.datum=heute(); c.text='Mieterwechsel erledigt:\n'+done.map(p=>_wxDatum(p.s)+' '+p.x).join('\n'); }
-    delete e.wechsel; wx.auf=0; }); }
+    if(!d.fertig) wpZuordnen(e,0); delete e.wechsel; wx.auf=0; }); }
 /* ---------- Checkliste ---------- */
 function _wxFrist(p, faellig){ if(p.s) return 'erledigt am '+_wxDatum(p.s); return !faellig?'':faellig<heute()?'<span class="wx-rot">überfällig, '+_wxDatum(faellig)+'</span>':'bis '+_wxDatum(faellig); }
 function _wxPhasen(text, anteil){ return '<div class="wx-phasen">'+Object.keys(NK_WECHSEL_PHASEN).map(k=>'<button type="button" id="wx_ph_'+k+'" aria-pressed="'+(k===wx.ph)+'" onclick="wx.ph=\''+k+'\';wx.edit=0;wxZeige(\'wx_ph_'+k+'\')"><b>'+NK_WECHSEL_PHASEN[k]+'</b><span class="wx-mut">'+text(k)+'</span>'+(anteil?'<i><u style="width:'+anteil(k)+'%"></u></i>':'')+'</button>').join('')+'</div>'; }
@@ -109,7 +109,7 @@ function wxChecklisteHtml(e, ei){
       '<div class="wx-kopf"><h3>'+NK_WECHSEL_PHASEN[wx.ph]+'</h3><button type="button" class="linklike" onclick="wxAlsVorlage()">Als meine Vorlage speichern</button></div>'+_wxListeHtml(e,ei,d))+
     '<div class="wx-ende"><button type="button" class="linklike" onclick="wxBeenden('+ei+')">'+(alles?'Mieterwechsel abschließen':'Mieterwechsel verwerfen')+'</button></div></div>'; }
 function _wxListeHtml(e, ei, d){ return '<p class="wx-mut">Text ändern: Doppelklick oder Stift. Reihenfolge ändern: am Griff ⠿ ziehen oder Pfeiltasten.</p>'+
-  _wxListe().map((p,i)=>_wxPunkt(p,i,e,ei,d)).join('')+
+  (wpSchon=false,_wxListe().map((p,i)=>_wxPunkt(p,i,e,ei,d)).join(''))+
   '<form class="wx-neu" onsubmit="event.preventDefault();wxErgaenze()"><input type="text" id="wx_neu" aria-label="Eigenen Punkt ergänzen" placeholder="Eigenen Punkt ergänzen"><button class="btn-ghost">Hinzufügen</button></form>'; }
 function _wxTage(p){ if(!p.b) return ''; const n=Math.abs(p.n); return (p.n?n+(n===1?' Tag ':' Tage ')+(p.n<0?'vor ':'nach '):'am Tag: ')+(p.b==='aus'?'Auszug':'Einzug'); }
 function _wxPunkt(p, i, e, ei, d){
@@ -122,6 +122,7 @@ function _wxPunkt(p, i, e, ei, d){
   if(!wx.vorlage){
     if(p.a==='SCHILD'){ akt='<button type="button" class="linklike" id="wx_schild" onclick="wxSchildAuf('+ei+')">'+(wx.schild?'Schild schließen':'Schild gestalten')+'</button>'; if(wx.schild) mehr=_wxSchildHtml(e); }
     else if(p.a==='MV'){ akt=d.fertig?'<span class="wx-mut">angelegt</span>':'<button type="button" class="linklike" id="wx_mv" onclick="wx.mv=!wx.mv;wxZeige(\'wx_mname_'+ei+'\')">'+(wx.mv?'schließen':'Anlegen')+'</button>'; if(wx.mv&&!d.fertig) mehr=_wxMvHtml(e,ei,d); }
+    else if(p.a==='Protokoll ablegen'){ akt='<button type="button" class="linklike" id="wp_knopf" aria-expanded="'+!!wx.prot+'" onclick="wpAuf()">'+(wx.prot?'Protokoll schließen':'Protokoll erstellen')+'</button>'; if(wx.prot&&!wpSchon){ wpSchon=true; mehr=wpHtml(e,ei,d); } }
     else if(p.a) akt='<button type="button" class="linklike" onclick="wxDokument('+ei+')">'+esc(p.a)+'</button>'; }
   return '<div class="wx-p'+(p.s?' fertig':'')+(wx.vorlage?' vorlage':'')+'"><button type="button" class="wx-griff" aria-label="'+esc(p.x)+' verschieben" title="Ziehen oder Pfeiltasten" onpointerdown="wxZiehe(event,'+i+')" onkeydown="if(event.key===\'ArrowUp\'||event.key===\'ArrowDown\'){event.preventDefault();wxSchiebe('+i+','+i+'+(event.key===\'ArrowUp\'?-1:1));}">⠿</button>'+
     (wx.vorlage?'':'<input type="checkbox" id="wx_c_'+i+'" aria-label="'+esc(p.x)+'" '+(p.s?'checked':'')+' onchange="wxHake('+i+',this.checked)">')+
@@ -144,9 +145,9 @@ function wxZiehe(ev, i){ ev.preventDefault(); const g=ev.currentTarget, z=[...do
   g.onpointermove=e=>{ const m=z.map(x=>{ const q=x.getBoundingClientRect(); return q.top+q.height/2; }); n=m.filter((y,j)=>j!==i&&y<e.clientY).length; z.forEach((x,j)=>{ x.classList.toggle('davor',n<i&&j===n); x.classList.toggle('danach',n>i&&j===n); }); };
   g.onpointerup=()=>{ g.onpointermove=g.onpointerup=g.onpointercancel=null; if(n===i) wxZeige(); else wxSchiebe(i,n); }; g.onpointercancel=()=>wxZeige(); }
 /* Dokumente landen im vorhandenen Ordner des betroffenen Mieters. */
-function wxDokument(ei){ const e=state.einheiten[ei], d=nkWechselDaten(e,state.objekt), alt=e.wechsel.altId?e.mv.find(m=>m.id===e.wechsel.altId):null, m=wx.ph==='auszug'?alt:d.neu;
+function wxDokument(ei, fertig){ const e=state.einheiten[ei], d=nkWechselDaten(e,state.objekt), alt=e.wechsel.altId?e.mv.find(m=>m.id===e.wechsel.altId):null, m=wx.ph==='auszug'?alt:d.neu;
   if(!m){ alert(wx.ph==='auszug'?'Der Vormieter steht nicht in diesem Jahrgang. Lege die Datei bitte im früheren Jahr bei ihm ab.':'Lege zuerst das neue Mietverhältnis an, damit die Datei in den Ordner des neuen Mieters kommt.'); return; }
-  dokUpload(ei,e.mv.indexOf(m)); }
+  dokUpload(ei,e.mv.indexOf(m),fertig); }
 function _wxMvHtml(e, ei, d){ const alt=e.wechsel.leer?null:nkWechselAlt(e,state.objekt), leer=alt&&d.aus&&d.ein?nkTageInklusive(d.aus,d.ein)-2:0, id=ei;
   return '<form class="wx-innen" onsubmit="event.preventDefault();wxAnlegen('+ei+')"><div class="wx-felder">'+_wxFeld('Neuer Mieter','<input type="text" id="wx_mname_'+id+'" value="'+esc(e.wechsel.nach)+'">')+_wxFeld('Kaltmiete im Monat','<input type="text" inputmode="decimal" id="wx_mkalt_'+id+'" placeholder="z. B. 650,00">')+_wxFeld('Vorauszahlung im Monat','<input type="text" inputmode="decimal" id="wx_mvor_'+id+'" placeholder="z. B. 180,00">')+'</div>'+
     '<p class="wx-mut">'+(alt?'Beendet das Mietverhältnis '+esc(alt.mieter)+' zum '+(_wxDatum(d.aus)||'(Auszug oben eintragen)')+' und beginnt':'Beginnt')+' das neue am '+(_wxDatum(d.ein)||'(Einzug oben eintragen)')+'.'+(leer>0?' Dazwischen '+(leer===1?'steht 1 Tag':'stehen '+leer+' Tage')+' leer, diesen Anteil der Nebenkosten trägst du.':'')+'</p>'+

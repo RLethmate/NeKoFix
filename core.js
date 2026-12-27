@@ -181,6 +181,8 @@ function ensureRubrikenMaterialisiert(){
 /* ---------- Persistenz (US-27 / US-30) ---------- */
 function ensureIds(){
   let max=0; const bump=o=>{ if(o.id&&o.id>max)max=o.id; };
+  /* US-163: IDs ausgezogener Mieter (Mieterwechsel, Übergabewerte) nie neu vergeben, auch wenn sie im Jahrgang fehlen. */
+  state.einheiten.forEach(e=>{ const w=e.wechsel||{}; [w.altId,w.neuId,...Object.keys((e.protokoll&&e.protokoll.ueb)||{})].forEach(id=>bump({id:Math.round(+id)||0})); });
   state.einheiten.forEach(e=>{bump(e);(e.mv||[]).forEach(bump);}); state.kosten.forEach(bump); (state.ausgaben||[]).forEach(bump);
   const set=o=>{ if(!o.id) o.id=++max; };
   state.einheiten.forEach(e=>{set(e);(e.mv||[]).forEach(set);}); state.kosten.forEach(set); (state.ausgaben||[]).forEach(set);
