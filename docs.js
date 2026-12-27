@@ -10,6 +10,7 @@
      <Objektordner>/Belege/<Jahr>/                 abgeheftete Belege (US-131/US-138)
      <Objektordner>/Papierkorb/                    gelöschte Dateien (US-139)
      <Objektordner>/<Einheit>/<Mieter>/<Jahr>/     Mieterdokumente (US-109)
+   Daneben, für alle Objekte gemeinsam: Formulare/ (US-169, Handle unter "formulare", view-interessenten.js)
    Ralf-Vorgabe 2026-07-10: Jahr steht INNERHALB von Einheit/Mieter statt als oberste Ebene – die
    meisten Mietverhältnisse laufen über mehrere Jahre. */
 let _dokObjektRootCache = {}; /* {[objektId]: FileSystemDirectoryHandle} */
@@ -73,6 +74,7 @@ async function _dokOrdnerFuerNamenAnlegen(name){
   try{ root=await eltern.getDirectoryHandle(ordnername,{create:true}); }
   catch(e){ alert('Ordner „'+ordnername+'" konnte nicht angelegt werden: '+((e&&e.message)||e)); return null; }
   try{ await _dokStandardOrdner(root); }catch(e){ /* Unterordner entstehen sonst beim ersten Gebrauch */ }
+  try{ await _dokIdbSet('eltern', eltern); }catch(e){ /* nur Vorschlag für den Ordner „Formulare“ (US-169) */ }
   return { eltern:eltern, root:root, ordnername:ordnername };
 }
 /* Liefert den Stammordner des übergebenen Objekts (mit Id-Cache); fragt beim allerersten Mal
