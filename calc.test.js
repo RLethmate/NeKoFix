@@ -2843,3 +2843,17 @@ test("US-155: Konto des Auszugs wird gegen alle Objekte geprüft", () => {
   assert.deepEqual([p("DE00000000000000000001", "A", Z)[0], p("DE00000000000000000002", "A", Z)[0], p("DE00000000000000000003", "A", Z)[0]], ["bekannt", "fremd", "erst"]);
   assert.deepEqual(p("DE00000000000000000001", "A", O.concat({ name: "D", konten: ["DE00000000000000000001"] })), ["geteilt", ["D"]]);
 });
+
+test("US-157: Differenz zwischen zugeordnetem Beleg und Buchung", () => {
+  const beleg = (h, betrag) => ({ dateiname: h + ".pdf", hash: h, betrag, belegdatum: "2025-03-01", lieferant: "Stadt" });
+  const s = { objekt: { umsaetze: [1, 2, 3, 4].map(id => ({ id, datum: "2025-0" + id + "-15", name: "Firma X", betrag: -410 })) },
+    kosten: [{ id: 1, bez: "Grundsteuer", betrag: 0, belege: [beleg("a", 1640), beleg("b", 400), beleg("c", ""), beleg("d", 10)] }], ausgaben: [] };
+  const U = s.objekt.umsaetze, z = id => calc.nkSteuerListe(s, "2025").zeilen.find(x => x.u.id === id).abgleich;
+  assert.equal(z(1), null);
+  U[0].belege = ["b"]; assert.deepEqual(z(1), { belege: 1, buchungen: 1, summeBelege: 400, summeBuchungen: 410, differenz: -10 });
+  U[0].belege = ["b", "d"]; assert.equal(z(1).differenz, 0);
+  U[0].belege = ["b", "c"]; assert.equal(z(1).differenz, null);
+  U[0].belege = ["a"]; assert.equal(z(1).differenz, 1230);
+  U.forEach(u => { u.belege = ["a"]; }); assert.equal(z(3).differenz, 0); assert.equal(z(3).buchungen, 4);
+  U[3].ohneBeleg = true; assert.equal(z(1).differenz, 410); assert.equal(z(4), null);
+});

@@ -267,7 +267,7 @@ async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchu
      (blaue Ecke) in die leeren Felder der Position übernommen. Scans ohne Text bleiben leer. */
   let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
   const gelesen=Object.assign({}, erkannt||{});
-  if(umsatz){ gelesen.lieferant=umsatz.name||gelesen.lieferant||''; if(gelesen.betrag==null || gelesen.betrag==='') gelesen.betrag=Math.abs(+umsatz.betrag||0); }
+  if(umsatz){ gelesen.lieferant=umsatz.name||gelesen.lieferant||''; if((gelesen.betrag==null || gelesen.betrag==='') && !(umsatz.belege||[]).length) gelesen.betrag=Math.abs(+umsatz.betrag||0); /* weiterer Beleg ohne lesbaren Betrag: offen lassen statt doppelt zählen (US-157) */ }
   const objJahr=objektJahr(snapshot()), werte=nkBelegWerte(art, pos, gelesen, objJahr);
   const jahr = art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
   const beleg = { dateiname:'', jahr:jahr, angehaengtAm:new Date().toISOString().slice(0,10), schlussrechnung:false, hash:hash, originalName:file.name,

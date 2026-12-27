@@ -6,6 +6,16 @@ function setSteuerJahr(v){ ui.steuerJahr=v; renderJahresliste(); }
 function setSteuerNurOffen(v){ ui.steuerNurOffen=!!v; renderJahresliste(); }
 function _steuerAuswahl(){ const l=nkSteuerListe(state, objektJahr(snapshot())), jahr=steuerJahr(l);
   return { l:l, jahr:jahr, zeilen:l.zeilen.filter(z=>z.jahr===jahr), ohne:l.ohneBuchung.filter(b=>!b.jahr || String(b.jahr)===jahr), erst:(state.objekt.erstattungen||[]).filter(e=>String(e.datum).slice(0,4)===jahr) }; }
+/* US-157: Betrag des zugeordneten Belegs weicht ab und ist noch nicht mit „passt so“ bestätigt. */
+function _hatDifferenz(z){ return !!(z.abgleich && z.abgleich.differenz && z.u.differenzOk!==z.abgleich.differenz); }
+function _differenzText(a){ return 'Differenz '+eur(Math.abs(a.differenz))+' ('+(a.belege>1?a.belege+' Belege':'Beleg')+' '+eur(a.summeBelege)+', '+(a.buchungen>1?a.buchungen+' Buchungen':'Buchung')+' '+eur(a.summeBuchungen)+')'; }
+function _differenzHtml(z){
+  const a=z.abgleich; if(!a) return '';
+  if(a.differenz===null) return '<br><span class="muted">Belegbetrag unbekannt, Summe nicht geprüft</span>';
+  if(!a.differenz) return '';
+  return _hatDifferenz(z) ? '<div class="st-diff">'+esc(_differenzText(a))+' <button type="button" class="linklike" title="Abweichung bestätigen, zum Beispiel bei Skonto" onclick="umsatzAktion('+z.u.id+',\'differenz\')">passt so</button></div>'
+    : '<div class="st-diff muted">'+esc(_differenzText(a))+', bestätigt</div>';
+}
 function renderJahresliste(){
   const box=document.getElementById('jahresliste_inhalt'); if(!box) return;
   const { l, jahr, zeilen, ohne, erst }=_steuerAuswahl();
@@ -19,15 +29,16 @@ function renderJahresliste(){
   const teile=['<b>'+zeilen.length+'</b> Buchungen · <b>'+eur(summe(zeilen))+'</b>', '<span class="st-ok">'+n('beleg').length+' mit Beleg</span>'];
   if(n('pruefen').length) teile.push('<span class="st-offen">'+n('pruefen').length+' prüfen</span>');
   if(fehlt.length) teile.push('<span class="st-offen">'+fehlt.length+(fehlt.length===1?' fehlt':' fehlen')+' ('+eur(summe(fehlt))+')</span>');
+  const diff=zeilen.filter(_hatDifferenz).length; if(diff) teile.push('<span class="st-offen">'+diff+' mit Differenz</span>');
   if(n('ohne').length) teile.push(n('ohne').length+' ohne Belegpflicht');
-  const sichtbar=ui.steuerNurOffen ? zeilen.filter(z=>z.status==='fehlt'||z.status==='pruefen') : zeilen;
+  const sichtbar=ui.steuerNurOffen ? zeilen.filter(z=>z.status==='fehlt'||z.status==='pruefen'||_hatDifferenz(z)) : zeilen;
   const kopf='<div class="st-kopf"><span>'+teile.join(' · ')+'</span><span class="st-werkzeug">'+
     (l.jahre.length>1?'<label>Jahr <select onchange="setSteuerJahr(this.value)">'+l.jahre.map(j=>'<option'+(j===jahr?' selected':'')+'>'+esc(j)+'</option>').join('')+'</select></label>':'')+
     '<label><input type="checkbox"'+(ui.steuerNurOffen?' checked':'')+' onchange="setSteuerNurOffen(this.checked)"> nur offene</label>'+
     '<button type="button" class="btn-ghost" onclick="exportJahresliste()">Als Excel</button></span></div>';
   const auf=(id,k)=>'<button type="button" class="linklike" title="'+esc(k.dateiname)+'" onclick="steuerBelegOeffnen('+id+')">öffnen</button>';
   const status=z=>{ const id=z.u.id;
-    if(z.status==='beleg') return '<span class="st-ok">✓ Beleg</span> '+auf(id,z.beleg);
+    if(z.status==='beleg') return (_hatDifferenz(z)?'<span class="st-offen">Beleg</span> ':'<span class="st-ok">✓ Beleg</span> ')+auf(id,z.beleg)+_differenzHtml(z);
     if(z.status==='pruefen') return '<span class="st-offen" title="Betrag und Datum passen, der Name nicht">prüfen</span> '+auf(id,z.beleg)+' <button type="button" class="linklike" onclick="umsatzAktion('+id+',\'passt\')">passt</button>';
     if(z.status==='ohne') return '<span class="muted">nicht nötig</span>';
     return '<span class="st-offen">fehlt</span> <span class="beleg-drop" role="button" tabindex="0" title="Datei hierher ziehen oder klicken" ondragover="event.preventDefault();this.classList.add(\'drag-over\')" ondragleave="this.classList.remove(\'drag-over\')" ondrop="umsatzBelegDrop('+id+',event)" onclick="umsatzBelegWaehlen('+id+')" onkeydown="if(event.key===\'Enter\')umsatzBelegWaehlen('+id+')">Beleg ablegen</span>'; };
@@ -55,7 +66,8 @@ function umsatzAktion(id, val){
   const z=_umsatzZeile(id); if(!z || !val) return;
   if(val==='ablegen'){ umsatzBelegWaehlen(id); return; }
   if(val==='passt'){ store.linkUmsatzBeleg(id, z.beleg.key); }
-  else if(val==='loesen'){ store.setUmsatzFeld(id,'belege',null); }
+  else if(val==='differenz'){ if(z.abgleich) store.setUmsatzFeld(id,'differenzOk', z.abgleich.differenz); }
+  else if(val==='loesen'){ store.setUmsatzFeld(id,'belege',null); store.setUmsatzFeld(id,'differenzOk',null); }
   else if(val==='ohne'){ store.setUmsatzFeld(id,'ohneBeleg', z.u.ohneBeleg?null:true); }
   else if(val.indexOf('beleg:')===0){ const key=val.slice(6); store.setUmsatzFeld(id,'ohneBeleg',null); store.setUmsatzFeld(id,'belege',null); store.linkUmsatzBeleg(id, key); umsatzGleicheAnbieten(id, key); }
   else if(val.indexOf('jahr:')===0){
@@ -107,6 +119,10 @@ async function umsatzBelegDateien(id, files){
 }
 /* Ein Beleg über einen anderen Betrag (z. B. Jahresbescheid) deckt oft mehrere gleich hohe Abschläge ab. */
 function umsatzGleicheAnbieten(id, key){
+  _umsatzGleiche(id, key);
+  const z=_umsatzZeile(id); if(z && _hatDifferenz(z)) zeigeRueckgaengig('„'+(z.u.name||'Buchung')+'“: '+_differenzText(z.abgleich)+'. Bitte prüfen.', null);
+}
+function _umsatzGleiche(id, key){
   const l=nkSteuerListe(state), z=l.zeilen.find(x=>x.u.id===id), b=l.belege.find(x=>x.key===key); if(!z||!b) return;
   if(Math.abs((+b.betrag||0)-Math.abs(z.u.betrag))<0.005) return;
   const mehr=l.zeilen.filter(x=>x.u.id!==id && x.jahr===z.jahr && x.status==='fehlt' && x.u.betrag===z.u.betrag && nkNormName(x.u.name)===nkNormName(z.u.name));
@@ -116,10 +132,10 @@ async function exportJahresliste(){
   if(!(await ensureXlsxLib())) return;
   const XL=window.XLSX, { jahr, zeilen, ohne, erst }=_steuerAuswahl(), wb=XL.utils.book_new();
   const T={ beleg:'Beleg vorhanden', pruefen:'Beleg prüfen', fehlt:'Beleg fehlt', ohne:'kein Beleg nötig' };
-  const ws=XL.utils.aoa_to_sheet([['Buchungsdatum','Empfänger','Verwendungszweck','Betrag (€)','Zuordnung','Beleg-Status','Belegdatei','Steuerjahr']].concat(
-    zeilen.map(z=>[fmtDatum(z.u.datum), z.u.name||'', z.u.zweck||'', Math.abs(z.u.betrag), z.bez||'', T[z.status], z.beleg&&z.status!=='ohne'?z.beleg.dateiname:'', +z.jahr||z.jahr]), [['Summe','','',null]]));
+  const ws=XL.utils.aoa_to_sheet([['Buchungsdatum','Empfänger','Verwendungszweck','Betrag (€)','Zuordnung','Beleg-Status','Belegdatei','Steuerjahr','Differenz Beleg − Buchung (€)']].concat(
+    zeilen.map(z=>[fmtDatum(z.u.datum), z.u.name||'', z.u.zweck||'', Math.abs(z.u.betrag), z.bez||'', T[z.status], z.beleg&&z.status!=='ohne'?z.beleg.dateiname:'', +z.jahr||z.jahr, z.abgleich&&z.abgleich.differenz?z.abgleich.differenz:'']), [['Summe','','',null]]));
   const n=zeilen.length; ws['D'+(n+2)]={ t:'n', f:n?'SUM(D2:D'+(n+1)+')':'0', v:Math.round(zeilen.reduce((s,z)=>s+Math.abs(z.u.betrag),0)*100)/100 };
-  ws['!cols']=[12,32,46,12,24,18,48,10].map(w=>({wch:w}));
+  ws['!cols']=[12,32,46,12,24,18,48,10,28].map(w=>({wch:w}));
   XL.utils.book_append_sheet(wb, ws, 'Ausgaben '+jahr);
   const w2=XL.utils.aoa_to_sheet([['Belegdatum','Lieferant','Betrag (€)','Zuordnung','Belegdatei']].concat(ohne.map(b=>[fmtDatum(b.belegdatum), b.lieferant, b.betrag===''?'':+b.betrag, b.bez, b.dateiname])));
   w2['!cols']=[12,32,12,24,48].map(w=>({wch:w})); XL.utils.book_append_sheet(wb, w2, 'Belege ohne Buchung');
