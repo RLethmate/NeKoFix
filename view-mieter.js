@@ -250,8 +250,9 @@ function renderMieterVertrag(){
   ensureIds();
   const box = document.getElementById('mieter_vertrag_box'); if(!box) return;
   _wxObjekt(); const entwurf=_wxEntwurf(box); wx._edit=wx.edit+wx.ph+wx.auf+wx.vorlage; /* US-161 */
+  if(wx.inter){ box.innerHTML=inHtml(); return; }
   if(wx.vorlage){ box.innerHTML=wxVorlageHtml(); entwurf(); return; }
-  box.innerHTML=ui.zeigeVorjahr?'':'<div class="wx-vorlage-link"><button type="button" class="linklike" id="wx_vorlage" onclick="wxVorlageAuf(true)">Vorlage für Mieterwechsel</button></div>';
+  box.innerHTML=ui.zeigeVorjahr?'':'<div class="wx-vorlage-link"><button type="button" class="linklike" id="in_knopf" onclick="inAuf(true)">Texte für Interessenten</button><button type="button" class="linklike" id="wx_vorlage" onclick="wxVorlageAuf(true)">Vorlage für Mieterwechsel</button></div>';
   state.einheiten.forEach((e,ei)=>{
     const lz = leerstandZa(e);
     /* Ralf-Vorgabe 2026-07-08: zweite Pille neben der Fläche mit der Kaltmiete pro m² – als

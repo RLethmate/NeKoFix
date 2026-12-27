@@ -284,7 +284,7 @@
   /* „Mieterwechsel …“ (früher „+ Mietverhältnis“) steht oben rechts neben den
      Einheitsnamen (Ralf-Vorgabe 2026-07-07) – dezenter Textlink statt Button. */
   /* US-161/162: Mieterwechsel */
-  .wx-vorlage-link{text-align:right;margin:-4px 0 8px;}
+  .wx-vorlage-link{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 20px;margin:-4px 0 8px;}
   .wx-mut{color:var(--muted);font-size:var(--fs-s);} p.wx-mut{margin:6px 0 10px;} .wx-rot{color:#a8321f;font-weight:600;font-size:var(--fs-s);} p.wx-rot{margin:0 0 8px;} p.wx-rot:empty{display:none;}
   .wx-knopf{margin-left:auto;padding:5px 12px;font-size:var(--fs-s);}
   .wx-box{background:#fff;border:1px solid var(--line);border-left:3px solid var(--primary);border-radius:8px;padding:14px 16px;margin:10px 0 14px;}
@@ -305,6 +305,7 @@
   .wx-neu{display:flex;gap:8px;margin-top:12px;} .wx-neu input{flex:1;min-width:0;} .wx-ende{text-align:right;margin-top:14px;}
   .wx-vorschau{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;} .wx-vorschau svg{display:block;max-width:none;}
   .wx-termine{border:1px solid var(--line);border-radius:10px;padding:4px 16px 12px;margin:0 0 14px;} .wx-tz{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);} .wx-tz label{display:flex;gap:9px;align-items:center;margin:0;font-size:var(--fs-m);color:var(--ink);} .wx-rest{margin-top:9px;}
+  .wp-ck input[type=checkbox]{width:18px;height:18px;margin:0;flex:none;} .in-sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:16px;} .in-sp .wp-box{margin:12px 0 0;} .in-sp ul{margin:4px 0 0;padding-left:18px;font-size:var(--fs-s);} .in-sp li{margin:0 0 6px;} #in_text{min-height:540px;line-height:1.45;} @media(max-width:900px){.in-sp{grid-template-columns:minmax(0,1fr);}}
   .wp-innen{border:1px solid var(--line);} .wp-box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0;} .wp-box h4{margin:0 0 4px;font-size:var(--fs-m);}
   .wp-box details{border-bottom:1px solid var(--line);padding:8px 0;} .wp-box summary{cursor:pointer;font-size:var(--fs-m);font-weight:600;} .wp-box summary .wx-mut{font-weight:400;}
   .wp-z{display:grid;grid-template-columns:repeat(var(--sp,2),minmax(0,1fr)) 64px;gap:8px;align-items:center;margin:7px 0 0;font-size:var(--fs-m);} .wp-z input{min-width:0;width:100%;}
@@ -1460,7 +1461,7 @@
 /* US-56: Skripte mit Versionskennung laden (Cache-Busting). Solange `v` auf "0.4" steht, wird je
    Aufruf ein frischer Wert genutzt, damit nie eine veraltete Datei aus dem Browser-Cache kommt.
    Seit dem Abschalten von GitHub Pages (2026-12-25) setzt kein Deploy `v` mehr auf den Commit-Hash. */
-(function(){ var v="0.4"; var bust=(v==="0.4")?String(Date.now()):v; var files=["calc.js","core.js","view-shell.js","view-mieter.js","view-kosten.js","view-steuer.js","view-heizung.js","view-abrechnung.js","view-csv.js","view-termine.js","view-wechsel.js","view-protokoll.js","view-init.js","pdf.js","excel.js","docs.js","techem.js"];
+(function(){ var v="0.4"; var bust=(v==="0.4")?String(Date.now()):v; var files=["calc.js","core.js","view-shell.js","view-mieter.js","view-kosten.js","view-steuer.js","view-heizung.js","view-abrechnung.js","view-csv.js","view-termine.js","view-wechsel.js","view-protokoll.js","view-interessenten.js","view-init.js","pdf.js","excel.js","docs.js","techem.js"];
   if(document.readyState==="loading"){ /* normaler Parse (Browser/Pages): schnellster Weg */
     files.forEach(function(f){ document.write('<script src="'+f+'?v='+encodeURIComponent(bust)+'"><\/script>'); });
   } else { /* Fallback (eingebettete Webview/nach dem Parsen): geordnetes Nachladen */

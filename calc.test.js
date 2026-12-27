@@ -2950,11 +2950,11 @@ test("US-161: nkMvImZeitraum schließt nur eindeutig außerhalb liegende aus", (
 const e161 = () => ({ id: 1, name: "EG", mv: [{ id: 5, mieter: "Alt", von: "2020-01-01", laeuft: true, bis: "2026-12-31" }] });
 test("US-161: Checkliste aus Vorlage, Fälligkeit folgt dem Datum, eigener Termin bleibt", () => {
   const e = e161(); e.wechsel = calc.nkWechselNeu({ aus: "2026-12-31", ein: "2027-01-15", altId: 5 });
-  assert.deepEqual(Object.values(e.wechsel.L).map(l => l.length), [8, 8, 6]);
+  assert.deepEqual(Object.values(e.wechsel.L).map(l => l.length), [8, 9, 7]);
   const f = x => calc.nkWechselPunkte(e, O161, true).find(o => o.p.x === x).faellig;
   assert.equal(f("Wohnungsgeberbestätigung ausstellen"), "2027-01-29");
   e.wechsel.L.vor[0].d = "2026-11-11"; e.wechsel.ein = "2027-02-01";
-  assert.equal(f("Wohnungsgeberbestätigung ausstellen"), "2027-02-15"); assert.equal(f("Datenschutzhinweise übergeben"), "2026-11-11");
+  assert.equal(f("Wohnungsgeberbestätigung ausstellen"), "2027-02-15"); assert.equal(f("Datenschutzhinweise an Interessenten geben"), "2026-11-11");
   e.wechsel.L.vor[0].s = "2026-11-10"; assert.ok(!calc.nkWechselPunkte(e, O161).some(o => o.p.s));
   e.wechsel.leer = true; assert.ok(!calc.nkWechselPunkte(e, O161, true).some(o => o.k === "auszug"));
 });
@@ -3012,4 +3012,16 @@ test("US-163: Übergabewerte überstehen den Jahreswechsel, auch wenn der Mieter
   const P = calc.nkProtokoll(null); P.ueb[5] = { name: "Alt", ein: {}, aus: { st: { 1: "500" } } };
   const n = calc.nkVorjahrUebernehmen({ objekt: { von: "2026-01-01", bis: "2026-12-31" }, einheiten: [{ id: 1, name: "EG", mv: [{ id: 5, mieter: "Alt", von: "2020-01-01", bis: "2026-12-31", laeuft: false }], protokoll: P }], kosten: [] });
   assert.equal(n.einheiten[0].mv.length, 0); assert.equal(calc.nkProtokoll(n.einheiten[0].protokoll).ueb[5].aus.st[1], "500");
+});
+
+/* ---------- US-164: Texte für Interessenten ---------- */
+test("US-164: jede Phase fragt nur das dann Erlaubte", () => {
+  const T = (p, w, d) => calc.nkInteressentText(p, w, d), A = T("besichtigung"), B = T("mietwunsch"), C = T("entscheidung"), D = T("absage");
+  assert.match(A, /Datenschutzhinweise/); assert.match(A, /Widerspruchsrecht/); assert.doesNotMatch(A, /Einkommen|Arbeitgeber|Bonität|Ausweis/);
+  assert.match(B, /noch keine Gehaltsabrechnungen/); assert.doesNotMatch(B, /Datenkopie/); assert.match(C, /Gehaltsabrechnung/); assert.match(C, /Bonitätsauskunft/); assert.match(D, /sechs Monaten/);
+  [A, B, C, D].forEach(t => { assert.doesNotMatch(t, /willige|Einwilligung|undefined|null/); assert.match(t, /\[Wohnung\]/); });
+});
+test("US-164: Auswahl, Freiwilliges und Mindestbetrag", () => {
+  const T = calc.nkInteressentText; assert.doesNotMatch(T("mietwunsch"), /Freiwillig/); const t = T("mietwunsch", { haft: true, tiere: false }, { betrag: "900", wohnung: "EG", adresse: "Weg 1", vermieter: "V" });
+  assert.match(t, /Freiwillig, ohne Nachteil[^]*Haftpflicht/); assert.doesNotMatch(t, /Haustiere/); assert.match(t, /mindestens 900 €/); assert.match(t, /EG, Weg 1/); assert.doesNotMatch(t, /\[/); assert.equal(T("x"), "");
 });
