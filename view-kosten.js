@@ -176,16 +176,12 @@ function renderKosten(){
   renderRubrikPicker();
   renderPicker();
   renderKostenTitel(); /* US-59: Titel-Suffix „aus Vorjahr …" konsistent mitführen */
-  /* Die Beleg-Übersicht lebt seit US-135 im Reiter „Steuer & Belege", zeigt aber auch Kostenarten
-     an – jede Änderung hier muss dort mitgezogen werden, auch wenn dieser Reiter gerade nicht
-     sichtbar ist (harmlos, s. cddPick weiter unten). */
-  renderBelegUebersicht();
 }
 /* US-135: eigener Reiter „Steuer & Belege" – Sonstige Ausgaben und die Beleg-Übersicht sind vom
    Reiter „Kosten" (Nebenkostenabrechnung) getrennt, weil sie einen eigenen, zeitlich versetzten
    Anwendungsfall (Steuererklärung) bedienen. */
 function renderSteuerBelege(){
-  renderAusgaben(); /* rendert am Ende auch die Beleg-Übersicht mit, s. dort */
+  renderAusgaben(); /* eine Liste für alle Ausgaben und Belege (US-160, view-steuer.js) */
   renderPapierkorb();
 }
 /* US-89-Schliff: Rubrik-Auswahl als Combobox (analog „Kostenart wählen …"). Das Dropdown listet die
@@ -375,66 +371,12 @@ function ausgabeAlleBestaetigen(idx){ Object.keys(state.ausgaben[idx].vorschlag|
 /* Eingabe bestätigt den Vorschlag; nur die Ecke entfernen, damit der Fokus beim Tippen bleibt. */
 function posWertVonHand(art,idx,feld,val){
   store.bestaetigePosWert(art,idx,feld,val);
-  const zeile=document.getElementById((art==='kosten'?'krow-':'arow-')+idx), w=zeile&&[zeile,zeile.nextElementSibling].map(z=>z&&z.querySelector('.pos-feld[data-feld="'+feld+'"]')).find(Boolean);
+  const zeile=document.getElementById((art==='kosten'?'krow-':'arow-')+idx), w=zeile&&[zeile].concat(art==='kosten'?zeile.nextElementSibling:[]).map(z=>z&&z.querySelector('.pos-feld[data-feld="'+feld+'"]')).find(Boolean);
   if(w){ w.classList.remove('unbestaetigt'); const t=w.querySelector('.vorschlag-tri'); if(t) t.remove(); }
 }
 /* US-157: nur den Hinweis erneuern, damit der Cursor beim Verlassen des Betragsfelds nicht verloren geht. */
-function ausgabeDifferenzZeigen(idx){ const el=document.getElementById('adiff-'+idx); if(el) el.innerHTML=posDifferenzHtml('ausgabe',idx,state.ausgaben[idx]); }
-function renderAusgaben(){
-  const tb=document.querySelector('#tbl_ausgaben tbody'); if(!tb) return;
-  tb.innerHTML='';
-  const liste=state.ausgaben||[];
-  /* Ralf-Feedback 2026-07-30: Autovervollständigung – bereits erfasste Dienstleister-Namen des
-     Objekts (Kostenarten UND Sonstige Ausgaben) als Vorschlagsliste, damit man sie bei der
-     nächsten Position nicht neu tippen muss. */
-  const dl=document.getElementById('dienstleister_liste');
-  if(dl) dl.innerHTML=[...new Set(state.kosten.map(k=>k.dienstleister).concat(liste.map(a=>a.dienstleister)).filter(Boolean))].map(d=>'<option value="'+esc(d)+'">').join('');
-  liste.forEach((a,idx)=>{
-    const jahrVorschlag=nkAusgabeJahrVorschlag(a.datum, objektJahr(snapshot()));
-    const jahrAbweichend = !!(jahrVorschlag && String(a.zurechnungsjahr||'')!==jahrVorschlag);
-    /* Ralf-Feedback 2026-07-30: dieselbe Ampel (fehlt/kommt noch/vorhanden) wie bei Kostenarten –
-       eine Ausgabe kann angelegt werden, bevor die Rechnung überhaupt vorliegt. Default "fehlt"
-       (nicht "vorhanden" wie bei Kostenarten), da eine frisch angelegte Position noch keinen Beleg
-       hat; das Ablegen einer Datei setzt die Ampel automatisch auf "vorhanden" (belegHochladen). */
-    const vf=a.verfuegbar||'fehlt';
-    const tr=document.createElement('tr'); tr.id='arow-'+idx; /* Ralf-Feedback 2026-07-30: stabile ID fürs Aufblinken nach Beleg-Zuordnung */
-    /* Ralf-Feedback 2026-07-31: Löschen-Kreuz der gesamten Position an den Anfang der Zeile gestellt
-       (analog zum Löschen-Kreuz je Beleg-Chip) – so steht es immer an derselben Stelle, unabhängig
-       davon, wie lang Bezeichnung/Dienstleister o. Ä. gerade sind. */
-    /* Ralf-Vorgabe 2026-08-06: Beleg-Ampel + Ablegebereich standen bisher gestapelt (Span + Block
-       nacheinander in derselben Zelle) und wichen damit vom Kosten-Reiter ab. Jetzt wie dort: die
-       Zelle zeigt nur einen Aufklapper (Punkt, kein Text); erst aufgeklappt erscheinen Ampel-Dropdown
-       und Ablegebereich nebeneinander (dasselbe .detail-grid-Muster wie appendKostenRow). Ausgaben
-       haben – anders als Kostenarten – kein separates "Status"-Feld, daher nur ein Punkt statt zwei. */
-    const open=ui.expandedAusgaben.has(a.id);
-    tr.innerHTML=
-      '<td class="act-col"><button class="row-del" title="Position entfernen" onclick="deleteAusgabeRow('+idx+')">×</button></td>'+
-      '<td class="bez-col"><input value="'+esc(a.bez)+'" placeholder="z. B. Wärmepumpe" oninput="updAusgabeFeld('+idx+',\'bez\',this.value)">'+herkunftBadgeHtml(a)+(Object.keys(a.vorschlag||{}).length>1?' <button type="button" class="linklike" title="Alle mit blauer Ecke markierten Werte dieser Zeile übernehmen" onclick="ausgabeAlleBestaetigen('+idx+')">Werte stimmen</button>':'')+'<div id="adiff-'+idx+'">'+posDifferenzHtml('ausgabe',idx,a)+'</div></td>'+
-      '<td class="num">'+posFeldHtml('ausgabe',idx,a,'betrag','<input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(a.betrag)+' €" oninput="updAusgabeBetrag('+idx+',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\';ausgabeDifferenzZeigen('+idx+')">')+'</td>'+
-      '<td>'+posFeldHtml('ausgabe',idx,a,'dienstleister','<input value="'+esc(a.dienstleister||'')+'" placeholder="Dienstleister" list="dienstleister_liste" oninput="updAusgabeFeld('+idx+',\'dienstleister\',this.value)">')+'</td>'+
-      '<td>'+posFeldHtml('ausgabe',idx,a,'datum','<input type="date" value="'+esc(a.datum||'')+'" onchange="updAusgabeDatum('+idx+',this.value)">')+'</td>'+
-      '<td>'+posFeldHtml('ausgabe',idx,a,'zurechnungsjahr','<span class="feld-wrap"><input class="short" type="text" inputmode="numeric" style="max-width:64px" title="Zurechnungsjahr (Steuerjahr) – bei Rechnungen nahe dem Jahreswechsel ggf. mit dem Steuerberater abstimmen" value="'+esc(a.zurechnungsjahr||'')+'" onchange="updAusgabeJahr('+idx+',this.value)"></span>')+
-        (jahrAbweichend?' <button type="button" class="reset-btn" title="Auf Jahr aus dem Belegdatum ('+esc(jahrVorschlag)+') zurücksetzen" onclick="resetAusgabeJahr('+idx+')">↺</button>':'')+
-      '</td>'+
-      '<td><button class="status-toggle" onclick="toggleAusgabeDetail('+a.id+')" title="Beleg"><span class="dot" style="background:'+VERFUEGBAR_FARBE[vf]+'" title="Beleg: '+VERFUEGBAR[vf]+'"></span><span class="chev">'+(open?'▴':'▾')+'</span></button></td>';
-    tb.appendChild(tr);
-    if(open){
-      const d=document.createElement('tr'); d.className='detail-row';
-      d.innerHTML='<td colspan="7"><div class="detail-grid">'+
-        '<label>Beleg '+cddHtml('ausgabe', 'verfuegbar', idx, vf, VERFUEGBAR, VERFUEGBAR_FARBE)+'</label>'+
-        '<div class="notiz-field" style="flex:0 0 auto;min-width:0;">'+belegSpalteHtml('ausgabe', idx, a)+'</div>'+
-      '</div></td>';
-      tb.appendChild(d);
-    }
-  });
-  /* Ohne diesen Aufruf zeigt die Beleg-Übersicht neu angelegte/gelöschte/umbenannte Ausgaben erst
-     nach dem nächsten Reiter-Wechsel – die Übersicht muss aber live mit dieser Tabelle mitziehen. */
-  renderBelegUebersicht();
-}
-function addAusgabeRow(){ store.addAusgabe(); renderAusgaben(); }
+function ausgabeDifferenzZeigen(idx){ const el=document.getElementById('adiff-form-'+idx); if(el) el.innerHTML=posDifferenzHtml('ausgabe',idx,state.ausgaben[idx]); }
 function deleteAusgabeRow(idx){ store.removeAusgabe(idx); renderAusgaben(); }
-/* Ralf-Vorgabe 2026-08-06: Beleg-Aufklapper je Ausgabe, analog toggleKostenDetail. */
-function toggleAusgabeDetail(id){ if(ui.expandedAusgaben.has(id)) ui.expandedAusgaben.delete(id); else ui.expandedAusgaben.add(id); renderAusgaben(); }
 function updAusgabeFeld(idx,field,val){
   store.setAusgabeFeld(idx,field,val);
   /* Ralf-Feedback 2026-07-30: korrigiert der Nutzer den Dienstleister-Namen einer per CSV
@@ -468,11 +410,6 @@ function updAusgabeDatum(idx,val){
 function updAusgabeJahr(idx,val){ store.setAusgabeFeld(idx,'zurechnungsjahr', val); store.bestaetigePosWert('ausgabe',idx,'zurechnungsjahr',val); belegNamenAktualisierenDebounced('ausgabe',idx); renderAusgaben(); }
 function resetAusgabeJahr(idx){ const a=state.ausgaben[idx]; store.bestaetigePosWert('ausgabe',idx,'zurechnungsjahr'); store.setAusgabeFeld(idx,'zurechnungsjahr', nkAusgabeJahrVorschlag(a.datum, objektJahr(snapshot()))); belegNamenAktualisierenDebounced('ausgabe',idx); renderAusgaben(); }
 
-/* US-131: Checklisten-Übersicht über alle beleg-pflichtigen Positionen (Kosten + Sonstige
-   Ausgaben), mit Fortschritt "X von Y vorhanden" und Filter offen/vorhanden. Die Ampel je Zeile
-   ist seit US-135 interaktiv (dieselbe cddHtml/cddPick-Komponente wie in den Kostenarten- und
-   Ausgaben-Tabellen) – sie springt automatisch auf "vorhanden", sobald ein Beleg abgelegt wird,
-   bleibt aber manuell überschreibbar (Wiedererkennungseffekt, Ralf-Feedback zum ASCII-Dummy). */
 /* US-139: Papierkorb des Jahrgangs (Reiter Steuer & Belege) – gelöschte Belege und Mieter-
    dokumente mit Wiederherstellen; endgültig gelöscht wird nur über „Papierkorb leeren…". */
 function renderPapierkorb(){
@@ -485,27 +422,5 @@ function renderPapierkorb(){
     '<span class="hint">gelöscht am '+esc(fmtDatum(e.geloeschtAm))+'</span>'+
     '<span><button type="button" class="linklike" onclick="papierkorbOeffnen(\''+jsArg(e.id)+'\')">öffnen</button> · <button type="button" class="linklike" onclick="papierkorbWiederherstellen(\''+jsArg(e.id)+'\')">wiederherstellen</button></span></div>').join('')+
     '<p style="margin-top:8px;"><button type="button" class="btn-ghost" onclick="papierkorbLeeren()">Papierkorb leeren…</button></p>';
-}
-function setBelegFilter(v){ ui.belegFilter=v; renderBelegUebersicht(); }
-function renderBelegUebersicht(){
-  renderJahresliste(); /* US-150 */
-  const items = nkBelegChecklist(state.kosten, state.ausgaben);
-  const fortschritt = nkBelegFortschritt(items);
-  const fEl=document.getElementById('beleg_uebersicht_fortschritt');
-  if(fEl) fEl.textContent = fortschritt.gesamt ? ' — '+fortschritt.fertig+' von '+fortschritt.gesamt+' vorhanden' : '';
-  const box=document.getElementById('beleg_uebersicht_inhalt'); if(!box) return;
-  const filter = ui.belegFilter || 'alle';
-  const sichtbar = items.filter(i => filter==='alle' || (filter==='offen' ? i.verfuegbar!=='vorhanden' : i.verfuegbar==='vorhanden'));
-  const filterZeile = '<p class="filter-toggle">'+
-    ['alle','offen','vorhanden'].map(f=>'<button type="button" class="linklike" style="font-weight:'+(filter===f?'700':'400')+'" onclick="setBelegFilter(\''+jsArg(f)+'\')">'+(f==='alle'?'Alle':f==='offen'?'Offen':'Vorhanden')+'</button>').join(' · ')+
-    '</p>';
-  /* US-159: Der Sprung zur Position liegt auf einem eigenen Knopf, nicht mehr auf der ganzen Zeile
-     (Ralf-Feedback 2026-12-27: ungewollter Wechsel in den Reiter „Kosten“). */
-  const zeilen = sichtbar.length ? sichtbar.map(i =>
-    '<div class="beleg-uebersicht-zeile"><span>'+esc(i.bez||'(ohne Bezeichnung)')+herkunftBadgeHtml(i)+posDifferenzHtml(i.art,i.idx,(i.art==='kosten'?state.kosten:state.ausgaben)[i.idx])+'</span>'+
-    '<span>'+eur(i.betrag||0)+' '+cddHtml(i.art, 'verfuegbar', i.idx, i.verfuegbar, VERFUEGBAR, VERFUEGBAR_FARBE)+
-    ' <button type="button" class="linklike" onclick="belegZeileAufblinken(\''+jsArg(i.art)+'\','+i.idx+')">'+(i.art==='kosten'?'Zu den Kosten':'Zur Ausgabe')+'</button></span></div>'
-  ).join('') : '<p class="hint">Keine Positionen in dieser Ansicht.</p>';
-  box.innerHTML = filterZeile + zeilen;
 }
 

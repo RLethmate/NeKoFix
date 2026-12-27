@@ -913,7 +913,7 @@ function nkErstattungsHinweis(k, objekt) {
   const cent = v => Math.round((+v || 0) * 100), fmt = c => nkFmtBetrag(c / 100) + " €";
   const E = (objekt.erstattungen || []).filter(e => e.kostenId === k.id); if (!E.length) return null;
   const erst = E.reduce((s, e) => s + cent(e.betrag), 0), betrag = cent(k.betrag);
-  const gezahlt = (objekt.umsaetze || []).filter(u => u.pos && u.pos.art === "kosten" && u.pos.id === k.id).reduce((s, u) => s - cent(u.betrag), 0);
+  const gezahlt = (objekt.umsaetze || []).filter(u => u.pos && u.pos.art === "kosten" && u.pos.id === k.id && !u.nurListe).reduce((s, u) => s - cent(u.betrag), 0);
   const passt = gezahlt > 0 && betrag === gezahlt - erst;
   const kopf = "„" + (k.bez || "ohne Bezeichnung") + "“: Erstattung von " + fmt(erst) + " im Kontoauszug. ";
   if (passt) return { passt, text: kopf + "Der erfasste Betrag berücksichtigt sie bereits" };
@@ -1272,36 +1272,6 @@ function nkBelegStatus(belege) {
   if (!liste.length) return "kein_beleg";
   if (liste.length === 1) return "vollstaendig";
   return liste.some(b => b && b.schlussrechnung) ? "vollstaendig" : "unvollstaendig";
-}
-/* US-131: sammelt alle beleg-pflichtigen Positionen (Kostenarten + Sonstige Ausgaben aus US-130)
-   für die Checklisten-Übersicht. Heizblöcke (k.typ==="heizung") werden ausgeschlossen – sie haben
-   ihre eigene Pflege im Reiter "Heizung" (s. view-kosten.js appendHeizHinweisRow) und werden dort
-   künftig separat beleg-geführt. Reine Funktion. */
-function nkBelegChecklist(kosten, ausgaben) {
-  /* Ralf-Vorgabe 2026-07-31 (Reiter-Split "Steuer & Belege"): idx wird VOR dem Heizung-Filter
-     berechnet und mitgeliefert – sonst würde der Index nach dem Filter nicht mehr zur Position im
-     ORIGINAL-Array (state.kosten) passen, und die Übersicht würde beim Klick auf die Ampel die
-     falsche Kostenart treffen. verfuegbar (Ampel fehlt/kommt noch/vorhanden) macht die Übersicht
-     interaktiv statt nur Text anzuzeigen; Default "fehlt" für BEIDE Arten (vereinheitlicht, s.
-     appendKostenRow – vorher hatten Kostenarten den Default "vorhanden", was in der gemeinsamen
-     Übersicht neben Ausgaben mit Default "fehlt" inkonsistent gewirkt hätte). */
-  const kostenItems = (kosten || []).map((k, idx) => ({ k, idx })).filter(o => o.k.typ !== "heizung").map(o => ({
-    idx: o.idx, id: o.k.id, art: "kosten", bez: o.k.bez, betrag: o.k.betrag,
-    status: nkBelegStatus(o.k.belege), herkunft: o.k.herkunft || "manuell", verfuegbar: o.k.verfuegbar || "fehlt",
-  }));
-  const ausgabenItems = (ausgaben || []).map((a, idx) => ({
-    idx: idx, id: a.id, art: "ausgabe", bez: a.bez, betrag: a.betrag,
-    status: nkBelegStatus(a.belege), herkunft: a.herkunft || "manuell", verfuegbar: a.verfuegbar || "fehlt",
-  }));
-  return kostenItems.concat(ausgabenItems);
-}
-/* US-131: Fortschritt "X von Y vollständig belegt" für die Checklisten-Übersicht. Zählt anhand der
-   Ampel (verfuegbar==="vorhanden"), nicht des automatisch aus den Dateien abgeleiteten status –
-   die Ampel ist seit dem Reiter-Split das direkt in der Übersicht editierbare, primäre Signal.
-   Reine Funktion. */
-function nkBelegFortschritt(items) {
-  const liste = Array.isArray(items) ? items : [];
-  return { gesamt: liste.length, fertig: liste.filter(i => i.verfuegbar === "vorhanden").length };
 }
 /* Ralf-Feedback 2026-07-30: erkennt, ob eine Datei (per Hashwert) bereits als Beleg irgendwo im
    Objekt hinterlegt ist – über Kosten UND Ausgaben hinweg, damit ein versehentlich doppelt
@@ -1923,9 +1893,12 @@ function nkBelegeZuUmsaetzen(buchungen, belege) {
    Empfänger werden nie aufgenommen und bei Bedarf entfernt, nicht zugeordnete nur gezählt. Erneutes
    Einlesen ergänzt nur Neues; zwei gleiche Buchungen am selben Tag bleiben zwei.
    Rückgabe {liste, neu, entfernt, offen}. Reine Funktion. */
-function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben) {
-  const cent = v => Math.round((+v || 0) * 100);
-  const key = u => [u.datum || "", cent(u.betrag), nkNormIban(u.iban), nkNormName(u.name), nkNormName(u.zweck)].join("|");
+function nkUmsatzKey(u) {
+  return [u.datum || "", Math.round((+u.betrag || 0) * 100), nkNormIban(u.iban), nkNormName(u.name), nkNormName(u.zweck)].join("|");
+}
+/* nurListe (US-160, optional): Prüfung je Buchung, ob sie nur in der Liste steht und nicht in den Kosten dieses Jahrgangs. */
+function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nurListe) {
+  const cent = v => Math.round((+v || 0) * 100), key = nkUmsatzKey;
   const alt = bestehend || [], ziel = u => nkMatchRegel(u, regeln) || {};
   const liste = alt.filter(u => ziel(u).art !== "privat").map(u => Object.assign({}, u));
   const vorrat = {}, belegt = new Set(liste.filter(u => u.pos && u.pos.art === "ausgabe").map(u => u.pos.id));
@@ -1948,6 +1921,7 @@ function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben) {
     let u = (vorrat[key(b)] || []).shift();
     if (!u) { u = { id: ++id, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", betrag: +b.betrag, jahr: String(b.datum || "").slice(0, 4) }; liste.push(u); neu++; }
     if (!gibtEs(u.pos)) { const p = position(u); if (p) u.pos = p; else delete u.pos; }
+    if (nurListe) { if (nurListe(b)) u.nurListe = true; else delete u.nurListe; }
   });
   return { liste, neu, entfernt: alt.filter(u => ziel(u).art === "privat").length, offen };
 }
@@ -2026,11 +2000,126 @@ function nkSteuerListe(s, objektJahr) {
     const p = finde(pos);
     const jahr = String((pos && pos.art === "ausgabe" && p && p.zurechnungsjahr) || u.jahr || "");
     return { u, status: u.ohneBeleg ? "ohne" : manuell ? "beleg" : !beleg ? "fehlt" : auto[i].sicher ? "beleg" : "pruefen", beleg, manuell, pos, bez: p ? p.bez || "" : "", jahr, abgleich: abgl[i] || null };
-  }).sort((a, b) => String(b.u.datum).localeCompare(String(a.u.datum)) || a.u.id - b.u.id);
+  }).sort((a, b) => String(b.u.datum).localeCompare(String(a.u.datum)) || a.u.id - b.u.id || 0);
   const jahre = [...new Set(zeilen.map(z => z.jahr).concat(objektJahr ? [String(objektJahr)] : []).filter(Boolean))].sort().reverse();
   const ohneBuchung = L.filter((l, j) => !benutzt.has(j));
   nkBelegVorschlaege(zeilen, ohneBuchung).forEach((b, z) => { z.vorschlag = b; });
   return { zeilen, belege: L, ohneBuchung, jahre };
+}
+/* US-160: Jahre, die nicht am 1. Januar beginnen (Steuerjahr, Abrechnungsjahr). Ein Jahr heißt nach dem
+   Kalenderjahr, in dem es beginnt; startMonat 1..12. */
+function nkJahrVon(datum, startMonat) {
+  const m = String(datum || "").match(/^(\d{4})-(\d{2})/);
+  return m ? +m[1] - (+m[2] < startMonat ? 1 : 0) : null;
+}
+function nkJahrName(jahr, startMonat) {
+  return startMonat === 1 ? String(jahr) : jahr + "/" + String((+jahr + 1) % 100).padStart(2, "0");
+}
+function nkJahrZeitraum(jahr, startMonat) {
+  const iso = (j, m, t) => new Date(Date.UTC(j, m - 1, t)).toISOString().slice(0, 10);
+  const j = +jahr;
+  return { von: iso(j, startMonat, 1), bis: iso(j + 1, startMonat, 0), folgeVon: iso(j + 1, startMonat, 1), folgeBis: iso(j + 1, startMonat + 1, 0) };
+}
+/* US-160: Jahrgänge, die zum selben Objekt gehören: gleicher Name und gleiche Adresse, oder gleiche
+   Objekt-ID und wenigstens eins davon (IDs aus fremden Dateien können zufällig gleich sein). Je Jahr
+   höchstens einer, der aktive zuerst. Rückgabe [{j, jahr, d}]. */
+function nkJahrgaengeDesObjekts(objekte, aktivIdx) {
+  const O = objekte || [], akt = O[aktivIdx]; if (!akt) return [];
+  const n = d => nkNormName(d.objekt.name || d.objekt.addr), a = d => nkNormName(d.objekt.addr || d.objekt.name);
+  const gleich = d => { const nn = n(d) === n(akt), aa = a(d) === a(akt); return (nn && aa) || (!!d.objekt.id && d.objekt.id === akt.objekt.id && (nn || aa)); };
+  const jahre = new Set([nkObjektJahr(akt)]), out = [{ j: aktivIdx, jahr: nkObjektJahr(akt), d: akt }];
+  const rang = i => O[i].objekt.id === akt.objekt.id ? 0 : 1;
+  O.map((d, i) => i).filter(i => i !== aktivIdx && O[i] && O[i].objekt && gleich(O[i])).sort((x, y) => rang(x) - rang(y) || x - y).forEach(i => {
+    const jahr = nkObjektJahr(O[i]); if (jahre.has(jahr)) return;
+    jahre.add(jahr); out.push({ j: i, jahr, d: O[i] });
+  });
+  return out.sort((x, y) => String(x.jahr).localeCompare(String(y.jahr)));
+}
+/* US-160: alle Ausgaben eines Objekts über seine Jahrgänge, jede genau einmal: Buchungen vom Konto,
+   Sonstige Ausgaben ohne Buchung und Kostenarten ohne Buchung. Dieselbe Buchung aus sich überschneidenden
+   Auszügen in zwei Jahrgängen zählt einmal. opt = {steuerEnde (Monat, Standard 12), abrStart (Monat)}.
+   Zeile: {key, art:"umsatz"|"ausgabe"|"kosten", j, id, datum, name, zweck, betrag, status, belege, bez,
+   bereich:"kosten"|"ausgabe"|"", pos:{art,j,id}, steuer, abr, versatz, differenz, ...}. steuer und abr sind
+   Anfangsjahre; für die Steuer zählt der Tag der Zahlung (plus bewusster Versatz), für die Abrechnung
+   u.leistung, sonst ebenfalls die Zahlung. ungezaehlt: Kostenart ohne Buchung, obwohl für ihren Zeitraum
+   Kontobuchungen vorliegen. Sie steckt oft in einer davon (Gas-Abschläge für Heizung und Warmwasser) und
+   zählt erst mit, wenn das bestätigt ist (k.extraGezahlt). Reine Funktion. */
+function nkAusgabenListe(jahrgaenge, opt) {
+  const o = opt || {}, sStart = (+o.steuerEnde || 12) % 12 + 1, aStart = +o.abrStart || 1;
+  const cent = v => Math.round((+v || 0) * 100), J = {}, M = { objekt: { umsaetze: [] }, kosten: [], ausgaben: [] };
+  const lang = (j, id) => j + ":" + id, teil = x => { const i = String(x).indexOf(":"); return { j: +String(x).slice(0, i), id: +String(x).slice(i + 1) }; };
+  const kopien = new Map(), belegt = new Set(), gezahlt = {};
+  (jahrgaenge || []).forEach(g => {
+    J[g.j] = g; const d = g.d, von = d.objekt.von || "", bis = d.objekt.bis || "", n = {};
+    (d.kosten || []).forEach(k => M.kosten.push(Object.assign({}, k, { id: lang(g.j, k.id) })));
+    (d.ausgaben || []).forEach(a => M.ausgaben.push(Object.assign({}, a, { id: lang(g.j, a.id) })));
+    (d.objekt.umsaetze || []).forEach(u => {
+      const key = nkUmsatzKey(u); n[key] = (n[key] || 0) + 1;
+      if (!kopien.has(key)) kopien.set(key, { n: 0, l: [] });
+      const k = kopien.get(key); k.n = Math.max(k.n, n[key]);
+      const hand = u.belege || u.ohneBeleg || u.leistung || (u.jahr && u.jahr !== String(u.datum || "").slice(0, 4));
+      k.l.push({ j: g.j, u, rang: (hand ? 4 : 0) + (u.datum >= von && u.datum <= bis ? 2 : 0) + (u.nurListe ? 0 : 1) });
+      if (u.pos) { const p = lang(g.j, u.pos.id); belegt.add(u.pos.art + p); if (u.pos.art === "kosten" && !u.nurListe) gezahlt[p] = (gezahlt[p] || 0) - cent(u.betrag); }
+    });
+  });
+  kopien.forEach(k => k.l.map((x, i) => ({ x, i })).sort((p, q) => q.x.rang - p.x.rang || p.i - q.i).slice(0, k.n).forEach(({ x }) => {
+    const u = Object.assign({}, x.u, { id: lang(x.j, x.u.id) });
+    if (u.pos) u.pos = { art: u.pos.art, id: lang(x.j, u.pos.id) };
+    M.objekt.umsaetze.push(u);
+  }));
+  const S = nkSteuerListe(M), zeilen = [], jahrAus = (datum, erklaert, ersatz) => {
+    const kal = +String(datum || "").slice(0, 4);
+    if (!kal) return { steuer: +erklaert || +ersatz || null, versatz: 0 };
+    const versatz = +erklaert ? +erklaert - kal : 0;
+    return { steuer: nkJahrVon(datum, sStart) + versatz, versatz };
+  };
+  const beleg = b => Object.assign({ j: teil(b.posId).j }, b);
+  const hatKonto = o => S.zeilen.some(z => z.u.datum >= (o.von || "") && z.u.datum <= (o.bis || ""));
+  S.zeilen.forEach(z => {
+    const { j, id } = teil(z.u.id), p = z.pos ? Object.assign({ art: z.pos.art }, teil(z.pos.id)) : null;
+    if (z.pos) belegt.add(z.pos.art + z.pos.id);
+    if (z.beleg && !z.u.ohneBeleg) belegt.add(z.beleg.art + z.beleg.posId);
+    const alle = z.manuell ? (z.u.belege || []).map(k => S.belege.find(b => b.key === k)).filter(Boolean) : (z.beleg ? [z.beleg] : []);
+    const diff = z.abgleich && z.abgleich.differenz && !z.u.ohneBeleg ? z.abgleich.differenz : 0, offen = !!diff && z.u.differenzOk !== diff;
+    zeilen.push(Object.assign({ key: "umsatz:" + z.u.id, art: "umsatz", j, id, datum: z.u.datum || "", name: z.u.name || "", zweck: z.u.zweck || "", betrag: -z.u.betrag,
+      status: z.status === "beleg" && offen ? "pruefen" : z.status, unsicher: z.status === "pruefen", manuell: z.manuell, belege: z.status === "ohne" ? [] : alle.map(beleg), bez: z.bez, bereich: p ? p.art : "", pos: p,
+      abgleich: z.abgleich, differenzOffen: offen, vorschlag: z.vorschlag ? beleg(z.vorschlag) : null, ohneBeleg: !!z.u.ohneBeleg,
+      abr: nkJahrVon(z.u.leistung || z.u.datum, aStart), abrGeaendert: !!z.u.leistung }, jahrAus(z.u.datum, z.jahr, J[j].jahr)));
+  });
+  const ohneKonto = (art, p) => {
+    if (belegt.has(art + p.id)) return;
+    const { j, id } = teil(p.id), B = p.belege || [], g = J[j];
+    if (art === "kosten" && !B.length && (!cent(p.betrag) || p.vorjahr)) return;
+    const datum = art === "ausgabe" ? p.datum || "" : B.map(b => b.belegdatum || "").sort().pop() || "";
+    const d = nkPositionDifferenz(p), offen = !!(d && d.differenz && p.differenzOk !== d.differenz);
+    zeilen.push(Object.assign({ key: art + ":" + p.id, art, j, id, datum, name: p.dienstleister || (B[0] && B[0].lieferant) || "", zweck: "", betrag: cent(p.betrag) ? +p.betrag : nkBelegSumme(B),
+      status: B.length ? (offen ? "pruefen" : "beleg") : p.verfuegbar === "vorhanden" ? "beleg" : "fehlt", kommt: !B.length && p.verfuegbar === "kommt", ohneDatei: !B.length && p.verfuegbar === "vorhanden",
+      ungezaehlt: art === "kosten" && !p.extraGezahlt && hatKonto(g.d.objekt), extraGezahlt: !!p.extraGezahlt,
+      belege: S.belege.filter(b => b.art === art && b.posId === p.id).map(beleg), bez: p.bez || "", bereich: art, pos: { art, j, id }, differenzOffen: offen,
+      abr: art === "kosten" || !datum ? nkJahrVon(g.d.objekt.von, aStart) : nkJahrVon(datum, aStart) }, jahrAus(datum, art === "ausgabe" ? p.zurechnungsjahr : "", nkJahrVon(g.d.objekt.von, sStart))));
+  };
+  M.ausgaben.forEach(p => ohneKonto("ausgabe", p)); M.kosten.forEach(p => ohneKonto("kosten", p));
+  zeilen.sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  /* Erfasste Kosten gegen gezahlte Beträge; Erstattungen dürfen berücksichtigt sein. */
+  const kostenAbgleich = M.kosten.filter(k => gezahlt[k.id] && !k.vorjahr).map(k => {
+    const { j, id } = teil(k.id), erst = (J[j].d.objekt.erstattungen || []).filter(e => e.kostenId === id).reduce((s, e) => s + cent(e.betrag), 0);
+    return { j, id, jahr: J[j].jahr, bez: k.bez || "", erfasst: cent(k.betrag) / 100, gezahlt: gezahlt[k.id] / 100, passt: [gezahlt[k.id], gezahlt[k.id] - erst].includes(cent(k.betrag)) };
+  }).filter(x => !x.passt);
+  const gezeigt = new Set(zeilen.filter(z => z.art !== "umsatz").map(z => z.key));
+  const lose = S.ohneBuchung.filter(b => !gezeigt.has(b.art + ":" + b.posId)).map(b => Object.assign(beleg(b), { steuer: jahrAus(b.belegdatum, "", b.jahr).steuer, abr: nkJahrVon(b.belegdatum, aStart) || +b.jahr || null }));
+  const erstattungen = [].concat(...(jahrgaenge || []).map(g => (g.d.objekt.erstattungen || []).map(e => Object.assign({ j: g.j }, e, { steuer: nkJahrVon(e.datum, sStart), abr: nkJahrVon(e.datum, aStart) }))));
+  return { zeilen, belege: S.belege.map(beleg), lose, erstattungen, kostenAbgleich, sStart, aStart };
+}
+/* US-160: Auswahl der Liste. art "steuer" | "abr" | "alles"; beim Steuerjahr dazu die Zahlungen des Folgemonats,
+   die nicht zu diesem Jahr zählen. Summen immer über das ganze Jahr, unabhängig von nurOffen. */
+function nkAusgabenAuswahl(liste, w) {
+  const feld = w.art === "abr" ? "abr" : "steuer", im = z => w.art === "alles" || z[feld] === +w.jahr, offen = z => z.status === "fehlt" || z.status === "pruefen";
+  const alle = liste.zeilen.filter(im), jahr = alle.filter(z => !z.ungezaehlt), summe = l => Math.round(l.reduce((s, z) => s + z.betrag * 100, 0)) / 100;
+  const s = { gesamt: summe(jahr) }; ["beleg", "pruefen", "fehlt", "ohne"].forEach(k => { s[k] = summe(jahr.filter(z => z.status === k)); });
+  const zr = w.art === "steuer" ? nkJahrZeitraum(w.jahr, liste.sStart) : null;
+  const folge = zr ? liste.zeilen.filter(z => !z.ungezaehlt && z.datum >= zr.folgeVon && z.datum <= zr.folgeBis && !im(z)).sort((a, b) => a.datum.localeCompare(b.datum)) : [];
+  const f = l => w.nurOffen ? l.filter(offen) : l;
+  return { zeilen: f(jahr), alle: jahr.length, ungezaehlt: alle.filter(z => z.ungezaehlt), summen: s, folge: f(folge), folgeSumme: summe(f(folge)), zeitraum: zr, lose: liste.lose.filter(im), erstattungen: liste.erstattungen.filter(im) };
 }
 /* US-150: Umbenannte Kostenart in den Import-Regeln nachziehen – sonst legt der nächste Import sie unter
    dem alten Namen ein zweites Mal an. Reine Funktion. */
@@ -2850,6 +2939,13 @@ if (typeof module !== "undefined" && module.exports) {
     nkPlusJahr,
     nkObjektJahr,
     nkFindVorjahr,
+    nkUmsatzKey,
+    nkJahrVon,
+    nkJahrName,
+    nkJahrZeitraum,
+    nkJahrgaengeDesObjekts,
+    nkAusgabenListe,
+    nkAusgabenAuswahl,
     nkVorjahrKostenMap,
     nkVorjahrEinheit,
     nkVorjahrVmonat,
@@ -2970,8 +3066,6 @@ if (typeof module !== "undefined" && module.exports) {
     nkBelegPfad,
     nkBelegDateiname,
     nkBelegStatus,
-    nkBelegChecklist,
-    nkBelegFortschritt,
     nkBelegDuplikat,
     nkDateiTitelVorschlag,
     nkDatumAusDateiname,

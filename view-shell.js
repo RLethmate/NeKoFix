@@ -188,7 +188,7 @@ function aufgabeOeffnen(id){
   if(z.art==='einheit') el=document.getElementById('einh-flaeche-wrap-'+state.einheiten.findIndex(e=>e.id===z.id));
   if(z.art==='zahlung') el=document.getElementById(z.id==='anschrift'?'z_strasse_wrap':'z_'+z.id+'_wrap');
   if(z.art==='mieter') state.einheiten.forEach((e,ei)=>(e.mv||[]).forEach((m,mi)=>{ if(m.id===z.id) el=document.getElementById('mvname-wrap-'+ei+'-'+mi); }));
-  if(z.art==='ausgabe') el=document.getElementById('arow-'+state.ausgaben.findIndex(a=>a.id===z.id));
+  if(z.art==='ausgabe'){ ausgabeOeffnen(z.id); el=document.getElementById('arow-'+state.ausgaben.findIndex(a=>a.id===z.id)); }
   if(z.art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===z.id); el=document.getElementById(a.step===2?'heiz-energieart-wrap-'+i:'krow-'+i); }
   if(!el) return;
   setTimeout(()=>{ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.remove('aufgabe-ziel'); void el.offsetWidth; el.classList.add('aufgabe-ziel'); },60);
@@ -486,7 +486,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.194.0";
+const APP_VERSION="v-0.195.0";
 const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
