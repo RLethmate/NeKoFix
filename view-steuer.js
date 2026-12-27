@@ -130,7 +130,7 @@ function umsatzBelegDrop(id, ev){
 async function umsatzBelegDateien(id, files){
   const neu=[]; let vorhanden='';
   for(const f of files){ const hash=await nkDateiHash(f); if(nkBelegDuplikat(state.kosten, state.ausgaben, hash)){ store.linkUmsatzBeleg(id, hash); vorhanden=hash; } else neu.push(f); }
-  if(vorhanden) umsatzGleicheAnbieten(id, vorhanden);
+  if(vorhanden) await umsatzGleicheAnbieten(id, vorhanden);
   const z=_umsatzZeile(id);
   if(neu.length && z){
     const idx=z.pos ? (z.pos.art==='kosten'?state.kosten:state.ausgaben).findIndex(p=>p.id===z.pos.id) : -1;
@@ -140,15 +140,18 @@ async function umsatzBelegDateien(id, files){
   renderAll();
 }
 /* Ein Beleg über einen anderen Betrag (z. B. Jahresbescheid) deckt oft mehrere gleich hohe Abschläge ab. */
-function umsatzGleicheAnbieten(id, key){
-  _umsatzGleiche(id, key);
+async function umsatzGleicheAnbieten(id, key){
+  await _umsatzGleiche(id, key);
   const z=_umsatzZeile(id); if(z && _hatDifferenz(z)) zeigeRueckgaengig('„'+(z.u.name||'Buchung')+'“: '+_differenzText(z.abgleich)+'. Bitte prüfen.', null);
 }
-function _umsatzGleiche(id, key){
+async function _umsatzGleiche(id, key){
   const l=nkSteuerListe(state), z=l.zeilen.find(x=>x.u.id===id), b=l.belege.find(x=>x.key===key); if(!z||!b) return;
   if(Math.abs((+b.betrag||0)-Math.abs(z.u.betrag))<0.005) return;
   const mehr=l.zeilen.filter(x=>x.u.id!==id && x.jahr===z.jahr && x.status==='fehlt' && x.u.betrag===z.u.betrag && nkNormName(x.u.name)===nkNormName(z.u.name));
-  if(mehr.length && confirm('Gilt dieser Beleg auch für '+(mehr.length===1?'die weitere offene Buchung':'die '+mehr.length+' weiteren offenen Buchungen')+' über '+eur(Math.abs(z.u.betrag))+' an „'+z.u.name+'“ (zum Beispiel bei einem Jahresbescheid)?')) mehr.forEach(x=>store.linkUmsatzBeleg(x.u.id, key));
+  if(!mehr.length) return;
+  const n=mehr.length, alle=await frageJaNein('Beleg für weitere Buchungen?', 'Gilt dieser Beleg auch für '+(n===1?'die weitere offene Buchung':'die '+n+' weiteren offenen Buchungen')+' über '+eur(Math.abs(z.u.betrag))+' an „'+z.u.name+'“, zum Beispiel bei einem Jahresbescheid?',
+    n===1?'Ja, für beide':'Ja, für alle '+(n+1), 'Nein, nur für diese');
+  if(alle){ mehr.forEach(x=>store.linkUmsatzBeleg(x.u.id, key)); renderSteuerBelege(); }
 }
 async function exportJahresliste(){
   if(!(await ensureXlsxLib())) return;
