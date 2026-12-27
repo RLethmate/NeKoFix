@@ -166,7 +166,7 @@ function techemIstAbweichendeZahl(alt, neu, tol) {
    letzte in der Liste. */
 function techemAktiveMvIndex(einheitIdx) {
   const mvArr = (state.einheiten[einheitIdx] && state.einheiten[einheitIdx].mv) || [];
-  const laeuft = mvArr.findIndex(m => m.laeuft);
+  const laeuft = mvArr.findIndex(m => m.laeuft && nkMvImZeitraum(m, state.objekt)); /* US-161: kein Einzug erst im Folgejahr */
   if (laeuft >= 0) return laeuft;
   let best = -1, bestZa = -1;
   mvArr.forEach((m, idx) => {

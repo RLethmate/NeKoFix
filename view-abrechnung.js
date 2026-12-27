@@ -223,7 +223,7 @@ function freischaltenEinloesen(){
 }
 function renderDoc(){
   renderFreischalt(); /* US-40: Freischaltungs-Status/Button (unabhängig vom gewählten Mieter) */
-  const list=alleMV();
+  const list=abrechnungMV();
   const tabs=document.getElementById('mieter_tabs'); tabs.innerHTML='';
   if(ui.activeMieter>=list.length) ui.activeMieter=0;
   list.forEach((it,idx)=>{

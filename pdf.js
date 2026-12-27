@@ -319,7 +319,7 @@ function buildTenantPdf(sel){
   pdfWasserzeichen(doc); /* US-40: Vorschau bis Freischaltung */
   return doc;
 }
-function exportTenantPdf(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const sel=alleMV()[ui.activeMieter]; if(sel){ buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+".pdf"); showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
+function exportTenantPdf(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const sel=abrechnungMV()[ui.activeMieter]; if(sel){ buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+".pdf"); showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
 /* US-69: Mieterhöhungs-Anschreiben als DIN-Brief (Index § 557b oder Staffel § 557a).
    `a` = {typ:'index'|'staffel', stichtag, stichtag1, alteMiete, neueMiete, prozent, rohNeu,
    betrag, monatVon, monatBis, frist}. Briefkopf/Adresse wie buildTenantPdf (US-53). */
@@ -397,7 +397,7 @@ function buildMieterhoehungPdf(a){
    sonst Fallback: herunterladen und manuell anhängen. */
 async function sharePdfAktiv(){
   if(!ensurePdfLib()) return;
-  const sel=alleMV()[ui.activeMieter]; if(!sel) return;
+  const sel=abrechnungMV()[ui.activeMieter]; if(!sel) return;
   const doc=buildTenantPdf(sel);
   const fname="Abrechnung-"+pdfSafeName(sel.m.mieter)+".pdf";
   const email=(sel.m.email||"").trim();
@@ -414,7 +414,7 @@ async function sharePdfAktiv(){
     showBackupHinweis(); zeigeFertigMoment(); /* US-76/Kano: bisher der einzige Export-Weg ohne Backup-Hinweis */
   }
 }
-function exportAllTenantPdfs(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const list=alleMV(); list.forEach(sel=> buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+"-"+pdfSafeName(sel.e.name)+".pdf")); if(list.length){ showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
+function exportAllTenantPdfs(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const list=abrechnungMV(); list.forEach(sel=> buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+"-"+pdfSafeName(sel.e.name)+".pdf")); if(list.length){ showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
 function exportOwnerOverviewPdf(){
   if(!ensurePdfLib())return; if(!pdfStandOk())return;
   const doc = neuesPdf();

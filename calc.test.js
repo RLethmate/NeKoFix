@@ -2928,3 +2928,69 @@ test("US-165: Vorjahres-Mietverhältnis zuerst über den Namen, dann über die P
   const v = { einheiten: [{ name: "EG", mv: [{ mieter: "Alt" }, { mieter: "Neu" }] }] };
   assert.equal(calc.nkVorjahrMv(v, "EG", 0, "Neu").mieter, "Neu"); assert.equal(calc.nkVorjahrMv(v, "EG", 0, "Anders").mieter, "Alt"); assert.equal(calc.nkVorjahrMv(v, "EG", 1).mieter, "Neu");
 });
+
+/* ---------- US-166: Monate der Vorauszahlung ---------- */
+const O161 = { von: "2026-01-01", bis: "2026-12-31" };
+test("US-166: Vorauszahlung zählt nur die Monate im Zeitraum, Abweichungen werden gemeldet", () => {
+  assert.equal(calc.nkMvMonate({ von: "2026-10-01", laeuft: true }, O161), 3);
+  assert.equal(calc.nkMvMonate({ von: "2020-01-01", bis: "2026-09-30" }, O161), 9);
+  assert.equal(calc.nkMvMonate({ von: "2027-01-15", laeuft: true }, O161), 0);
+  assert.equal(calc.nkMvMonate({ von: "", laeuft: true }, O161), null);
+  const E = [{ name: "EG", mv: [{ mieter: "A", von: "2026-10-01", laeuft: true, vmonat: 100, vmonate: 12 }, { mieter: "B", von: "2020-01-01", bis: "2026-09-30", vmonat: 100, vmonate: 9 }] }];
+  assert.deepEqual(calc.nkVorausAbweichungen(E, O161), [{ ei: 0, mi: 0, einheit: "EG", mieter: "A", ist: 12, soll: 3 }]);
+  assert.ok(calc.nkPlausibilitaet({ objekt: O161, einheiten: E }).punkte.some(p => p.level === "warn" && /12 statt 3 Monaten/.test(p.text)));
+});
+test("US-161: nkMvImZeitraum schließt nur eindeutig außerhalb liegende aus", () => {
+  assert.equal(calc.nkMvImZeitraum({ von: "2027-01-15", laeuft: true }, O161), false);
+  assert.equal(calc.nkMvImZeitraum({ von: "2020-01-01", bis: "2025-12-31" }, O161), false);
+  assert.equal(calc.nkMvImZeitraum({ von: "2020-01-01", bis: "2025-12-31", laeuft: true }, O161), true);
+  assert.equal(calc.nkMvImZeitraum({ von: "", bis: "" }, O161), true);
+});
+/* ---------- US-161: Mieterwechsel ---------- */
+const e161 = () => ({ id: 1, name: "EG", mv: [{ id: 5, mieter: "Alt", von: "2020-01-01", laeuft: true, bis: "2026-12-31" }] });
+test("US-161: Checkliste aus Vorlage, Fälligkeit folgt dem Datum, eigener Termin bleibt", () => {
+  const e = e161(); e.wechsel = calc.nkWechselNeu({ aus: "2026-12-31", ein: "2027-01-15", altId: 5 });
+  assert.deepEqual(Object.values(e.wechsel.L).map(l => l.length), [8, 8, 6]);
+  const f = x => calc.nkWechselPunkte(e, O161, true).find(o => o.p.x === x).faellig;
+  assert.equal(f("Wohnungsgeberbestätigung ausstellen"), "2027-01-29");
+  e.wechsel.L.vor[0].d = "2026-11-11"; e.wechsel.ein = "2027-02-01";
+  assert.equal(f("Wohnungsgeberbestätigung ausstellen"), "2027-02-15"); assert.equal(f("Datenschutzhinweise übergeben"), "2026-11-11");
+  e.wechsel.L.vor[0].s = "2026-11-10"; assert.ok(!calc.nkWechselPunkte(e, O161).some(o => o.p.s));
+  e.wechsel.leer = true; assert.ok(!calc.nkWechselPunkte(e, O161, true).some(o => o.k === "auszug"));
+});
+test("US-161: beschädigte Checkliste wird erkannt, gültige bleibt gleich", () => {
+  const w = calc.nkWechselNeu({}); assert.deepEqual(calc.nkWechselListen(w.L), w.L);
+  assert.equal(calc.nkWechselListen({ auszug: [] }), null); assert.equal(calc.nkWechselListen("x"), null);
+  assert.deepEqual(calc.nkWechselListen({ auszug: [null, { x: "A", id: "1<b>", s: "<img>", n: "x", b: "z" }], vor: [], ein: [] }).auszug, [{ x: "A", b: "", n: 0, h: "", a: "", id: 0, s: "" }]);
+});
+test("US-161: bisheriger Mieter und Prüfung von Datum und Überschneidung", () => {
+  const e = e161(), alt = calc.nkWechselAlt(e, O161); assert.equal(alt.id, 5);
+  const F = a => calc.nkWechselFehler(e, O161, Object.assign({ aus: "2026-09-30", ein: "2026-10-01", name: "Neu", alt }, a));
+  assert.equal(F({}), ""); assert.match(F({ name: " " }), /Namen/); assert.match(F({ ein: "" }), /Einzugsdatum/); assert.match(F({ aus: "" }), /wann Alt auszieht/);
+  assert.match(F({ ein: "2026-09-30" }), /nach dem Auszug/); assert.match(F({ aus: "2019-12-31" }), /Vertragsbeginn/) ;
+  const leer = { mv: [{ id: 1, mieter: "V", von: "2020-01-01", bis: "2026-06-30" }] };
+  assert.equal(calc.nkWechselAlt(leer, O161), null);
+  assert.match(calc.nkWechselFehler(leer, O161, { ein: "2026-06-30", name: "N" }), /noch an V vermietet/);
+  assert.equal(calc.nkWechselFehler(leer, O161, { ein: "2026-07-01", name: "N" }), "");
+});
+test("US-161: früheren Mieter nachtragen", () => {
+  const e = { mv: [{ mieter: "J", von: "2026-10-01", laeuft: true }] };
+  assert.equal(calc.nkFrueherFehler(e, O161, { name: "F", von: "2026-01-01", bis: "2026-09-30" }), "");
+  assert.match(calc.nkFrueherFehler(e, O161, { name: "F", von: "2026-01-01", bis: "2026-10-01" }), /schon an J/);
+  assert.match(calc.nkFrueherFehler(e, O161, { name: "F", von: "2026-02-01", bis: "2026-01-01" }), /vor dem Beginn/);
+});
+test("US-161: nach dem Anlegen gelten die Daten der Mietverhältnisse, auch nach dem Jahreswechsel", () => {
+  const e = { id: 1, name: "EG", mv: [{ id: 5, mieter: "Alt", von: "2020-01-01", bis: "2026-11-30", laeuft: false }, { id: 9, mieter: "Neu", von: "2026-12-15", laeuft: true, vmonat: 10 }] };
+  e.wechsel = Object.assign(calc.nkWechselNeu({ aus: "2026-10-31", ein: "2026-12-15", altId: 5 }), { neuId: 9 });
+  let d = calc.nkWechselDaten(e, O161); assert.deepEqual([d.aus, d.ein, d.fertig], ["2026-11-30", "2026-12-15", true]);
+  e.wechsel.aus = "2026-11-30";
+  const n = calc.nkVorjahrUebernehmen({ objekt: O161, einheiten: [e] }); d = calc.nkWechselDaten(n.einheiten[0], n.objekt);
+  assert.equal(n.einheiten[0].mv.length, 1); assert.deepEqual([d.aus, d.ein, d.fertig], ["2026-11-30", "2026-12-15", true]);
+});
+test("US-162: Schild passt in Breite und Höhe, Aufteilung auf A4, Grenzen", () => {
+  const s = calc.nkSchildMass([5, 3], 70, 25, 40);
+  assert.ok(s.g * 5 <= 67 && s.grund[0] - s.g * 0.93 >= 1.5 && s.grund[1] + s.g * 0.22 <= 23.5);
+  assert.deepEqual([s.sp, s.ze, s.blaetter], [2, 11, 2]);
+  assert.deepEqual(calc.nkSchildMass([5], 191, 25, 1), { ok: false, zuGross: true });
+  assert.equal(calc.nkSchildMass([], 70, 25, 1).ok, false); assert.equal(calc.nkSchildMass([5], 70, 25, 201).ok, false); assert.equal(calc.nkSchildMass([5], 0, 25, 1).ok, false);
+});

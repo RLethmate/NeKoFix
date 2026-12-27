@@ -92,7 +92,6 @@ const store = {
      blaues Eck, wie setKostenVorschlagFeld/setZahlungVorschlagFeld). */
   setEinheitVorschlagFeld(ei,field,val){ const e=state.einheiten[ei]; if(!e.vorschlag) e.vorschlag={}; e.vorschlag[field]=val; commit(); },
   // Mietverhältnisse
-  addMv(ei){ state.einheiten[ei].mv.push(neuesMv()); commit(); },
   removeMv(ei,mi){ const mv=state.einheiten[ei].mv; if(mv.length>1){ mv.splice(mi,1); commit(); } },
   setMvFeld(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=val; commit(); },
   setMvNum(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=+val; commit(); },
