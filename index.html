@@ -85,6 +85,7 @@
   /* US-91: „Öffnen"-Dialog */
   .overlay-obj{position:fixed;inset:0;background:rgba(13,30,38,.45);z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;}
   .overlay-obj[hidden]{display:none;}
+  .dlg-foot.untereinander{flex-direction:column;align-items:stretch;}
   /* Fund 2026-07-10 (Ralf, Techem-Review-Dialog): alle Overlay-Dialoge liegen strukturell INNERHALB
      von header.app (color:#fff) – bisher unsichtbar, weil jeder bisherige Dialog-Text seine Farbe
      selbst setzt (h2, Buttons). Explizite Farbe hier, damit künftiger Inhalt (z. B. eine Tabelle)
@@ -983,15 +984,12 @@
        nativen Varianten: ihr eigener "Weiter"-Klick ist selbst ein frischer Klick und öffnet
        showDirectoryPicker() direkt im selben Handler (_namensdialogWeiter/_bestaetigdialogWeiter in
        view-shell.js) - unabhängig davon, wie lange der Dialog vorher offen stand. -->
-  <!-- US-159: Rückfrage mit eigenen Antworten statt „OK/Abbrechen“ (frageJaNein, view-shell.js) -->
-  <div class="overlay-obj" id="fragedlg_overlay" hidden onkeydown="if(event.key==='Escape')_frageAntwort(false)">
-    <div class="dialog-obj" role="alertdialog" aria-modal="true" aria-labelledby="fragedlg_titel" aria-describedby="fragedlg_text" style="width:min(480px,94vw)">
+  <!-- US-159: Rückfrage mit eigenen Antworten statt „OK/Abbrechen“ (frageAuswahl, view-shell.js) -->
+  <div class="overlay-obj" id="fragedlg_overlay" hidden onkeydown="if(event.key==='Escape')_frageAbbruch()">
+    <div class="dialog-obj" role="alertdialog" aria-modal="true" aria-labelledby="fragedlg_titel" aria-describedby="fragedlg_text" style="width:min(500px,94vw)">
       <h2 id="fragedlg_titel"></h2>
-      <p id="fragedlg_text" style="margin:0 18px 14px;"></p>
-      <div class="dlg-foot">
-        <button class="btn-ghost" id="fragedlg_nein" onclick="_frageAntwort(false)">Nein</button>
-        <button class="btn-primary" id="fragedlg_ja" onclick="_frageAntwort(true)">Ja</button>
-      </div>
+      <p id="fragedlg_text" style="margin:0 18px 14px;white-space:pre-line;"></p>
+      <div class="dlg-foot" id="fragedlg_knoepfe"></div>
     </div>
   </div>
   <div class="overlay-obj" id="namensdlg_overlay" hidden onclick="if(event.target===this)closeNamensDialog()">

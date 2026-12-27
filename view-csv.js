@@ -75,10 +75,10 @@ function kontoHinweisHtml(p){
   return '';
 }
 /* Zum anderen Objekt wechseln und denselben Auszug dort zeigen (gleiches Jahr, sonst der neueste Jahrgang). */
-function importObjektWechseln(name){
+async function importObjektWechseln(name){
   const p=kontoPruefung(), jahr=objektJahr(snapshot()), l=p.liste.filter(o=>o.name===name).sort((a,b)=>String(b.jahr).localeCompare(String(a.jahr)));
   const ziel=l.find(o=>o.jahr===jahr)||l[0]; if(!ziel) return;
-  switchObjekt(ziel.idx); if(aktivIdx===ziel.idx) renderUmsatzReview();
+  await switchObjekt(ziel.idx); if(aktivIdx===ziel.idx) renderUmsatzReview();
 }
 /* US-154: Erstattungen am Objekt merken und je Kostenart eine Prüfaufgabe anlegen. Beträge bleiben unberührt. */
 function erstattungenMerken(neue){
@@ -91,7 +91,7 @@ function erstattungenMerken(neue){
     .concat(liste.filter(e=>e.kostenId==null).map(e=>({ id:'erstattung-'+e.fp, step:e.art==='ausgabe'?11:3, erledigt:false,
       text:'Erstattung von '+eur(e.betrag)+' ('+(e.name||'ohne Name')+', '+fmtDatum(e.datum)+'): Es wurde nichts verrechnet. Prüfen, ob '+(e.art==='ausgabe'?'eine Sonstige Ausgabe':'die Kostenart „'+e.bez+'“')+' anzupassen ist' }))));
 }
-function uebernehmeUmsaetze(){
+async function uebernehmeUmsaetze(){
   const konto=kontoPruefung();
   if(konto.art==='fremd' && !confirm('Das Konto '+kontoKurz()+' gehört bisher zu „'+konto.andere.join('“, „')+'“.\n\nWirklich in „'+konto.name+'“ importieren?')) return;
   if(konto.art==='neu' && !confirm('„'+konto.name+'“ nutzt bisher ein anderes Konto als '+kontoKurz()+'.\n\nTrotzdem in dieses Objekt importieren?')) return;
@@ -99,8 +99,12 @@ function uebernehmeUmsaetze(){
   let plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()) });
   /* US-150: früher übernommene Kostenart fehlt (gelöscht oder vor US-150 umbenannt) – nicht ungefragt erneut anlegen. */
   const wieder=plan.kosten.filter(k=>k.wieder).map(k=>k.bez);
-  if(wieder.length && !confirm('Diese Kostenarten wurden früher schon übernommen, stehen aber nicht mehr unter diesem Namen in der Liste:\n\n'+wieder.join('\n')+'\n\nErneut anlegen? Hast du sie nur umbenannt, wähle „Abbrechen“. Dann werden sie nicht doppelt gezählt.'))
-    plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
+  if(wieder.length){
+    const wahl=await frageAuswahl(wieder.length===1?'Kostenart erneut anlegen?':'Kostenarten erneut anlegen?', 'Früher schon übernommen, steht aber nicht mehr unter diesem Namen in der Liste:\n\n'+wieder.join('\n')+'\n\nHast du nur den Namen geändert, wähle „Nein“. Sonst werden die Beträge doppelt gezählt.',
+      [{wert:'umbenannt',text:'Nein, nur umbenannt: ohne sie importieren',haupt:true},{wert:'anlegen',text:'Ja, erneut anlegen und importieren'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
+    if(wahl==='abbruch' || !ui.csvImport) return;
+    if(wahl==='umbenannt') plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
+  }
   const merken=()=>nkUmsaetzeErgaenzen(state.objekt.umsaetze, ui.csvImport.buchungen, state.objekt.importRegeln||[], state.kosten, state.ausgaben);
   const vorab=merken();
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !vorab.neu && !vorab.entfernt){
