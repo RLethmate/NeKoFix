@@ -1179,61 +1179,42 @@ function nkWechselNeu(angaben, vorlage) {
   Object.keys(NK_WECHSEL_PHASEN).forEach(k => { L[k] = T[k].map(p => ({ x: p.x, b: p.b, n: p.n, h: p.h, a: p.a, id: ++nr, s: "" })); });
   return { aus: a.aus || "", ein: a.ein || "", nach: a.nach || "", leer: !!a.leer, altId: a.altId || 0, neuId: 0, nr, L };
 }
-/* ---------- US-164: Unterlagen von Interessenten ----------
-   Quelle: Datenschutzkonferenz (DSK), Orientierungshilfe zur Einholung von Selbstauskünften bei Mietinteressent:innen,
-   Version 2.0, Januar 2026, samt Musterfragebogen. k = Schlüssel, t = Auswahl in der App, z = Zeile im Text,
-   an = vorausgewählt, frei = freiwillige Angabe. */
+/* ---------- US-164/US-168: E-Mails an Interessenten ----------
+   Bewusst nur kurze, neutrale Texte: Fragen und rechtliche Hinweise stehen in den eigenen Formularen des Vermieters. */
 const NK_INTERESSENT = {
-  besichtigung: { titel: "1. Besichtigung", wann: "Vor dem Besichtigungstermin", punkte: [
-      { k: "name", t: "Name und Kontakt", z: "Ihren Namen und Vornamen sowie Ihre Anschrift, Telefonnummer oder E-Mail-Adresse (eine Angabe genügt)", an: true },
-      { k: "wbs", t: "Wohnberechtigungsschein (nur Sozialwohnung)", z: "ob Sie einen Wohnberechtigungsschein haben, mit genehmigter Wohnfläche und Zahl der Wohnräume" }],
-    nicht: ["Ausweis kopieren oder fotografieren. Du darfst ihn dir zeigen lassen, wenn jemand allein besichtigt.", "Nach Einkommen, Beruf oder SCHUFA fragen. Das kommt erst später.", "Eine Einwilligung unterschreiben lassen. Nötig sind Datenschutzhinweise, sie stehen unten im Text."] },
-  mietwunsch: { titel: "2. Mietwunsch", wann: "Sobald jemand die Wohnung mieten möchte", punkte: [
-      { k: "personen", t: "Anzahl der Personen", z: "Wie viele Personen sollen einziehen, davon wie viele Kinder?", an: true },
-      { k: "beruf", t: "Beruf und Arbeitgeber", z: "Welchen Beruf üben Sie aus und bei welchem Arbeitgeber?", an: true },
-      { k: "einkommen", t: "Einkommen, ohne Nachweis", z: "", an: true },
-      { k: "tiere", t: "Haustiere, außer Kleintieren", z: "Möchten Sie Haustiere halten, und wenn ja, welche? Kleintiere wie Hamster oder Zierfische sind nicht gemeint.", an: true },
-      { k: "insolvenz", t: "Laufendes Insolvenzverfahren", z: "Läuft gegen Sie ein Insolvenzverfahren, das noch nicht abgeschlossen ist (ja oder nein)?", an: true },
-      { k: "raeumung", t: "Räumungstitel der letzten fünf Jahre", z: "Ist gegen Sie in den letzten fünf Jahren ein Räumungstitel für Ihre Wohnung ergangen (ja oder nein)?", an: true },
-      { k: "wbs2", t: "Kopie des Wohnberechtigungsscheins (nur Sozialwohnung)", z: "Bitte senden Sie mir eine Kopie Ihres Wohnberechtigungsscheins." },
-      { k: "text", t: "Kurzer Text zur Person (freiwillig)", z: "ein paar Sätze zu Ihnen", frei: true },
-      { k: "haft", t: "Private Haftpflichtversicherung (freiwillig)", z: "ob Sie eine private Haftpflichtversicherung haben", frei: true }],
-    nicht: ["Gehaltsabrechnung oder Bonitätsauskunft verlangen. Das ist erst erlaubt, wenn du dich für eine Person entschieden hast.", "Nach Familienstand, Schwangerschaft, Kinderwunsch, Religion, Herkunft, Staatsangehörigkeit, Vorstrafen, Partei oder Mieterverein fragen.", "Nach der Dauer der Beschäftigung oder dem Grund laufender Zahlungen fragen.", "Zahlt eine öffentliche Stelle die ganze Miete direkt an dich, ist die Frage nach dem Einkommen nicht erlaubt."] },
-  entscheidung: { titel: "3. Entscheidung", wann: "Nur für die Person, die die Wohnung bekommen soll, kurz vor dem Vertrag", punkte: [
-      { k: "lohn", t: "Nachweis des Einkommens", z: "einen Nachweis Ihres Einkommens, zum Beispiel eine aktuelle Gehaltsabrechnung. Nicht erforderliche Angaben können Sie schwärzen.", an: true },
-      { k: "bonitaet", t: "Bonitätsauskunft für Vermieter", z: "eine Bonitätsauskunft, die für die Vorlage bei Vermietern gedacht ist. Bitte senden Sie keine vollständige Datenkopie einer Auskunftei.", an: true },
-      { k: "amt", t: "Nachweis der öffentlichen Stelle, wenn sie die Miete zahlt", z: "einen Nachweis der öffentlichen Stelle, dass sie die Miete direkt an mich zahlt" },
-      { k: "rueckstand", t: "Frage nach erheblichen Mietrückständen", z: "eine kurze Auskunft, ob Sie im bestehenden Mietverhältnis an zwei aufeinanderfolgenden Terminen mit mehr als einer Monatsmiete oder über einen längeren Zeitraum mit mindestens zwei Monatsmieten im Rückstand waren. Wenn ja, können Sie gern erläutern, warum das nicht wieder zu erwarten ist." },
-      { k: "haft2", t: "Private Haftpflichtversicherung (freiwillig)", z: "einen Nachweis Ihrer privaten Haftpflichtversicherung", frei: true }],
-    nicht: ["Eine vollständige SCHUFA-Datenkopie (Art. 15 DSGVO) oder eine Einwilligung zur SCHUFA-Abfrage verlangen.", "Kontaktdaten des bisherigen Vermieters oder eine Bescheinigung über Mietschuldenfreiheit verlangen.", "Eine Bürgschaft zusätzlich zur vollen Kaution fordern, ohne dich beraten zu lassen. Sicherheiten sind auf drei Monatskaltmieten begrenzt (§ 551 BGB), Ausnahmen sind umstritten."] },
-  absage: { titel: "4. Absage", wann: "An alle anderen, sobald der Vertrag unterschrieben ist", punkte: [],
-    nicht: ["Gründe nennen, die mit Herkunft, Religion, Geschlecht, Alter, Behinderung oder sexueller Identität zu tun haben. Solche Gründe dürfen auch die Auswahl nicht bestimmen.", "Unterlagen behalten, „falls mal wieder etwas frei wird“. Dafür brauchst du eine Einwilligung.", "Eine Liste „auffälliger“ Interessenten führen."] }
+  besichtigung: { titel: "1. Besichtigung", wann: "Vor dem Besichtigungstermin" },
+  mietwunsch: { titel: "2. Mietwunsch", wann: "Sobald jemand die Wohnung mieten möchte" },
+  entscheidung: { titel: "3. Entscheidung", wann: "Für die Person, die die Wohnung bekommen soll" },
+  absage: { titel: "4. Absage", wann: "An alle anderen, sobald der Vertrag unterschrieben ist" }
 };
-/* Text zum Kopieren. wahl: {k:bool}, fehlende Schlüssel = Vorauswahl. d: { wohnung, adresse, vermieter, anschrift, betrag }. */
-function nkInteressentText(phase, wahl, d) {
-  const P = NK_INTERESSENT[phase], w = wahl || {}, x = d || {}, l = []; if (!P) return "";
-  const an = P.punkte.filter(p => (w[p.k] === undefined ? !!p.an : !!w[p.k])), pflicht = an.filter(p => !p.frei), frei = an.filter(p => p.frei);
-  const wo = [x.wohnung, x.adresse].filter(Boolean).join(", ") || "[Wohnung]", wer = x.vermieter || "[Ihr Name]";
-  const betrag = String(x.betrag || "").trim(), zeile = p => "- " + (p.k !== "einkommen" ? p.z : betrag ? "Stehen Ihnen nach Abzug Ihrer laufenden Belastungen monatlich mindestens " + betrag + " € für die Miete zur Verfügung (ja oder nein)?" : "Welcher Betrag steht Ihnen nach Abzug Ihrer laufenden Belastungen monatlich für die Miete zur Verfügung? Ein Nachweis ist jetzt nicht nötig.");
-  l.push("Guten Tag,", "");
-  if (phase === "besichtigung") l.push("vielen Dank für Ihr Interesse an der Wohnung " + wo + ".");
-  if (phase === "mietwunsch") l.push("es freut mich, dass Sie die Wohnung " + wo + " mieten möchten.");
-  if (phase === "entscheidung") l.push("ich möchte die Wohnung " + wo + " gern an Sie vermieten.");
-  if (phase === "absage") l.push("vielen Dank für Ihr Interesse an der Wohnung " + wo + ". Die Wohnung ist inzwischen anderweitig vergeben.", "", "Ihre Angaben und Unterlagen lösche ich, sobald ich sie nicht mehr benötige, in der Regel spätestens nach sechs Monaten.", "", "Ich wünsche Ihnen viel Erfolg bei der weiteren Suche.");
-  if (pflicht.length) l.push("", { besichtigung: "Für den Besichtigungstermin benötige ich:", mietwunsch: "Für meine Entscheidung bitte ich Sie um diese Angaben:", entscheidung: "Vor der Unterschrift bitte ich Sie um:" }[phase], ...pflicht.map(zeile));
-  if (frei.length) l.push("", "Freiwillig, ohne Nachteil für Sie, wenn Sie darauf verzichten:", ...frei.map(zeile));
-  if (phase === "mietwunsch") l.push("", "Bitte senden Sie noch keine Gehaltsabrechnungen, Bonitätsauskünfte oder Ausweiskopien. Falls ich mich für Sie entscheide, bitte ich Sie vor der Unterschrift um einen Nachweis Ihres Einkommens.");
-  if (phase === "besichtigung") l.push("", "Bitte senden Sie noch keine weiteren Unterlagen.");
-  l.push("", "Freundliche Grüße", wer);
-  if (phase === "besichtigung") l.push("", "", "Datenschutzhinweise", "Verantwortlich: " + [wer, x.anschrift || "[Anschrift]", "[E-Mail oder Telefon]"].join(", "),
-    "Zweck: Organisation der Besichtigung und Entscheidung über den Abschluss eines Mietvertrags.",
-    "Rechtsgrundlage: für die Besichtigung Art. 6 Abs. 1 Buchst. f DSGVO (berechtigtes Interesse an der Vermietung), ab Ihrem Mietwunsch Art. 6 Abs. 1 Buchst. b DSGVO (vorvertragliche Maßnahmen).",
-    "Empfänger: [keine, oder zum Beispiel Hausverwaltung oder Makler nennen]",
-    "Speicherdauer: Kommt kein Mietvertrag zustande, lösche ich Ihre Daten, sobald sie nicht mehr benötigt werden, in der Regel spätestens nach sechs Monaten.",
-    "Pflicht zur Angabe: Sie sind nicht verpflichtet, Daten anzugeben. Ohne die erforderlichen Angaben kann ich eine Besichtigung oder einen Mietvertrag aber eventuell nicht anbieten.",
-    "Ihre Rechte: Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit sowie Beschwerde bei einer Datenschutzaufsichtsbehörde.",
-    "Widerspruchsrecht: Soweit ich Daten auf Grundlage eines berechtigten Interesses verarbeite, können Sie dem aus Gründen, die sich aus Ihrer besonderen Situation ergeben, jederzeit widersprechen.");
-  return l.join("\n");
+/* Standardtext mit Platzhaltern. anhang = Anzahl angehängter Formulare. */
+function nkInteressentText(phase, anhang) {
+  const n = +anhang || 0, l = { besichtigung: ["vielen Dank für Ihr Interesse an der Wohnung {Wohnung}.", "Gern zeige ich Ihnen die Wohnung. Bitte schreiben Sie mir, wann es Ihnen passt."],
+    mietwunsch: ["es freut mich, dass Sie die Wohnung {Wohnung} mieten möchten.", n ? "" : "Ich melde mich bei Ihnen mit den nächsten Schritten."],
+    entscheidung: ["ich möchte die Wohnung {Wohnung} gern an Sie vermieten.", n ? "" : "Lassen Sie uns bitte die nächsten Schritte bis zum Mietvertrag besprechen."],
+    absage: ["vielen Dank für Ihr Interesse an der Wohnung {Wohnung}. Die Wohnung ist inzwischen anderweitig vergeben.", "Ich wünsche Ihnen viel Erfolg bei der weiteren Suche."] }[phase]; if (!l) return "";
+  const an = !n ? "" : phase === "absage" ? "Weitere Informationen finden Sie im Anhang." : n === 1 ? "Bitte beachten Sie das angehängte Dokument und senden Sie es mir, falls nötig, ausgefüllt zurück." : "Bitte beachten Sie die angehängten Dokumente und senden Sie sie mir, falls nötig, ausgefüllt zurück.";
+  return ["Guten Tag,", l[0], l[1], an, "Freundliche Grüße\n{Name}"].filter(Boolean).join("\n\n");
+}
+function _nkInteressentWerte(d) { const x = d || {}; return [["{Wohnung}", [x.wohnung, x.adresse].filter(Boolean).join(", ")], ["{Adresse}", x.adresse], ["{Einheit}", x.wohnung], ["{Name}", x.vermieter]].map(([k, v]) => [k, String(v || "").trim()]); }
+/* Platzhalter füllen. Fehlt ein Wert, steht er in eckigen Klammern da. */
+function nkVorlageFuellen(vorlage, d) {
+  const w = new Map(_nkInteressentWerte(d)); return String(vorlage || "").replace(/\{(Wohnung|Adresse|Einheit|Name)\}/g, k => w.get(k) || (k === "{Name}" ? "[Ihr Name]" : "[" + k.slice(1, -1) + "]"));
+}
+/* Umkehrung beim Speichern: Der eigene Text gilt für alle Wohnungen und Objekte, darf also keine feste Adresse behalten. */
+function nkVorlageBilden(text, d) {
+  const werte = _nkInteressentWerte(d).filter(([, v]) => v.length > 1 && /\p{L}/u.test(v)); let t = String(text || "").replace(/\[Ihr Name\]/g, "{Name}").replace(/\[(Wohnung|Adresse|Einheit)\]/g, "{$1}");
+  if (!werte.length) return t;
+  const m = new Map(); werte.forEach(([k, v]) => { if (!m.has(v)) m.set(v, k); });
+  const alt = [...m.keys()].sort((a, b) => b.length - a.length).map(v => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return t.replace(new RegExp("(?<![\\p{L}\\p{N}])(?:" + alt.join("|") + ")(?![\\p{L}\\p{N}])", "gu"), v => m.get(v));
+}
+/* US-168: Welche Dateien als Formular abgelegt werden dürfen. Kein HTML/SVG: Das liefe beim Öffnen mit den Rechten der App. */
+const NK_FORMULAR_TYPEN = { pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", odt: "application/vnd.oasis.opendocument.text", rtf: "application/rtf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+const NK_FORMULAR_MAX = 10 * 1024 * 1024;
+function nkFormularPruefen(name, groesse) {
+  const typ = NK_FORMULAR_TYPEN[(/\.([a-z0-9]+)$/i.exec(name || "") || ["", ""])[1].toLowerCase()];
+  return !typ ? { fehler: "Dieser Dateityp geht nicht. Möglich sind PDF, Word, OpenDocument, RTF, JPG und PNG." } : !(groesse > 0) ? { fehler: "Die Datei ist leer." } : groesse > NK_FORMULAR_MAX ? { fehler: "Die Datei ist größer als 10 MB." } : { typ };
 }
 /* ---------- US-163: Übergabeprotokoll ----------
    Je Einheit: e.protokoll = { nr, raeume:[{id,n,t:[{id,n,z}]}], zae:[{id,a,ort,nr}], sch:[{id,a,nr}], bl:{Abschnitt:bool},
@@ -3346,6 +3327,9 @@ if (typeof module !== "undefined" && module.exports) {
     nkProtokoll,
     NK_INTERESSENT,
     nkInteressentText,
+    nkVorlageFuellen,
+    nkVorlageBilden,
+    nkFormularPruefen,
     nkZaehlerstand,
     nkZaehlerVergleich,
     nkSchluesselVergleich,

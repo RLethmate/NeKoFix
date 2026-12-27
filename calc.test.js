@@ -3014,14 +3014,16 @@ test("US-163: Übergabewerte überstehen den Jahreswechsel, auch wenn der Mieter
   assert.equal(n.einheiten[0].mv.length, 0); assert.equal(calc.nkProtokoll(n.einheiten[0].protokoll).ueb[5].aus.st[1], "500");
 });
 
-/* ---------- US-164: Texte für Interessenten ---------- */
-test("US-164: jede Phase fragt nur das dann Erlaubte", () => {
-  const T = (p, w, d) => calc.nkInteressentText(p, w, d), A = T("besichtigung"), B = T("mietwunsch"), C = T("entscheidung"), D = T("absage");
-  assert.match(A, /Datenschutzhinweise/); assert.match(A, /Widerspruchsrecht/); assert.doesNotMatch(A, /Einkommen|Arbeitgeber|Bonität|Ausweis/);
-  assert.match(B, /noch keine Gehaltsabrechnungen/); assert.doesNotMatch(B, /Datenkopie/); assert.match(C, /Gehaltsabrechnung/); assert.match(C, /Bonitätsauskunft/); assert.match(D, /sechs Monaten/);
-  [A, B, C, D].forEach(t => { assert.doesNotMatch(t, /willige|Einwilligung|undefined|null/); assert.match(t, /\[Wohnung\]/); });
+/* ---------- US-164/US-168: E-Mails an Interessenten ---------- */
+test("US-168: Standardtexte sind neutral und nennen den Anhang nur, wenn es einen gibt", () => {
+  const T = calc.nkInteressentText; ["besichtigung", "mietwunsch", "entscheidung", "absage"].forEach(p => { assert.match(T(p), /\{Wohnung\}[^]*\{Name\}$/); assert.doesNotMatch(T(p), /Anhang|angehängt|undefined/); assert.match(T(p, 1), /Anhang|angehängte Dokument /); assert.match(T(p, 2), /Anhang|angehängten Dokumente/); assert.doesNotMatch(T(p, 1), /DSGVO|Einkommen|SCHUFA/); }); assert.equal(T("x"), "");
 });
-test("US-164: Auswahl, Freiwilliges und Mindestbetrag", () => {
-  const T = calc.nkInteressentText; assert.doesNotMatch(T("mietwunsch"), /Freiwillig/); const t = T("mietwunsch", { haft: true, tiere: false }, { betrag: "900", wohnung: "EG", adresse: "Weg 1", vermieter: "V" });
-  assert.match(t, /Freiwillig, ohne Nachteil[^]*Haftpflicht/); assert.doesNotMatch(t, /Haustiere/); assert.match(t, /mindestens 900 €/); assert.match(t, /EG, Weg 1/); assert.doesNotMatch(t, /\[/); assert.equal(T("x"), "");
+test("US-168: eigener Text bleibt für andere Wohnungen gültig", () => {
+  const F = calc.nkVorlageFuellen, B = calc.nkVorlageBilden, a = { wohnung: "EG", adresse: "Weg 1 (Hof)", vermieter: "Vera $& V" }, b = { wohnung: "OG", adresse: "Ring 2", vermieter: "W" };
+  const v = B("Die EG, Weg 1 (Hof) ist schön. EG und Weg 1 (Hof), nicht EGAL.\nVera $& V", a); assert.equal(v, "Die {Wohnung} ist schön. {Einheit} und {Adresse}, nicht EGAL.\n{Name}");
+  assert.equal(F(v, b), "Die OG, Ring 2 ist schön. OG und Ring 2, nicht EGAL.\nW"); assert.equal(B(F(v, a), a), v); assert.match(F("{Wohnung} {Name} {x}", {}), /^\[Wohnung\] \[Ihr Name\] \{x\}$/); assert.equal(B(F("{Wohnung} {Name}", {}), {}), "{Wohnung} {Name}");
+  assert.equal(B("Zimmer 1", { wohnung: "1" }), "Zimmer 1"); assert.equal(B("Hallo", {}), "Hallo");
+});
+test("US-168: nur ungefährliche Dateitypen als Formular", () => {
+  const P = calc.nkFormularPruefen; assert.equal(P("a.PDF", 5).typ, "application/pdf"); assert.ok(P("a.docx", 5).typ); ["a.html", "a.svg", "a.pdf.exe", "pdf", ""].forEach(n => assert.ok(P(n, 5).fehler)); assert.ok(P("a.pdf", 0).fehler); assert.ok(P("a.pdf", 11 * 1024 * 1024).fehler);
 });
