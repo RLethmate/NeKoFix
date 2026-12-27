@@ -254,7 +254,6 @@ async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchu
      wiederholt, statt nur eine Fehlermeldung auszugeben. */
   if(!(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, {basis:basis, art:art, idx:idx, file:file, umsatz:umsatz}); return; }
   const pos = art==='kosten' ? store.kosten(idx) : store.ausgabe(idx); if(!pos) return;
-  const jahr = art==='ausgabe' ? (pos.zurechnungsjahr||objektJahr(snapshot())) : objektJahr(snapshot());
   /* Ralf-Feedback 2026-07-30: Kostenarten bekommen jetzt ebenfalls ein Dienstleister-Feld (view-
      kosten.js appendKostenRow), damit auch dort abgelegte Belege ein aussagekräftiges Kürzel
      bekommen statt nur "<Jahr>-<Nummer>.pdf" ohne jeden Hinweis auf den Aussteller. */
@@ -263,20 +262,24 @@ async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchu
   const dup = nkBelegDuplikat(state.kosten, state.ausgaben, hash);
   if(dup && !confirm('Diese Datei ist inhaltsgleich bereits als „'+dup.dateiname+'" bei „'+dup.bez+'" hinterlegt.\n\nTrotzdem zusätzlich ablegen?')) return;
   /* US-138: neues Namensschema "<Datum> <Lieferant> <Bezeichnung> <Betrag>" (schema 2); das
-     Belegdatum kommt – solange es nicht anders erfasst ist – aus dem Dateinamen. */
+     Belegdatum kommt – solange es nicht anders erfasst ist – aus dem Dateinamen.
+     US-151: Betrag, Datum und Lieferant werden aus PDF-Text bzw. XRechnung gelesen und als Vorschlag
+     (blaue Ecke) in die leeren Felder der Position übernommen. Scans ohne Text bleiben leer. */
+  let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
+  const gelesen=Object.assign({}, erkannt||{});
+  if(umsatz){ gelesen.lieferant=umsatz.name||gelesen.lieferant||''; if(gelesen.betrag==null || gelesen.betrag==='') gelesen.betrag=Math.abs(+umsatz.betrag||0); }
+  const objJahr=objektJahr(snapshot()), werte=nkBelegWerte(art, pos, gelesen, objJahr);
+  const jahr = art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
   const beleg = { dateiname:'', jahr:jahr, angehaengtAm:new Date().toISOString().slice(0,10), schlussrechnung:false, hash:hash, originalName:file.name,
-    schema:2, quelle:'ablage', belegdatum:nkDatumAusDateiname(file.name) };
-  if(umsatz){
-    /* Lieferant kommt aus der Buchung. Den Betrag nur übernehmen, wenn der Beleg keinen anderen nennt (Jahresbescheid). */
-    let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
-    const soll=Math.abs(+umsatz.betrag||0), ist=erkannt&&erkannt.betrag!=null&&erkannt.betrag!=='' ? +erkannt.betrag : null;
-    beleg.lieferant=umsatz.name||''; if(!beleg.belegdatum) beleg.belegdatum=(erkannt&&erkannt.datum)||'';
-    if(ist===null || Math.abs(ist-soll)<0.005) beleg.betrag=soll;
-  }
+    schema:2, quelle:'ablage', belegdatum:gelesen.datum||nkDatumAusDateiname(file.name) };
+  if(gelesen.lieferant) beleg.lieferant=gelesen.lieferant;
+  if(gelesen.betrag!=null && gelesen.betrag!=='') beleg.betrag=+gelesen.betrag;
   try{
     const dir=await _dokOrdner(basis, nkBelegPfad(jahr), true);
     beleg.dateiname = await _dokSchreibeFrei(dir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, jahr), file);
-    store.addBeleg(art, idx, beleg);
+    store.setBelegWerte(art, idx, werte); store.addBeleg(art, idx, beleg);
+    if(art==='kosten' && werte.betrag!==undefined){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
+    if(!erkannt || (!erkannt.datum && !erkannt.lieferant && (erkannt.betrag==null||erkannt.betrag===''))) zeigeRueckgaengig('„'+file.name+'“: keine Werte lesbar (z. B. Scan). Bitte Betrag und Datum bei Bedarf eintragen.', null);
     if(umsatz) store.linkUmsatzBeleg(umsatz.id, hash||beleg.dateiname);
     /* Ralf-Feedback 2026-07-30: bestehenden "Beleg"-Status (US-58, VERFUEGBAR) konsistent mitziehen,
        statt zwei getrennte, unsynchronisierte Beleg-Anzeigen zu haben – gilt jetzt für Kostenarten
@@ -360,6 +363,7 @@ async function _belegZielDialogWeiter(){
   if(val==='ausgabe'){
     const objJahr=objektJahr(snapshot());
     const neu=Object.assign(nkAusgabeNeu(objJahr), { herkunft:'beleg' }, nkDateiVorschlagAusName(files[0].name, objJahr),
+      nkDatumAusDateiname(files[0].name)&&!umsatz ? { vorschlag:{ datum:true } } : {},
       umsatz ? { bez:umsatz.zweck||umsatz.name||'', dienstleister:umsatz.name||'', datum:umsatz.datum||'', betrag:Math.abs(umsatz.betrag), zurechnungsjahr:umsatz.jahr||objJahr } : {});
     store.addAusgabePos(neu);
     art='ausgabe'; idx=state.ausgaben.length-1;
@@ -811,12 +815,12 @@ async function eingangAbheften(){
     e.zielText=(art==='ausgabe'?'Sonstige Ausgabe':(pos.bez||'Kostenart'))+', '+e.jahr;
     if(aktiv){
       if(art==='ausgabe'){ store.addAusgabePos(neueAusgabe); ensureIds(); const idx=state.ausgaben.length-1; store.addBeleg('ausgabe', idx, beleg); store.setAusgabeFeld(idx,'verfuegbar','vorhanden'); }
-      else { store.addBeleg('kosten', kIdx, beleg); store.setKostenFeld(kIdx,'verfuegbar','vorhanden'); }
+      else { store.setBelegWerte('kosten', kIdx, nkBelegWerte('kosten', pos, beleg, e.jahr), true); store.addBeleg('kosten', kIdx, beleg); store.setKostenFeld(kIdx,'verfuegbar','vorhanden'); }
     } else {
       const neueId = art==='ausgabe' ? _naechstePosId(objekte[j]) : null;
       _jahrgangAendern(j, function(dd){
         if(art==='ausgabe'){ if(!dd.ausgaben) dd.ausgaben=[]; dd.ausgaben.push(Object.assign(nkClone(neueAusgabe), { id:neueId, belege:[nkClone(beleg)], verfuegbar:'vorhanden' })); }
-        else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
+        else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ const w=nkBelegWerte('kosten', k, beleg, e.jahr); Object.assign(k, w); if('betrag' in w){ k.betragAusBeleg=true; k.vorjahr=false; } if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
       });
     }
     e.ergebnis='abgeheftet';

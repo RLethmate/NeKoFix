@@ -188,6 +188,7 @@ function aufgabeOeffnen(id){
   if(z.art==='einheit') el=document.getElementById('einh-flaeche-wrap-'+state.einheiten.findIndex(e=>e.id===z.id));
   if(z.art==='zahlung') el=document.getElementById(z.id==='anschrift'?'z_strasse_wrap':'z_'+z.id+'_wrap');
   if(z.art==='mieter') state.einheiten.forEach((e,ei)=>(e.mv||[]).forEach((m,mi)=>{ if(m.id===z.id) el=document.getElementById('mvname-wrap-'+ei+'-'+mi); }));
+  if(z.art==='ausgabe') el=document.getElementById('arow-'+state.ausgaben.findIndex(a=>a.id===z.id));
   if(z.art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===z.id); el=document.getElementById(a.step===2?'heiz-energieart-wrap-'+i:'krow-'+i); }
   if(!el) return;
   setTimeout(()=>{ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.remove('aufgabe-ziel'); void el.offsetWidth; el.classList.add('aufgabe-ziel'); },60);

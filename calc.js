@@ -865,6 +865,7 @@ function nkAufgaben(s) {
     const l = K.filter(k => offen(k.vorschlag) && (k.typ === "heizung") === g[0]);
     if (l.length) out.push({ id: "v-kosten-" + g[1], text: g[2] + ": importierte Werte bestätigen (" + namen(l.map(k => k.bez)) + ")", step: g[1], ziel: { art: "kosten", id: l[0].id }, auto: true, erledigt: false });
   });
+  (s.ausgaben || []).forEach(a => { if (offen(a.vorschlag)) out.push({ id: "v-ausgabe-" + a.id, text: "Ausgabe „" + (a.bez || "ohne Bezeichnung") + "“: aus dem Beleg gelesene Werte bestätigen", step: 11, ziel: { art: "ausgabe", id: a.id }, auto: true, erledigt: false }); });
   let zahl = 0; E.forEach(e => (e.mv || []).forEach(m => { zahl += Object.keys(m.erhaltenVorschlag || {}).length; }));
   if (zahl) out.push({ id: "v-erhalten", text: zahl + (zahl === 1 ? " importierten Zahlungseingang" : " importierte Zahlungseingänge") + " bestätigen", step: 6, ziel: null, auto: true, erledigt: false });
   (O.aufgaben || []).forEach(a => {
@@ -1094,7 +1095,7 @@ function nkVorjahrUebernehmen(src) {
   /* US-138/US-139: Belege gehören zu ihrem Jahr (Datei in Belege/<Jahr>/) – nicht ins Folgejahr
      kopieren, sonst zeigte das Folgejahr die Vorjahresbelege, und Löschen dort verschöbe die
      Vorjahresdatei. Die Beleg-Ampel beginnt im neuen Jahr wieder bei „fehlt" (Standard). */
-  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; return n; });
+  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; delete n.betragAusBeleg; return n; });
   return { objekt, einheiten, kosten, zahlung: Object.assign({}, s.zahlung), abrechnungStatus: "inArbeit", vorjahr: true };
 }
 
@@ -1499,7 +1500,12 @@ function nkBelegTextErkennen(zeilen) {
     if (!treffer && Z[i + 1] && !betragKw.test(Z[i + 1])) treffer = Z[i + 1].match(NK_BETRAG_RE);
     if (treffer) werte.push(nkParseBetrag(treffer[treffer.length - 1]));
   });
-  const b = _nkEindeutig(werte.filter(w => isFinite(w) && w !== 0));
+  let b = _nkEindeutig(werte.filter(w => isFinite(w) && w !== 0));
+  /* US-151: Schlussrechnung nach Abschlägen – maßgeblich ist, was noch zu zahlen ist, nicht die Auftragssumme. */
+  const rest = [];
+  Z.forEach(z => { if (/restbetrag|restforderung|restzahlung|noch zu zahlen|verbleibender betrag/i.test(z)) { const t = z.match(NK_BETRAG_RE); if (t) rest.push(nkParseBetrag(t[t.length - 1])); } });
+  const r = _nkEindeutig(rest.filter(w => isFinite(w) && w !== 0));
+  if (r !== "") b = r;
   if (b !== "") out.betrag = b;
   // Datum
   for (const kw of [/rechnungsdatum|belegdatum|bescheiddatum|ausstellungsdatum|datum der rechnung/i, /(^|\s)datum\b/i]) {
@@ -1519,7 +1525,8 @@ function nkBelegTextErkennen(zeilen) {
   for (const z of Z.slice(0, 12)) {
     if (!rechtsform.test(z) || /\b(Herr|Frau|z\.\s?Hd\.?)\b/.test(z)) continue;
     const teil = z.split(/\s[·|•\-–—]\s|\s{2,}|,\s/).find(t => rechtsform.test(t)) || z;
-    const t = teil.trim();
+    /* US-151: rechte Spalte des Briefkopfs (Rechnungsnummer, Datum …) gehört nicht zum Namen. */
+    const t = teil.replace(/\s+(?:(?:rechnungs|kunden|beleg|vertrags)-?\s?(?:nummer|nr|datum)|rechnung|datum|seite|tel\b|telefon|ust-|steuernummer).*$/i, "").trim();
     if (t.length >= 3 && t.length <= 60) { out.lieferant = t; break; }
   }
   return out;
@@ -1565,6 +1572,24 @@ function nkBelegXmlErkennen(xml) {
 }
 /* Abrechnungs-/Zurechnungsjahr aus erkannten Werten: Leistungszeitraum (Jahr des Endes) vor
    Belegdatum vor Fallback (z. B. Rechnung vom Januar 2026 für 2025 -> 2025). Reine Funktion. */
+/* US-151: Werte eines neu abgelegten Belegs auf seine Position übertragen (vor dem Anhängen aufrufen).
+   Gefüllt werden nur leere Felder; ein selbst noch unbestätigter Wert darf beim ersten Beleg ersetzt werden.
+   Betrag: ist er leer (oder nur aus dem Vorjahr vorbelegt), gilt die Summe der Belege (betragAusBeleg) – von
+   Hand oder per Kontoauszug erfasste Beträge bleiben unberührt. Heizblöcke rechnen ihren Betrag selbst.
+   Rückgabe: {feld:wert}, was zu setzen und als Vorschlag zu markieren ist. Reine Funktion. */
+function nkBelegWerte(art, pos, erkannt, objektJahr) {
+  const e = erkannt || {}, p = pos || {}, v = p.vorschlag || {}, out = {};
+  const erster = !(p.belege || []).length, frei = f => !p[f] || (erster && !!v[f]);
+  if (e.lieferant && frei("dienstleister")) out.dienstleister = e.lieferant;
+  if (art === "ausgabe" && e.datum && frei("datum")) {
+    out.datum = e.datum;
+    const jahr = nkBelegZieljahr(e, objektJahr);
+    if (jahr && erster && String(jahr) !== String(p.zurechnungsjahr || "")) out.zurechnungsjahr = jahr;
+  }
+  if (e.betrag != null && e.betrag !== "" && isFinite(+e.betrag) && p.typ !== "heizung" && (!(+p.betrag) || p.betragAusBeleg || p.vorjahr)) out.betrag = nkBelegSumme((p.belege || []).concat({ betrag: e.betrag }));
+  return out;
+}
+function nkBelegSumme(belege) { return Math.round((belege || []).reduce((s, b) => s + (+b.betrag || 0), 0) * 100) / 100; }
 function nkBelegZieljahr(erkannt, fallbackJahr) {
   const e = erkannt || {};
   const bis = String(e.zeitraumBis || "").match(/^(\d{4})/);
@@ -1790,7 +1815,9 @@ function nkRegelSetDienstleister(regeln, schluessel, typ, dienstleister) {
    Buchungstag + Betrag + IBAN + normalisierter Verwendungszweck. Reine Funktion. */
 function nkUmsatzFingerprint(tx) {
   tx = tx || {};
-  return [String(tx.buchungstag || ""), String(tx.betrag || 0), nkNormIban(tx.iban), nkNormName(tx.zweck)].join("|");
+  /* US-152: Datum vereinheitlicht (TT.MM.JJJJ), damit "15.02.25" und "15.02.2025" dieselbe Buchung sind. */
+  const d = String(tx.datum || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return [d ? d[3] + "." + d[2] + "." + d[1] : String(tx.buchungstag || ""), String(tx.betrag || 0), nkNormIban(tx.iban), nkNormName(tx.zweck)].join("|");
 }
 
 /* US-146: Passen Zahlungsbeteiligter und Lieferant zusammen? Gleich, enthalten oder gleiches erstes
@@ -1948,18 +1975,26 @@ function nkMonatAusZweck(zweck, fallbackDatum) {
    testbar. Rückgabe: { kosten:[{bez,summe,anzahl}], zahlungen:[{einheitId,mvId,monat,betrag}],
    ausgaben:[{bez,betrag,datum,zurechnungsjahr}], neueKosten:[bez], ignoriert, offen,
    fingerprints:[fp] }. */
+/* US-152: Welche Buchungen wurden bereits übernommen (sich überschneidende Kontoauszüge)? Es wird gezählt:
+   stand eine Buchung bisher einmal da und jetzt zweimal, ist genau eine davon neu. Rückgabe je Buchung
+   true/false. Reine Funktion. */
+function nkSchonUebernommen(buchungen, gesehen) {
+  const vorrat = new Map();
+  (gesehen || []).forEach(f => vorrat.set(f, (vorrat.get(f) || 0) + 1));
+  return (buchungen || []).map(b => { const f = nkUmsatzFingerprint(b), n = vorrat.get(f) || 0; if (n) vorrat.set(f, n - 1); return n > 0; });
+}
 function nkImportPlan(buchungen, regeln, opts) {
   opts = opts || {};
-  const gesehen = new Set(opts.gesehen || []);
+  const bekannt = nkSchonUebernommen(buchungen, opts.gesehen);
   const vorhanden = new Set(opts.kostenBez || []);
   const kostenMap = {}, zahlungen = [], ausgaben = [], neueKosten = new Set(), fps = [];
   let ignoriert = 0, offen = 0;
-  (buchungen || []).forEach(b => {
+  (buchungen || []).forEach((b, i) => {
     const ziel = nkMatchRegel(b, regeln);
     if (!ziel) { offen++; return; }
     if (ziel.art === "ignorieren" || ziel.art === "privat") { ignoriert++; return; }
     const fp = nkUmsatzFingerprint(b);
-    const schon = gesehen.has(fp);
+    const schon = bekannt[i];
     if (ziel.art === "kosten") {
       const bez = ziel.bez;
       /* Dedupe: schon übernommene Buchung überspringen – ABER nur, wenn die Kostenart noch
@@ -1970,7 +2005,7 @@ function nkImportPlan(buchungen, regeln, opts) {
       kostenMap[bez].summe = Math.round((kostenMap[bez].summe + Math.abs(+b.betrag || 0)) * 100) / 100;
       kostenMap[bez].anzahl++;
       if (!vorhanden.has(bez)) neueKosten.add(bez);
-      fps.push(fp);
+      if (!schon) fps.push(fp);
     } else if (ziel.art === "mieter") {
       if (schon) return;
       zahlungen.push({ einheitId: ziel.einheitId, mvId: ziel.mvId, monat: nkMonatAusZweck(b.zweck, b.datum), betrag: +b.betrag || 0 });
@@ -1989,7 +2024,7 @@ function nkImportPlan(buchungen, regeln, opts) {
       fps.push(fp);
     }
   });
-  return { kosten: Object.values(kostenMap), zahlungen: zahlungen, ausgaben: ausgaben, neueKosten: [...neueKosten], ignoriert: ignoriert, offen: offen, fingerprints: fps };
+  return { kosten: Object.values(kostenMap), zahlungen: zahlungen, ausgaben: ausgaben, neueKosten: [...neueKosten], ignoriert: ignoriert, offen: offen, bekannt: bekannt.filter(Boolean).length, fingerprints: fps };
 }
 
 /* US-40: Freischaltung des versandfertigen PDFs – Stufe 1 (serverlos). Der Code ist deterministisch
@@ -2627,6 +2662,8 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     nkBelegTextErkennen,
     nkBelegXmlErkennen,
+    nkBelegWerte,
+    nkBelegSumme,
     nkBelegZieljahr,
     nkPapierkorbEintrag,
     nkPapierkorbZiel,
@@ -2794,6 +2831,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkMatchRegel,
     nkRegelUpsert,
     nkUmsatzFingerprint,
+    nkSchonUebernommen,
     nkMonatAusZweck,
     nkImportPlan,
     nkPlusMonate,

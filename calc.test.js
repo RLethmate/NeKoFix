@@ -2760,3 +2760,38 @@ test("US-150: umbenannte Kostenart wird beim erneuten Import nicht doppelt gezä
   assert.equal(calc.nkImportPlan(b, US150_REGELN, alt).kosten[0].wieder, true);
   assert.equal(calc.nkImportPlan(b, US150_REGELN, Object.assign({ nurNeue: true }, alt)).kosten.length, 0);
 });
+
+test("US-151: Belegwerte füllen nur leere Felder; Betrag ist die Summe der Belege", () => {
+  const e = { betrag: 270, datum: "2026-01-14", lieferant: "Garten GbR" };
+  assert.deepEqual(calc.nkBelegWerte("ausgabe", calc.nkAusgabeNeu("2025"), e, "2025"), { dienstleister: "Garten GbR", datum: "2026-01-14", zurechnungsjahr: "2026", betrag: 270 });
+  assert.deepEqual(calc.nkBelegWerte("ausgabe", { dienstleister: "X", datum: "2025-05-01", betrag: 5, zurechnungsjahr: "2025" }, e, "2025"), {});
+  assert.equal(calc.nkBelegWerte("ausgabe", { datum: "2025-05-01", vorschlag: { datum: true } }, e, "2025").datum, "2026-01-14");
+  assert.deepEqual(calc.nkBelegWerte("kosten", { dienstleister: "X", betrag: 270, betragAusBeleg: true, belege: [{ betrag: 270 }] }, e, "2025"), { betrag: 540 });
+  assert.deepEqual(calc.nkBelegWerte("kosten", { dienstleister: "X", betrag: 200, vorjahr: true }, e, "2025"), { betrag: 270 });
+  assert.deepEqual(calc.nkBelegWerte("kosten", { dienstleister: "X", typ: "heizung" }, e, "2025"), {});
+  assert.deepEqual(calc.nkBelegWerte("kosten", {}, null, "2025"), {});
+});
+
+test("US-151: Schlussrechnung nach Abschlägen liefert den Restbetrag", () => {
+  const z = ["Heiztechnik Muster GmbH Rechnungsnummer: 2026-0072", "Rechnungsdatum: 14.01.2026", "Gesamtbetrag brutto 30.000,00 €", "abzgl. Abschlagsrechnung -12.000,00", "Restbetrag (fällig) 8.000,00 €"];
+  assert.equal(calc.nkBelegTextErkennen(z).betrag, 8000);
+  assert.equal(calc.nkBelegTextErkennen(z.slice(0, 3)).betrag, 30000);
+  assert.equal(calc.nkBelegTextErkennen(z).lieferant, "Heiztechnik Muster GmbH");
+});
+
+test("US-151: unbestätigte Belegwerte einer Ausgabe erscheinen als Aufgabe", () => {
+  const s = { ausgaben: [{ id: 3, bez: "Dach", vorschlag: { betrag: true } }, { id: 4, bez: "Ok", vorschlag: {} }] };
+  assert.deepEqual(calc.nkAufgaben(s).map(a => [a.id, a.step]), [["v-ausgabe-3", 11]]);
+});
+
+test("US-152: überschneidende Kontoauszüge zählen nichts doppelt und verlieren nichts", () => {
+  const r = [{ typ: "name", schluessel: "stadt", ziel: { art: "kosten", bez: "Steuer" } }];
+  const b = (tag, extra) => Object.assign({ datum: "2025-02-" + tag, buchungstag: tag + ".02.2025", name: "Stadt", zweck: "Rate", betrag: -100 }, extra);
+  const p1 = calc.nkImportPlan([b("01"), b("15")], r, {});
+  assert.equal(p1.kosten[0].summe, 200);
+  /* zweiter Auszug: 15.02. schon bekannt (andere Datumsschreibweise), am 15.02. eine zweite gleiche Buchung, 20.02. neu */
+  const p2 = calc.nkImportPlan([b("15", { buchungstag: "15.02.25" }), b("15"), b("20")], r, { gesehen: p1.fingerprints, kostenBez: ["Steuer"] });
+  assert.deepEqual([p2.kosten[0].summe, p2.bekannt], [200, 1]);
+  const p3 = calc.nkImportPlan([b("01"), b("15"), b("15"), b("20")], r, { gesehen: p1.fingerprints.concat(p2.fingerprints), kostenBez: ["Steuer"] });
+  assert.deepEqual([p3.kosten.length, p3.bekannt], [0, 4]);
+});

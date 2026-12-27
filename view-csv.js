@@ -69,16 +69,19 @@ function uebernehmeUmsaetze(){
   const merken=()=>nkUmsaetzeErgaenzen(state.objekt.umsaetze, ui.csvImport.buchungen, state.objekt.importRegeln||[], state.kosten, state.ausgaben);
   const vorab=merken();
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !vorab.neu && !vorab.entfernt){
-    alert('Nichts zu übernehmen.'+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
+    alert('Nichts zu übernehmen.'+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
   }
   const teile=[];
   if(plan.kosten.length) teile.push(plan.kosten.length+' Kostenart(en)'+(plan.neueKosten.length?(' ('+plan.neueKosten.length+' neu)'):''));
   if(plan.zahlungen.length) teile.push(plan.zahlungen.length+' Zahlungseingang/-gänge');
-  let markiert=0;
+  let markiert=0; const abweichend=[];
   plan.kosten.forEach(k=>{
     let idx=state.kosten.findIndex(x=>String(x.bez||'').trim()===k.bez);
     if(idx<0){ store.addKosten(k.bez); idx=state.kosten.findIndex(x=>String(x.bez||'').trim()===k.bez); if(idx>=0) store.setKostenFeld(idx,'herkunft','csv'); /* US-131: Herkunfts-Badge nur für neu angelegte, nicht bei Aufaddieren auf eine manuell angelegte Position */ }
-    if(idx>=0){ const alt=+state.kosten[idx].betrag||0; store.setKostenBetrag(idx, alt+k.summe);
+    if(idx>=0){ const alt=+state.kosten[idx].betrag||0;
+      if(state.kosten[idx].betragAusBeleg){ /* US-151: Betrag stammte aus den Belegen – die Zahlungen ersetzen ihn, statt ihn zu verdoppeln */
+        store.setKostenBetrag(idx, k.summe); store.setKostenFeld(idx,'betragAusBeleg',undefined); store.setKostenVorschlagFeld(idx,'betrag', Math.abs(alt-k.summe)>0.005); if(Math.abs(alt-k.summe)>0.005) abweichend.push(k.bez); return; }
+      store.setKostenBetrag(idx, alt+k.summe);
       if(alt>0){ store.setKostenVorschlagFeld(idx,'betrag',true); markiert++; } }
   });
   plan.zahlungen.forEach(z=>{
@@ -107,11 +110,13 @@ function uebernehmeUmsaetze(){
   closeUmsatzReview(); renderAll();
   if(plan.kosten.length) go(3); else if(plan.zahlungen.length) go(6); else go(11); /* US-87/88: nach der Übernahme zum betroffenen Reiter (Kosten=3 bzw. Zahlungen=6; go(2) war ein Altstand von vor dem Heizung/Kosten-Reitertausch aus US-91) */
   alert((teile.length?('Übernommen: '+teile.join(' und ')+'.'):'')
+    +(plan.bekannt?(' '+plan.bekannt+' Buchung(en) waren schon früher übernommen und wurden übersprungen.'):'')
     +(gemerkt.neu?(' '+gemerkt.neu+' Ausgabe(n) stehen jetzt in der Jahresliste unter „Steuer & Belege“.'):'')
     +(gemerkt.entfernt?(' '+gemerkt.entfernt+' private Buchung(en) wurden aus der Jahresliste entfernt.'):'')
     +(ausgUebersprungen?(' '+ausgUebersprungen+' sonstige Ausgabe(n) waren über ihren Beleg schon erfasst und wurden nicht doppelt angelegt.'):'')
     +(plan.offen?(' '+plan.offen+' nicht zugeordnete Buchung(en) wurden NICHT übernommen.'):'')
     +(markiert?('\n\n'+markiert+' Feld(er) hatten bereits einen Wert – dort wurde aufaddiert und mit einem blauen Dreieck ▲ markiert: bitte prüfen, dann ▲ anklicken (oder den Wert anpassen).'):'')
+    +(abweichend.length?('\n\nBei '+abweichend.join(', ')+' weicht die Summe der Zahlungen von der Summe der Belege ab. Übernommen wurden die Zahlungen, markiert mit ▲.'):'')
     +(plan.kosten.length?'\n\nKosten ggf. im Reiter „Kosten" benennen und einer Rubrik zuordnen.':''));
 }
 function renderUmsatzReview(){
@@ -143,14 +148,15 @@ function renderUmsatzReview(){
     else if(z.art==='kosten'){ nKosten++; sKosten+=Math.abs(b.betrag); }
     else if(z.art==='ausgabe'){ nAusgabe++; sAusgabe+=Math.abs(b.betrag); } else if(z.art==='privat'){ nPrivat++; } else { nIgnor++; } });
   /* US-86: Filter „nur nicht zugeordnete" – Originalindex i bleibt erhalten (für setUmsatzZiel). */
+  const schonDa=nkSchonUebernommen(bs, state.objekt.importGesehen), nBekannt=schonDa.filter(Boolean).length; /* US-152 */
   const nurOffen=!!ui.csvImport.nurOffen, rowsArr=[];
   const nurOhneBeleg=!!ui.csvImport.nurOhneBeleg;
   bs.forEach((b,i)=>{ if(nurOffen && nkMatchRegel(b, regeln)) return;
     if(nurOhneBeleg && (!brauchtBeleg(b,i) || (abgleich[i]&&abgleich[i].sicher))) return;
     const k=umsatzKategorie(b); const cls=b.betrag>0?'pos':(b.betrag<0?'neg':'');
-    rowsArr.push('<tr><td>'+esc(b.buchungstag||'')+'</td><td>'+esc(b.name||'')+'</td><td class="zweck">'+esc(b.zweck||'')+'</td>'+
+    rowsArr.push('<tr'+(schonDa[i]?' class="csv-bekannt"':'')+'><td>'+esc(b.buchungstag||'')+'</td><td>'+esc(b.name||'')+'</td><td class="zweck">'+esc(b.zweck||'')+'</td>'+
       '<td class="betrag '+cls+'">'+nkFmtBetrag(b.betrag)+' €</td><td>'+belegZelle(b,i)+'</td><td><span class="csv-badge '+k.key+'">'+esc(k.label)+'</span></td>'+
-      '<td>'+umsatzZielSelect(b,i)+'</td></tr>'); });
+      '<td>'+umsatzZielSelect(b,i)+(schonDa[i]?'<br><span class="muted" title="Aus einem früheren Kontoauszug bekannt – wird nicht noch einmal gezählt">schon übernommen</span>':'')+'</td></tr>'); });
   const rows=rowsArr.join('');
   const filterZeile='<div class="csv-filterzeile"><label class="csv-filter"><input type="checkbox"'+(nurOffen?' checked':'')+' onchange="toggleNurOffen(this.checked)"> nur nicht zugeordnete</label> <label class="csv-filter"><input type="checkbox"'+(nurOhneBeleg?' checked':'')+' onchange="toggleNurOhneBeleg(this.checked)"> nur ohne Beleg</label></div>';
   /* US-107: Kontrollzeile – alle Buchungen berücksichtigt, Betragskontrolle, weiche Warnung, Vertrauens-Hinweis. */
@@ -174,6 +180,7 @@ function renderUmsatzReview(){
     statPill(nAusgabe+' ('+nkFmtBetrag(sAusgabe)+' €)', 'sonstige Ausgabe(n)')+
     statPill(nIgnor, 'nicht abgerechnet')+(nPrivat?statPill(nPrivat, 'privat'):'')+
     statPill(nBeleg+' von '+nBrauch, 'mit Beleg'+(nPruefen?(' · '+nPruefen+' prüfen'):''))+
+    (nBekannt?statPill(nBekannt, 'schon übernommen'):'')+
     '<span class="csv-stat'+(nOffen?' csv-offen':'')+'"><b>'+nOffen+'</b> nicht zugeordnet</span>'+
     '</div>' : '';
   const wrap0=box.querySelector('.csv-tablewrap'); const scroll0=wrap0?wrap0.scrollTop:0; /* Scroll-Position über das Re-Rendern erhalten */

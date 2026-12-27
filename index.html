@@ -652,10 +652,11 @@
   #tbl_ausgaben td:nth-child(1),#tbl_ausgaben th:nth-child(1){width:42px;}
   #tbl_ausgaben td:nth-child(2),#tbl_ausgaben th:nth-child(2){min-width:140px;}
   #tbl_ausgaben td:nth-child(3),#tbl_ausgaben th:nth-child(3){width:140px;}
-  #tbl_ausgaben td:nth-child(4),#tbl_ausgaben th:nth-child(4){width:170px;}
-  #tbl_ausgaben td:nth-child(5),#tbl_ausgaben th:nth-child(5){width:140px;}
+  #tbl_ausgaben td:nth-child(4),#tbl_ausgaben th:nth-child(4){width:220px;}
+  #tbl_ausgaben td:nth-child(5),#tbl_ausgaben th:nth-child(5){width:178px;}
+  #tbl_ausgaben .pos-feld{display:block;} #tbl_ausgaben .pos-feld input[type=date]{width:100%;}
   #tbl_ausgaben td:nth-child(6),#tbl_ausgaben th:nth-child(6){width:86px;}
-  #tbl_ausgaben td:nth-child(7),#tbl_ausgaben th:nth-child(7){width:190px;}
+  #tbl_ausgaben td:nth-child(7),#tbl_ausgaben th:nth-child(7){width:90px;}
   /* US-58: Rubriken-Gruppen + Zwischensummen */
   .heiz-ro td{color:var(--muted);background:var(--soft);font-style:italic;}
   .heiz-ro .pill{font-style:normal;cursor:help;}
@@ -836,6 +837,7 @@
   .csv-modal .csv-cancel:hover{background:#69727d;}
   .csv-modal .csv-filter{white-space:nowrap;cursor:pointer;}
   .csv-modal .csv-filter input{vertical-align:middle;margin-right:3px;}
+  .csv-table tr.csv-bekannt td:not(:last-child){opacity:.55;} /* US-152 */
   /* US-150: Jahresliste */
   .st-kopf{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;margin:6px 0 10px;font-size:var(--fs-s);}
   .st-werkzeug{display:flex;gap:14px;align-items:center;}

@@ -147,8 +147,20 @@ const store = {
   setAusgabeBetrag(idx,val){ state.ausgaben[idx].betrag=+val||0; commit(); },
   // Belege (US-131): art='kosten'|'ausgabe' – dieselbe kleine API für beide Positionsarten.
   _belegListe(art,idx){ const pos=art==='kosten'?state.kosten[idx]:state.ausgaben[idx]; if(!pos) return null; if(!pos.belege) pos.belege=[]; return pos; },
-  addBeleg(art,idx,beleg){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.push(beleg); commit(); },
-  removeBeleg(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.splice(belegIdx,1); commit(); },
+  addBeleg(art,idx,beleg){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.push(beleg); this._betragNachBelegen(pos); commit(); },
+  removeBeleg(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.splice(belegIdx,1); this._betragNachBelegen(pos); commit(); },
+  /* US-151: Betrag, der aus den Belegen stammt, folgt ihrer Summe – bis er von Hand oder per Kontoauszug gesetzt wird. */
+  _betragNachBelegen(pos){ if(!pos.betragAusBeleg) return; pos.betrag=nkBelegSumme(pos.belege); if(!pos.belege.length && pos.vorschlag) delete pos.vorschlag.betrag; },
+  /* US-151: aus dem Beleg gelesene Werte setzen; unbestätigt = blaue Ecke. */
+  setBelegWerte(art,idx,werte,bestaetigt){ const pos=this._belegListe(art,idx); if(!pos) return;
+    Object.keys(werte).forEach(f=>{ pos[f]=werte[f]; if(!bestaetigt){ if(!pos.vorschlag) pos.vorschlag={}; pos.vorschlag[f]=true; } });
+    if('betrag' in werte){ pos.betragAusBeleg=true; if(pos.vorjahr) pos.vorjahr=false; } commit(); },
+  /* Eingabe von Hand: Vorschlag ist erledigt; beim einzigen Beleg der Position die Angabe gleich mitkorrigieren. */
+  bestaetigePosWert(art,idx,feld,val){ const pos=this._belegListe(art,idx); if(!pos) return;
+    if(pos.vorschlag){ delete pos.vorschlag[feld]; if(!Object.keys(pos.vorschlag).length) delete pos.vorschlag; }
+    if(val!==undefined){ if(feld==='betrag') delete pos.betragAusBeleg;
+      const bf={betrag:'betrag',datum:'belegdatum',dienstleister:'lieferant'}[feld], b=pos.belege.length===1?pos.belege[0]:null; if(bf && b && b[bf]!==undefined) b[bf]=val; }
+    commit(); },
   // US-139: Papierkorb-Einträge (gelöschte Belege/Mieterdokumente) je Jahrgang.
   addPapierkorb(e){ if(!state.papierkorb) state.papierkorb=[]; state.papierkorb.push(e); commit(); },
   removePapierkorb(id){ state.papierkorb=(state.papierkorb||[]).filter(e=>e.id!==id); commit(); },

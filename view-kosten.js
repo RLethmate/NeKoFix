@@ -27,7 +27,7 @@ function renderKosten(){
     const betragVorjahr = !!k.vorjahr, betragVorschlag = !betragVorjahr && !!(k.vorschlag && k.vorschlag.betrag);
     const betragTri = betragVorjahr
       ? '<button type="button" class="vorschlag-tri" title="Vorjahreswert übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="uebernehmeKostenVorjahr('+idx+')"></button>'
-      : (betragVorschlag ? '<button type="button" class="vorschlag-tri" title="Importierten Betrag übernehmen (Techem- oder CSV-Import) – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="kostenBetragVorschlagUebernehmen('+idx+')"></button>' : '');
+      : (betragVorschlag ? '<button type="button" class="vorschlag-tri" title="'+(k.betragAusBeleg?'Aus '+((k.belege||[]).length===1?'dem Beleg':'der Summe von '+(k.belege||[]).length+' Belegen')+' gelesen':'Importierten Betrag übernehmen (Techem oder Kontoauszug)')+' – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="kostenBetragVorschlagUebernehmen('+idx+')"></button>' : '');
     return '<td class="num"><span class="betrag-wrap'+((betragVorjahr||betragVorschlag)?' unbestaetigt':'')+'"><input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(k.betrag)+' €" oninput="updKostenBetrag('+idx+',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">'+betragTri+'</span></td>';
   }
   /* US-58: eine Kostenzeile (+ Detail) anhängen. */
@@ -90,7 +90,7 @@ function renderKosten(){
         '<label class="notiz-field">Notiz <input value="'+esc(k.notiz)+'" oninput="store.setKostenFeld('+idx+',\'notiz\',this.value)" placeholder="z. B. Zähler defekt, Belegquelle, …"></label>'+
         /* Ralf-Feedback 2026-07-30: Dienstleister auch bei normalen Kostenarten – ohne dieses Feld
            landet der Beleg-Dateiname beim Ablegen ohne jeden Aussteller-Hinweis (nur "<Jahr>-<Nr>"). */
-        '<label class="notiz-field">Dienstleister <input value="'+esc(k.dienstleister||'')+'" list="dienstleister_liste" oninput="updKostenDienstleister('+idx+',this.value)" placeholder="z. B. Handwerksbetrieb"></label>'+
+        '<label class="notiz-field">Dienstleister '+posFeldHtml('kosten',idx,k,'dienstleister','<input value="'+esc(k.dienstleister||'')+'" list="dienstleister_liste" oninput="updKostenDienstleister('+idx+',this.value)" placeholder="z. B. Handwerksbetrieb">')+'</label>'+
       '</div>'+
       (k.schluessel==='direkt' ? '' :
        '<div class="teilnahme"><span class="teilnahme-lbl">Teilnehmende Einheiten:</span> '+
@@ -265,7 +265,7 @@ function toggleTeilnahme(idx, einheitId, checked){
   store.setKostenFeld(idx,'ausgeschlossen',aus);
 }
 /* US-11/US-90: Betrag bearbeiten = Vorjahreswert aktiv übernehmen → Markierung (Dreieck/Zeile) aufheben. */
-function updKostenBetrag(idx,val){ store.setKostenBetrag(idx, nkParseBetrag(val)); belegNamenAktualisierenDebounced('kosten',idx); const k=store.kosten(idx); if(k.vorjahr){ store.setKostenFeld(idx,'vorjahr',false); const r=document.getElementById('krow-'+idx); if(r){ r.classList.remove('vorjahr'); const b=r.querySelector('.vorjahr-badge'); if(b) b.remove(); const w=r.querySelector('.betrag-wrap'); if(w) w.classList.remove('unbestaetigt'); const t=r.querySelector('.vorschlag-tri'); if(t) t.remove(); } finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
+function updKostenBetrag(idx,val){ store.setKostenBetrag(idx, nkParseBetrag(val)); if(store.kosten(idx).betragAusBeleg){ const k0=store.kosten(idx), off=!!(k0.vorschlag&&k0.vorschlag.betrag); store.bestaetigePosWert('kosten',idx,'betrag',nkParseBetrag(val)); if(off) store.setKostenVorschlagFeld(idx,'betrag',true); } belegNamenAktualisierenDebounced('kosten',idx); const k=store.kosten(idx); if(k.vorjahr){ store.setKostenFeld(idx,'vorjahr',false); const r=document.getElementById('krow-'+idx); if(r){ r.classList.remove('vorjahr'); const b=r.querySelector('.vorjahr-badge'); if(b) b.remove(); const w=r.querySelector('.betrag-wrap'); if(w) w.classList.remove('unbestaetigt'); const t=r.querySelector('.vorschlag-tri'); if(t) t.remove(); } finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
   /* Ralf-Vorgabe 2026-07-13: manuelle Korrektur bestätigt einen offenen Techem-Vorschlag zugleich. */
   if(k.vorschlag && k.vorschlag.betrag){ store.setKostenVorschlagFeld(idx,'betrag', false); const r=document.getElementById('krow-'+idx); const w=r&&r.querySelector('.betrag-wrap'); if(w){ w.classList.remove('unbestaetigt'); const t=w.querySelector('.vorschlag-tri'); if(t) t.remove(); } }
   refreshZwischensummen(); }
@@ -315,7 +315,7 @@ function resetSchluessel(idx){ store.resetKostenSchluessel(idx); renderKosten();
 /* Ralf-Feedback 2026-07-30: Dienstleister-/Bezeichnungs-Änderung soll bereits abgelegte Belege
    dieser Kostenart live umbenennen, nicht erst beim nächsten neuen Beleg (die Bezeichnung steht
    seit dem jüngsten Feedback ebenfalls im Kürzel). */
-function updKostenDienstleister(idx,val){ store.setKostenFeld(idx,'dienstleister',val); belegNamenAktualisierenDebounced('kosten',idx); }
+function updKostenDienstleister(idx,val){ store.setKostenFeld(idx,'dienstleister',val); posWertVonHand('kosten',idx,'dienstleister',val); belegNamenAktualisierenDebounced('kosten',idx); }
 /* US-150: Import-Regeln folgen dem neuen Namen, solange er eindeutig ist. */
 function kostenartRegelnNachziehen(idx,val){
   const alt=String((state.kosten[idx]||{}).bez||'').trim(), neu=String(val||'').trim(); if(alt===neu || !(state.objekt.importRegeln||[]).length) return;
@@ -364,6 +364,20 @@ function belegSpalteHtml(art, idx, pos){
 /* US-130: „Sonstige Ausgaben (nicht umlagefähig)" – eigener, von der Kosten-Liste getrennter
    Bereich im selben Reiter. Diese Positionen fließen NICHT in nkObjektAbrechnung ein, sie dienen
    nur der Dokumentation für die Steuererklärung des Vermieters. */
+/* US-151: Feld mit blauer Ecke, solange sein aus dem Beleg gelesener Wert nicht bestätigt ist. */
+function posFeldHtml(art,idx,pos,feld,html){
+  if(!(pos.vorschlag&&pos.vorschlag[feld])) return html;
+  const n=(pos.belege||[]).length;
+  return '<span class="feld-wrap unbestaetigt pos-feld" data-feld="'+feld+'">'+html+'<button type="button" class="vorschlag-tri" title="'+(feld==='betrag'&&n>1?'Summe aus '+n+' Belegen':'Aus dem Beleg gelesen')+' – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="posWertBestaetigen(\''+jsArg(art)+'\','+idx+',\''+feld+'\')"></button></span>';
+}
+function posWertBestaetigen(art,idx,feld){ store.bestaetigePosWert(art,idx,feld); if(art==='kosten') renderKosten(); else renderAusgaben(); }
+function ausgabeAlleBestaetigen(idx){ Object.keys(state.ausgaben[idx].vorschlag||{}).forEach(f=>store.bestaetigePosWert('ausgabe',idx,f)); renderAusgaben(); }
+/* Eingabe bestätigt den Vorschlag; nur die Ecke entfernen, damit der Fokus beim Tippen bleibt. */
+function posWertVonHand(art,idx,feld,val){
+  store.bestaetigePosWert(art,idx,feld,val);
+  const zeile=document.getElementById((art==='kosten'?'krow-':'arow-')+idx), w=zeile&&[zeile,zeile.nextElementSibling].map(z=>z&&z.querySelector('.pos-feld[data-feld="'+feld+'"]')).find(Boolean);
+  if(w){ w.classList.remove('unbestaetigt'); const t=w.querySelector('.vorschlag-tri'); if(t) t.remove(); }
+}
 function renderAusgaben(){
   const tb=document.querySelector('#tbl_ausgaben tbody'); if(!tb) return;
   tb.innerHTML='';
@@ -393,11 +407,11 @@ function renderAusgaben(){
     const open=ui.expandedAusgaben.has(a.id);
     tr.innerHTML=
       '<td class="act-col"><button class="row-del" title="Position entfernen" onclick="deleteAusgabeRow('+idx+')">×</button></td>'+
-      '<td class="bez-col"><input value="'+esc(a.bez)+'" placeholder="z. B. Wärmepumpe" oninput="updAusgabeFeld('+idx+',\'bez\',this.value)">'+herkunftBadgeHtml(a)+'</td>'+
-      '<td class="num"><input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(a.betrag)+' €" oninput="updAusgabeBetrag('+idx+',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'"></td>'+
-      '<td><input value="'+esc(a.dienstleister||'')+'" placeholder="Dienstleister" list="dienstleister_liste" oninput="updAusgabeFeld('+idx+',\'dienstleister\',this.value)"></td>'+
-      '<td><input type="date" value="'+esc(a.datum||'')+'" onchange="updAusgabeDatum('+idx+',this.value)"></td>'+
-      '<td><span class="feld-wrap"><input class="short" type="text" inputmode="numeric" style="max-width:64px" title="Zurechnungsjahr (Steuerjahr) – bei Rechnungen nahe dem Jahreswechsel ggf. mit dem Steuerberater abstimmen" value="'+esc(a.zurechnungsjahr||'')+'" onchange="updAusgabeJahr('+idx+',this.value)"></span>'+
+      '<td class="bez-col"><input value="'+esc(a.bez)+'" placeholder="z. B. Wärmepumpe" oninput="updAusgabeFeld('+idx+',\'bez\',this.value)">'+herkunftBadgeHtml(a)+(Object.keys(a.vorschlag||{}).length>1?' <button type="button" class="linklike" title="Alle mit blauer Ecke markierten Werte dieser Zeile übernehmen" onclick="ausgabeAlleBestaetigen('+idx+')">Werte stimmen</button>':'')+'</td>'+
+      '<td class="num">'+posFeldHtml('ausgabe',idx,a,'betrag','<input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(a.betrag)+' €" oninput="updAusgabeBetrag('+idx+',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">')+'</td>'+
+      '<td>'+posFeldHtml('ausgabe',idx,a,'dienstleister','<input value="'+esc(a.dienstleister||'')+'" placeholder="Dienstleister" list="dienstleister_liste" oninput="updAusgabeFeld('+idx+',\'dienstleister\',this.value)">')+'</td>'+
+      '<td>'+posFeldHtml('ausgabe',idx,a,'datum','<input type="date" value="'+esc(a.datum||'')+'" onchange="updAusgabeDatum('+idx+',this.value)">')+'</td>'+
+      '<td>'+posFeldHtml('ausgabe',idx,a,'zurechnungsjahr','<span class="feld-wrap"><input class="short" type="text" inputmode="numeric" style="max-width:64px" title="Zurechnungsjahr (Steuerjahr) – bei Rechnungen nahe dem Jahreswechsel ggf. mit dem Steuerberater abstimmen" value="'+esc(a.zurechnungsjahr||'')+'" onchange="updAusgabeJahr('+idx+',this.value)"></span>')+
         (jahrAbweichend?' <button type="button" class="reset-btn" title="Auf Jahr aus dem Belegdatum ('+esc(jahrVorschlag)+') zurücksetzen" onclick="resetAusgabeJahr('+idx+')">↺</button>':'')+
       '</td>'+
       '<td><button class="status-toggle" onclick="toggleAusgabeDetail('+a.id+')" title="Beleg"><span class="dot" style="background:'+VERFUEGBAR_FARBE[vf]+'" title="Beleg: '+VERFUEGBAR[vf]+'"></span><span class="chev">'+(open?'▴':'▾')+'</span></button></td>';
@@ -425,6 +439,7 @@ function updAusgabeFeld(idx,field,val){
      angelegten Position, merkt sich die zugehörige Regel das – die nächste Teilzahlung derselben
      Firma übernimmt dann die korrigierte Schreibweise (s. nkImportPlan, calc.js). */
   if(field==='dienstleister'){
+    posWertVonHand('ausgabe',idx,field,val);
     const a=state.ausgaben[idx];
     if(a.csvSchluessel){
       store.setObjektFeld('importRegeln', nkRegelSetDienstleister(state.objekt.importRegeln||[], a.csvSchluessel.schluessel, a.csvSchluessel.typ, val));
@@ -438,18 +453,18 @@ function updAusgabeFeld(idx,field,val){
    ließ store.setAusgabeBetrag (rohes "+val") den Betrag still auf 0 zurücksetzen; die Anzeige sah
    nach dem Verlassen des Feldes trotzdem normal aus (onblur formatiert nur die Anzeige neu, schreibt
    aber nicht erneut in den State) – eine Diskrepanz zwischen Anzeige und gespeichertem Wert. */
-function updAusgabeBetrag(idx,val){ store.setAusgabeBetrag(idx, nkParseBetrag(val)); belegNamenAktualisierenDebounced('ausgabe',idx); }
+function updAusgabeBetrag(idx,val){ store.setAusgabeBetrag(idx, nkParseBetrag(val)); posWertVonHand('ausgabe',idx,'betrag',nkParseBetrag(val)||0); belegNamenAktualisierenDebounced('ausgabe',idx); }
 /* Zurechnungsjahr wird beim ERSTEN Setzen des Belegdatums vorbelegt; ist bereits ein Jahr gesetzt
    (manuell oder aus einem früheren Datum), bleibt es unangetastet – Abweichungen zeigt das ↺. */
 function updAusgabeDatum(idx,val){
-  store.setAusgabeFeld(idx,'datum',val);
+  store.setAusgabeFeld(idx,'datum',val); store.bestaetigePosWert('ausgabe',idx,'datum',val);
   const a=state.ausgaben[idx];
   if(!a.zurechnungsjahr) store.setAusgabeFeld(idx,'zurechnungsjahr', nkAusgabeJahrVorschlag(val, objektJahr(snapshot())));
   belegNamenAktualisierenDebounced('ausgabe',idx);
   renderAusgaben();
 }
-function updAusgabeJahr(idx,val){ store.setAusgabeFeld(idx,'zurechnungsjahr', val); belegNamenAktualisierenDebounced('ausgabe',idx); renderAusgaben(); }
-function resetAusgabeJahr(idx){ const a=state.ausgaben[idx]; store.setAusgabeFeld(idx,'zurechnungsjahr', nkAusgabeJahrVorschlag(a.datum, objektJahr(snapshot()))); belegNamenAktualisierenDebounced('ausgabe',idx); renderAusgaben(); }
+function updAusgabeJahr(idx,val){ store.setAusgabeFeld(idx,'zurechnungsjahr', val); store.bestaetigePosWert('ausgabe',idx,'zurechnungsjahr',val); belegNamenAktualisierenDebounced('ausgabe',idx); renderAusgaben(); }
+function resetAusgabeJahr(idx){ const a=state.ausgaben[idx]; store.bestaetigePosWert('ausgabe',idx,'zurechnungsjahr'); store.setAusgabeFeld(idx,'zurechnungsjahr', nkAusgabeJahrVorschlag(a.datum, objektJahr(snapshot()))); belegNamenAktualisierenDebounced('ausgabe',idx); renderAusgaben(); }
 
 /* US-131: Checklisten-Übersicht über alle beleg-pflichtigen Positionen (Kosten + Sonstige
    Ausgaben), mit Fortschritt "X von Y vorhanden" und Filter offen/vorhanden. Die Ampel je Zeile
