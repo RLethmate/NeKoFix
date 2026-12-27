@@ -11,7 +11,7 @@ Laden: `jspdf.umd.min.js` und `qrcode.js` direkt in `index.html`; `xlsx.full.min
 
 | Datei | Paket | Lizenz | SHA-256 |
 | --- | --- | --- | --- |
-| `jspdf.umd.min.js` | jspdf@2.5.1 (`dist/`) | MIT (`LICENSE-jspdf`) | `98ccf17aa10c20bb1301762618fcc9b6ab3a4e7f26b6071d64d0b41154df3875` |
+| `jspdf.umd.min.js` | jspdf@4.2.1 (`dist/`) | MIT (`LICENSE-jspdf`) | `e6551fcdc32f09d6853b2c5126d18d01d9447e0da618a41a11ebeee0f6c20d54` |
 | `qrcode.js` | qrcode-generator@1.4.4 | MIT (Hinweis im Dateikopf) | `18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780` |
 | `xlsx.full.min.js` | xlsx@0.18.5 (`dist/`) | Apache-2.0 (`LICENSE-xlsx`) | `c9506197caf809a075b6dee1da0d36fb19da7158ffe8a88e7b0c96c5d8623c99` |
 | `pdf.min.js` | pdfjs-dist@3.11.174 (`build/`) | Apache-2.0 (`LICENSE-pdfjs-dist`) | `5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946` |
@@ -26,8 +26,8 @@ Prüfen: `shasum -a 256 vendor/*.js`
   eigener Schritt (API-Änderungen, ES-Module).
 - **xlsx 0.18.5** ist der letzte Stand auf npm; bekannte Lücken betreffen das *Einlesen* fremder
   Excel-Dateien. Die App *schreibt* nur.
-- **jsPDF 2.5.1**: 3.x enthält Sicherheitskorrekturen; Update als eigener Schritt, weil sich die
-  PDF-Ausgabe ändern kann (PDFs sind bisher nicht automatisch getestet).
+- **jsPDF 4.2.1** (seit 2026-12-27, vorher 2.5.1): keine offenen Meldungen in OSV. Beim Wechsel wurden 26 Dokumente
+  aller PDF-Arten (52 Seiten) mit beiden Versionen erzeugt: Text, Positionen und jeder Bildpunkt sind identisch.
 
 Beim Aktualisieren: neue Datei hier ablegen, Tabelle (Version, SHA-256) nachziehen, Funktionstest
 PDF-Export, Excel-Export, Techem-Import.
