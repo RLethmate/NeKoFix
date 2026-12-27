@@ -884,6 +884,29 @@ function nkAufgaben(s) {
   return out;
 }
 /* US-149: Aufgaben aufnehmen. Gleiche id (z. B. erneuter Import derselben Einheit) ersetzt den alten Eintrag. */
+/* US-155: Farbe je Objektname vergeben. gemerkt = {name: Farbnummer}; bestehende bleiben, neue Namen erhalten die
+   am seltensten benutzte Farbe (bei Gleichstand die erste). Rückgabe: ergänzte Kopie. Reine Funktion. */
+function nkObjektFarben(namen, gemerkt, anzahl) {
+  const out = Object.assign({}, gemerkt), aktuell = [...new Set(namen || [])];
+  const gueltig = n => Object.prototype.hasOwnProperty.call(out, n) && Number.isInteger(out[n]) && out[n] >= 0 && out[n] < anzahl;
+  aktuell.forEach(n => {
+    if (gueltig(n)) return;
+    const zahl = Array(anzahl).fill(0); aktuell.forEach(m => { if (gueltig(m)) zahl[out[m]]++; });
+    out[n] = zahl.indexOf(Math.min(...zahl));
+  });
+  return out;
+}
+/* US-155: Passt das Konto eines Kontoauszugs zum aktiven Objekt? objekte = [{name, konten:[iban], zahlIban}], alle Jahre;
+   Jahrgänge desselben Namens zählen gemeinsam. art: "ohne" (keine IBAN im Auszug) | "bekannt" | "geteilt"
+   (auch bei anderen) | "fremd" (nur bei anderen) | "neu" (Objekt nutzt bisher ein anderes Konto) | "erst". Reine Funktion. */
+function nkKontoPruefung(iban, name, objekte) {
+  const k = nkNormIban(iban); if (!k) return { art: "ohne", andere: [] };
+  const hat = o => (o.konten || []).concat(o.zahlIban || []).some(x => nkNormIban(x) === k), O = objekte || [];
+  const eigene = O.filter(o => o.name === name), andere = [...new Set(O.filter(o => o.name !== name && hat(o)).map(o => o.name))];
+  if (eigene.some(hat)) return { art: andere.length ? "geteilt" : "bekannt", andere };
+  if (andere.length) return { art: "fremd", andere };
+  return { art: eigene.some(o => (o.konten || []).some(x => nkNormIban(x))) ? "neu" : "erst", andere };
+}
 /* US-154: Erfassten Betrag einer Kostenart den Zahlungen abzüglich Erstattungen laut Kontoauszug
    gegenüberstellen. Ändert nichts. Rückgabe null (keine Erstattung) oder {passt, text}. Reine Funktion. */
 function nkErstattungsHinweis(k, objekt) {
@@ -2723,6 +2746,8 @@ if (typeof module !== "undefined" && module.exports) {
     nkBelegListe,
     nkUmsaetzeErgaenzen,
     nkErstattungsHinweis,
+    nkObjektFarben,
+    nkKontoPruefung,
     nkSteuerListe,
     nkRegelKostenartUmbenennen,
     nkMitHerkunft,

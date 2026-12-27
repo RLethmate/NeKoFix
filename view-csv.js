@@ -6,7 +6,7 @@
 function setCsvAutoProtokoll(v){ ui.csvAutoProtokoll=!!v; }
 function importUmsaetze(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ return; }
   const dateiname=f.name; const r=new FileReader();
-  r.onload=function(){ try{ const res=nkParseUmsatzCsv(String(r.result||'')); ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, header:res.header||[], betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
+  r.onload=function(){ try{ const res=nkParseUmsatzCsv(String(r.result||'')); ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
     catch(e){ alert('CSV konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
   r.readAsText(f,'utf-8'); }
 /* US-85: Anzeige-Mapping der reinen Vorsortierung (calc.js: nkVorsortierung) auf Badge + Label. */
@@ -59,6 +59,27 @@ function setUmsatzZiel(i, val){
    Stattdessen gilt die Regel der übrigen Importe (Techem): war ein Feld vorher leer/0, wird direkt
    gesetzt; hatte es schon einen Wert, wird aufaddiert UND als unbestätigter Vorschlag markiert
    (blaues Dreieck ▲ am Feld – k.vorschlag.betrag bzw. m.erhaltenVorschlag[monat]). */
+/* US-155: Konto des Auszugs mit den Konten aller Objekte vergleichen (gemerkte Konten und Vermieter-IBAN). */
+function kontoPruefung(){
+  const name=objName(snapshot(),aktivIdx);
+  const liste=objekte.map((d,i)=>{ const x=i===aktivIdx?snapshot():d; return { idx:i, jahr:objektJahr(x), name:objName(x,i), konten:(x.objekt&&x.objekt.konten)||[], zahlIban:(x.zahlung&&x.zahlung.iban)||'' }; });
+  return Object.assign(nkKontoPruefung((ui.csvImport.konto||{}).iban, name, liste), { name:name, liste:liste });
+}
+function kontoKurz(){ const i=nkNormIban((ui.csvImport.konto||{}).iban); return '… '+i.slice(-4); }
+function kontoHinweisHtml(p){
+  const an=p.andere.map(n=>'„'+esc(n)+'“').join(', ');
+  if(p.art==='fremd') return '<div class="csv-konto warnung" role="alert"><b>Falsches Objekt?</b> Das Konto '+esc(kontoKurz())+' gehört bisher zu '+an+', nicht zu „'+esc(p.name)+'“.<br>'+
+    p.andere.map(n=>'<button type="button" class="btn-ghost" onclick="importObjektWechseln('+esc(JSON.stringify(n))+')">Zu „'+esc(n)+'“ wechseln</button>').join('')+'</div>';
+  if(p.art==='neu') return '<div class="csv-konto warnung" role="alert"><b>Neues Konto:</b> „'+esc(p.name)+'“ nutzt bisher ein anderes Konto als '+esc(kontoKurz())+'. Bitte prüfen, ob der Auszug zu diesem Objekt gehört.</div>';
+  if(p.art==='geteilt') return '<div class="csv-konto">Das Konto '+esc(kontoKurz())+' gehört auch zu '+an+'. Ordne hier nur Buchungen von „'+esc(p.name)+'“ zu.</div>';
+  return '';
+}
+/* Zum anderen Objekt wechseln und denselben Auszug dort zeigen (gleiches Jahr, sonst der neueste Jahrgang). */
+function importObjektWechseln(name){
+  const p=kontoPruefung(), jahr=objektJahr(snapshot()), l=p.liste.filter(o=>o.name===name).sort((a,b)=>String(b.jahr).localeCompare(String(a.jahr)));
+  const ziel=l.find(o=>o.jahr===jahr)||l[0]; if(!ziel) return;
+  switchObjekt(ziel.idx); if(aktivIdx===ziel.idx) renderUmsatzReview();
+}
 /* US-154: Erstattungen am Objekt merken und je Kostenart eine Prüfaufgabe anlegen. Beträge bleiben unberührt. */
 function erstattungenMerken(neue){
   if(!neue.length) return;
@@ -71,6 +92,9 @@ function erstattungenMerken(neue){
       text:'Erstattung von '+eur(e.betrag)+' ('+(e.name||'ohne Name')+', '+fmtDatum(e.datum)+'): Es wurde nichts verrechnet. Prüfen, ob '+(e.art==='ausgabe'?'eine Sonstige Ausgabe':'die Kostenart „'+e.bez+'“')+' anzupassen ist' }))));
 }
 function uebernehmeUmsaetze(){
+  const konto=kontoPruefung();
+  if(konto.art==='fremd' && !confirm('Das Konto '+kontoKurz()+' gehört bisher zu „'+konto.andere.join('“, „')+'“.\n\nWirklich in „'+konto.name+'“ importieren?')) return;
+  if(konto.art==='neu' && !confirm('„'+konto.name+'“ nutzt bisher ein anderes Konto als '+kontoKurz()+'.\n\nTrotzdem in dieses Objekt importieren?')) return;
   const csvBelege=nkBelegListe(state.kosten, state.ausgaben);
   let plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()) });
   /* US-150: früher übernommene Kostenart fehlt (gelöscht oder vor US-150 umbenannt) – nicht ungefragt erneut anlegen. */
@@ -114,6 +138,7 @@ function uebernehmeUmsaetze(){
   /* US-150: Ausgaben für die Jahresliste merken; nicht Zugeordnetes bleibt als Aufgabe sichtbar. */
   ensureIds(); const gemerkt=merken(); if(gemerkt.neu || gemerkt.entfernt || (state.objekt.umsaetze||[]).length) store.setObjektFeld('umsaetze', gemerkt.liste);
   erstattungenMerken(plan.erstattungen);
+  const eigenIban=nkNormIban((ui.csvImport.konto||{}).iban); if(eigenIban && !(state.objekt.konten||[]).includes(eigenIban)) store.setObjektFeld('konten', (state.objekt.konten||[]).concat(eigenIban)); /* US-155 */
   const aufgId='csv-offen-'+ui.csvImport.dateiname;
   if(gemerkt.offen) store.addAufgaben([{ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(gemerkt.offen===1?'fehlt':'fehlen')+' in der Jahresliste. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false }]);
   else if((state.objekt.aufgaben||[]).some(a=>a.id===aufgId)) store.removeErledigteAufgaben([aufgId]);
@@ -199,7 +224,9 @@ function renderUmsatzReview(){
     '<span class="csv-stat'+(nOffen?' csv-offen':'')+'"><b>'+nOffen+'</b> nicht zugeordnet</span>'+
     '</div>' : '';
   const wrap0=box.querySelector('.csv-tablewrap'); const scroll0=wrap0?wrap0.scrollTop:0; /* Scroll-Position über das Re-Rendern erhalten */
+  const kontoP=kontoPruefung(), importJahr=objektJahr(snapshot());
   box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung</h2>'+
+    '<div class="csv-objekt"><span>Import in:</span> <b>'+esc(kontoP.name)+(importJahr?' · '+esc(importJahr):'')+'</b></div>'+kontoHinweisHtml(kontoP)+
     csvMeta+
     (bs.length? csvSumme+csvKontrolle+filterZeile+
       '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Beleg</th><th>Vorschlag</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'

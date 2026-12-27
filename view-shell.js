@@ -602,8 +602,21 @@ function objJahrListe(idx){
     .filter(it=>it.name===name)
     .sort((a,b)=>String(a.jahr||'').localeCompare(String(b.jahr||'')));
 }
+/* US-155: Farbe je Objekt (alle Jahrgänge gleich), damit man das falsche Objekt sofort bemerkt. Nur ab zwei
+   Objekten. Bewusst ohne Gelb, Rot und Grün (Testinstanz, Status). Gemerkt je Objektname in diesem Browser. */
+const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57']];
+const OBJ_FARBEN_KEY='nekofix-objektfarben-v1';
+function _objNamen(){ return [...new Set(objekte.map((d,i)=>objName(i===aktivIdx?snapshot():d,i)))]; }
+function _objFarbenLaden(){ let g={}; try{ const o=JSON.parse(localStorage.getItem(OBJ_FARBEN_KEY)); if(o&&typeof o==='object'&&!Array.isArray(o)) g=o; }catch(e){}
+  const neu=nkObjektFarben(_objNamen(), g, OBJ_FARBEN.length); if(JSON.stringify(neu)!==JSON.stringify(g)) _objFarbenMerken(neu); return neu; }
+function _objFarbenMerken(f){ try{ localStorage.setItem(OBJ_FARBEN_KEY, JSON.stringify(f)); }catch(e){} }
+function objFarbe(name){ return _objNamen().length<2 ? null : OBJ_FARBEN[_objFarbenLaden()[name]]; }
+function objPunkt(name){ const f=objFarbe(name); return f?'<span class="obj-punkt" style="background:'+f[1]+'" aria-hidden="true"></span>':''; }
+function objFarbeWeiter(name){ const f=_objFarbenLaden(); f[name]=(f[name]+1)%OBJ_FARBEN.length; _objFarbenMerken(f); renderObjektFarbe(); renderObjektDialog(); }
+function renderObjektFarbe(){ const f=objekte.length?objFarbe(objName(snapshot(),aktivIdx)):null, r=document.documentElement;
+  r.classList.toggle('mehrere-objekte',!!f); if(f) r.style.setProperty('--objfarbe',f[1]); else r.style.removeProperty('--objfarbe'); }
 function renderObjTitle(){
-  markRecent();
+  markRecent(); renderObjektFarbe();
   const nameSel=document.getElementById('obj_title_select'), jahrSel=document.getElementById('obj_jahr_select');
   if(!nameSel || !jahrSel) return;
   if(!objekte.length){ nameSel.innerHTML='<option>—</option>'; jahrSel.innerHTML=''; jahrSel.disabled=true; return; }
@@ -668,19 +681,20 @@ function renderObjektDialog(){
   const box=document.getElementById('objekt_liste'); if(!box) return;
   const q=(((document.getElementById('objekt_suche')||{}).value)||'').toLowerCase().trim();
   const items=objekte.map((d,i)=>({ idx:i, name:String((d.objekt&&(d.objekt.name||d.objekt.addr))||('Objekt '+(i+1))).trim(), jahr:objektJahr(d), label:objektLabel(d,i) }));
+  const farbKnopf=n=>{ const f=objFarbe(n); return f?'<button type="button" class="farb-knopf" title="Farbe: '+f[0]+' – klicken für die nächste" aria-label="Farbe von '+esc(n)+' ändern, jetzt '+f[0]+'" onclick="objFarbeWeiter('+esc(JSON.stringify(n))+')">'+objPunkt(n)+'</button>':''; };
   const match=it=> !q || it.label.toLowerCase().includes(q);
   if(nkObjekteGruppieren(items.map(it=>({name:it.name, jahr:it.jahr})))){
     box.className='dlg-list';
     const order=[], map={};
     items.forEach(it=>{ if(!map[it.name]){ map[it.name]=[]; order.push(it.name); } map[it.name].push(it); });
     box.innerHTML=order.map(name=>{ const yrs=map[name].filter(match); if(!yrs.length) return '';
-      return '<div class="dlg-grp-name">'+esc(name)+'</div><div class="dlg-years">'+
+      return '<div class="dlg-grp-name">'+farbKnopf(name)+esc(name)+'</div><div class="dlg-years">'+
         yrs.map(it=>'<button class="dlg-yr'+(it.idx===aktivIdx?' dlg-cur':'')+'" onclick="waehleObjekt('+it.idx+')">'+esc(it.jahr||'—')+'</button>').join('')+'</div>'; }).join('')
       || '<div class="dlg-grp-name">Kein Treffer</div>';
   } else {
     box.className='dlg-list dlg-flat';
     const hits=items.filter(match);
-    box.innerHTML=hits.map(it=>'<button class="'+(it.idx===aktivIdx?'dlg-cur':'')+'" onclick="waehleObjekt('+it.idx+')">'+esc(it.label)+'</button>').join('') || '<button disabled>Kein Treffer</button>';
+    box.innerHTML=hits.map(it=>'<div class="dlg-zeile">'+farbKnopf(it.name)+'<button class="'+(it.idx===aktivIdx?'dlg-cur':'')+'" onclick="waehleObjekt('+it.idx+')">'+esc(it.label)+'</button></div>').join('') || '<button disabled>Kein Treffer</button>';
   }
 }
 /* US-91: „Zuletzt verwendet" – MRU als Flyout im Datei-Menü. */

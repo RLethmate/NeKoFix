@@ -2820,3 +2820,26 @@ test("US-154: Aufgabe stellt erfassten Betrag und Kontoauszug gegenüber", () =>
   assert.equal(calc.nkAufgaben(s(1200, { erstattungen: [] })).length, 0);
   assert.equal(calc.nkVorjahrUebernehmen(s(1200)).objekt.erstattungen, undefined);
 });
+
+test("US-155: Objektfarben bleiben stabil und wiederholen sich erst, wenn alle vergeben sind", () => {
+  const f = calc.nkObjektFarben(["A", "B", "A"], {}, 3);
+  assert.deepEqual(f, { A: 0, B: 1 });
+  assert.deepEqual(calc.nkObjektFarben(["C", "B"], f, 3), { A: 0, B: 1, C: 0 });
+  assert.deepEqual(calc.nkObjektFarben(["A", "B", "C", "D"], f, 3), { A: 0, B: 1, C: 2, D: 0 });
+  assert.equal(calc.nkObjektFarben(["A"], { A: 9 }, 3).A, 0);
+  assert.equal(calc.nkObjektFarben(["constructor"], {}, 3).constructor, 0);
+});
+
+test("US-155: Konto des Auszugs wird gegen alle Objekte geprüft", () => {
+  const O = [{ name: "A", konten: ["DE00 0000 0000 0000 0000 01"] }, { name: "A", konten: [] }, { name: "B", konten: ["DE00000000000000000002"] }, { name: "C", konten: [""] }];
+  const p = (i, n, o) => { const r = calc.nkKontoPruefung(i, n, o || O); return [r.art, r.andere]; };
+  assert.deepEqual(p("DE00000000000000000001", "A"), ["bekannt", []]);
+  assert.deepEqual(p("DE00000000000000000002", "A"), ["fremd", ["B"]]);
+  assert.deepEqual(p("DE00000000000000000003", "A"), ["neu", []]);
+  assert.deepEqual(p("DE00000000000000000003", "C"), ["erst", []]);
+  assert.deepEqual(p("", "A"), ["ohne", []]);
+  /* Vermieter-IBAN: erkennt eigene und fremde Objekte, löst allein aber keine Warnung „neu" aus */
+  const Z = [{ name: "A", zahlIban: "DE00000000000000000001" }, { name: "B", zahlIban: "DE00000000000000000002" }];
+  assert.deepEqual([p("DE00000000000000000001", "A", Z)[0], p("DE00000000000000000002", "A", Z)[0], p("DE00000000000000000003", "A", Z)[0]], ["bekannt", "fremd", "erst"]);
+  assert.deepEqual(p("DE00000000000000000001", "A", O.concat({ name: "D", konten: ["DE00000000000000000001"] })), ["geteilt", ["D"]]);
+});
