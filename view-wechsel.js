@@ -11,7 +11,7 @@ function _wxE(){ return state.einheiten.find(e=>e.id===wx.auf&&e.wechsel)||null;
 function _wxListe(){ if(wx.vorlage) return wxVorlage()[wx.ph]; const e=_wxE(); return e?e.wechsel.L[wx.ph]:[]; }
 function _wxDatum(d){ return d?fmtDatum(d):''; }
 /* Beim Objektwechsel nichts vom vorigen Objekt offen lassen (IDs der Einheiten wiederholen sich). */
-function _wxObjekt(){ if(wx.obj!==aktivIdx) Object.assign(wx,{obj:aktivIdx,auf:0,edit:0,start:0,frueher:false,mv:false,schild:false,prot:0,eben:new Set(),alle:new Set()});
+function _wxObjekt(){ if(wx.obj!==aktivIdx) Object.assign(wx,{obj:aktivIdx,auf:0,edit:0,start:0,frueher:false,mv:false,schild:false,prot:0,inter:false,eben:new Set(),alle:new Set()});
   state.einheiten.forEach(e=>{ if(e.wechsel&&!(e.wechsel.L&&nkSig(nkWechselListen(e.wechsel.L))===nkSig(e.wechsel.L))){ const L=nkWechselListen(e.wechsel.L); if(L) e.wechsel.L=L; else delete e.wechsel; } }); }
 function wxZeige(fokus){ renderEinheiten(); if(ui.current===8) renderTermine(); if(fokus){ const el=document.getElementById(fokus); if(el){ el.focus(); if(el.select&&el.type==='text') el.select(); } } }
 /* Änderung mit „Rückgängig“: Einheit vorher merken. Wurde sie inzwischen weiter bearbeitet, hilft der Pfeil in der Kopfzeile. */
@@ -36,7 +36,7 @@ function wxBereich(e, ei){
 }
 function wxStart(ei){ const e=state.einheiten[ei]; wx.start=wx.start===e.id?0:e.id; wx.frueher=false; wx.auf=0; wxZeige(wx.start?(nkWechselAlt(e,state.objekt)?'wx_aus_'+ei:'wx_ein_'+ei):''); }
 function wxOeffne(ei, ph){ const e=state.einheiten[ei]; if(wx.auf===e.id&&!ph){ wx.auf=0; wxZeige('wx_knopf_'+ei); return; }
-  Object.assign(wx,{auf:e.id,start:0,edit:0,mv:false,schild:false,prot:0,vorlage:false,S:null,ph:ph||(e.wechsel.leer||e.wechsel.L.auszug.every(p=>p.s)?(e.wechsel.L.vor.every(p=>p.s)?'ein':'vor'):'auszug')});
+  Object.assign(wx,{auf:e.id,start:0,edit:0,mv:false,schild:false,prot:0,inter:false,vorlage:false,S:null,ph:ph||(e.wechsel.leer||e.wechsel.L.auszug.every(p=>p.s)?(e.wechsel.L.vor.every(p=>p.s)?'ein':'vor'):'auszug')});
   if(ui.current!==7) go(7); wxZeige('wx_knopf_'+ei); }
 function _wxFeld(cap, inp){ return '<label class="wx-feld"><span>'+cap+'</span>'+inp+'</label>'; }
 function wxStartHtml(e, ei){ const alt=nkWechselAlt(e,state.objekt), id=ei;
@@ -123,6 +123,7 @@ function _wxPunkt(p, i, e, ei, d){
     if(p.a==='SCHILD'){ akt='<button type="button" class="linklike" id="wx_schild" onclick="wxSchildAuf('+ei+')">'+(wx.schild?'Schild schließen':'Schild gestalten')+'</button>'; if(wx.schild) mehr=_wxSchildHtml(e); }
     else if(p.a==='MV'){ akt=d.fertig?'<span class="wx-mut">angelegt</span>':'<button type="button" class="linklike" id="wx_mv" onclick="wx.mv=!wx.mv;wxZeige(\'wx_mname_'+ei+'\')">'+(wx.mv?'schließen':'Anlegen')+'</button>'; if(wx.mv&&!d.fertig) mehr=_wxMvHtml(e,ei,d); }
     else if(p.a==='Protokoll ablegen'){ akt='<button type="button" class="linklike" id="wp_knopf" aria-expanded="'+!!wx.prot+'" onclick="wpAuf()">'+(wx.prot?'Protokoll schließen':'Protokoll erstellen')+'</button>'; if(wx.prot&&!wpSchon){ wpSchon=true; mehr=wpHtml(e,ei,d); } }
+    else if(p.a==='INTERESSENTEN') akt='<button type="button" class="linklike" onclick="inAuf(true,'+ei+')">Texte öffnen</button>';
     else if(p.a) akt='<button type="button" class="linklike" onclick="wxDokument('+ei+')">'+esc(p.a)+'</button>'; }
   return '<div class="wx-p'+(p.s?' fertig':'')+(wx.vorlage?' vorlage':'')+'"><button type="button" class="wx-griff" aria-label="'+esc(p.x)+' verschieben" title="Ziehen oder Pfeiltasten" onpointerdown="wxZiehe(event,'+i+')" onkeydown="if(event.key===\'ArrowUp\'||event.key===\'ArrowDown\'){event.preventDefault();wxSchiebe('+i+','+i+'+(event.key===\'ArrowUp\'?-1:1));}">⠿</button>'+
     (wx.vorlage?'':'<input type="checkbox" id="wx_c_'+i+'" aria-label="'+esc(p.x)+'" '+(p.s?'checked':'')+' onchange="wxHake('+i+',this.checked)">')+
