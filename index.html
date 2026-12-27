@@ -45,11 +45,11 @@
      verlassen (rein lokale Verarbeitung, s. auch Techem-Import-Kommentar in techem.js) – als
      kompaktes Badge neben dem Logo, Erläuterung im Tooltip statt eigener Zeile (Platz im Header
      ist bereits knapp, s. .undo-bar/.menu/Objekt-Auswahl daneben). */
-  .local-badge{display:inline-flex;align-items:center;padding:2px 9px;margin-left:2px;border:1px solid rgba(255,255,255,.35);border-radius:6px;background:rgba(255,255,255,.14);color:#fff;font-size:var(--fs-xs);font-weight:600;letter-spacing:.2px;white-space:nowrap;cursor:help;vertical-align:middle;}
-  .local-badge:hover{background:rgba(255,255,255,.22);}
+  .marke{flex:0 0 auto;line-height:1.15;} .marke .logo{line-height:1.1;}
+  .local-badge{flex:0 0 auto;color:#fff;font-size:var(--fs-xs);line-height:1.25;white-space:nowrap;cursor:help;padding-left:12px;border-left:1px solid rgba(255,255,255,.35);}
   .tag{margin-left:auto;font-size:var(--fs-s);opacity:.85;}
   .spacer{margin-left:auto;}
-  .app-version{font-size:var(--fs-s);opacity:.65;white-space:nowrap;}
+  .app-version{font-size:var(--fs-xs);opacity:.85;white-space:nowrap;}
   .save-status{font-size:var(--fs-s);color:#fff;opacity:.9;white-space:nowrap;cursor:default;display:inline-block;min-width:212px;text-align:right;} /* feste Breite + rechtsbündig: Status-Feld rückt beim Speichern nicht mehr */
   .save-status.dirty{color:#ffd27a;font-weight:600;opacity:1;} /* US-84: ungespeicherte Änderungen */
   .menu{position:relative;}
@@ -867,15 +867,13 @@
   .aufgabe-ziel{outline:3px solid transparent;outline-offset:2px;animation:aufgabeZiel 2.4s ease-out;}
   /* US-148: Lesbarkeit und Platznutzung */
   @media(min-width:761px){
-    .stepper{gap:2px;} .step{padding:6px 11px;} .nav-group{margin-top:8px;} .nav-plausi{margin-top:6px;padding-top:6px;} .nav-version{margin-top:4px;}
+    .stepper{gap:2px;} .step{padding:6px 11px;} .nav-group{margin-top:8px;} .nav-plausi{margin-top:6px;padding-top:6px;}
     .sidenav{max-height:calc(100vh - 36px);overflow-y:auto;scrollbar-width:thin;} /* niedrige Fenster: Leiste für sich scrollbar */
     html.umg-test .sidenav,html.umg-lokal .sidenav{max-height:calc(100vh - 70px);}
   }
   .bk-block textarea,.bk-block input{font-family:var(--font);font-size:var(--fs-m);line-height:1.4;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);}
-  .badge-lang{display:none;}
-  @media(min-width:1640px){.badge-lang{display:inline;}}
-  .nav-version{margin:12px 10px 0;font-size:var(--fs-xs);color:var(--muted);}
-  .sidenav.collapsed .nav-version{display:none;}
+  .app-version .ver-datum{display:none;}
+  @media(min-width:1440px){.app-version .ver-datum{display:inline;}}
   .sub,.panel>.hint,.rechts-info>div{max-width:95ch;}
   .panel h1{min-height:42px;}
   .panel>.beleg-aktionsstreifen{float:right;}
@@ -906,8 +904,11 @@
 <body>
 <div id="umgebung_streifen" class="umg-streifen" role="note" hidden></div>
 <header class="app">
-  <div class="logo">NeKo<span>Fix</span></div>
-  <span class="local-badge" title="Alles, was du eingibst, wird ausschließlich in diesem Browser verarbeitet und gespeichert – nichts wird an einen Server übertragen.">100 % lokal<span class="badge-lang">&nbsp;· deine Daten verlassen nie deinen Rechner</span></span>
+  <div class="marke">
+    <div class="logo">NeKo<span>Fix</span></div>
+    <div class="app-version" id="app_version" title="Programmversion"></div>
+  </div>
+  <span class="local-badge" title="Alles, was du eingibst, wird ausschließlich in diesem Browser verarbeitet und gespeichert – nichts wird an einen Server übertragen.">Alle Daten bleiben<br>auf deinem Rechner</span>
   <select class="obj-title-select" id="obj_title_select" title="Objekt wechseln (zuletzt verwendete)" onchange="onObjTitelChange(this)"></select>
   <select class="obj-jahr-select" id="obj_jahr_select" title="Anderen Jahrgang dieses Objekts öffnen" onchange="onObjJahrChange(this)"></select>
   <div class="undo-bar" role="group" aria-label="Rückgängig / Wiederherstellen">
@@ -1129,7 +1130,6 @@
     <div class="stepper" id="stepper"></div>
     <div class="nav-aufgaben" id="nav_aufgaben"></div>
     <div class="nav-plausi" id="nav_plausi"></div>
-    <div class="nav-version" id="app_version" title="Programmversion"></div>
   </aside>
   <div class="content">
   <div id="vorjahr_banner"></div>
