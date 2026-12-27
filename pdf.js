@@ -3,7 +3,7 @@
    Helfer/Daten (state, eur, fmtDatum, zeitraumText, alleMV, ui.activeMieter) und den
    Rechenkern (nkMieterAbrechnung, nkObjektAbrechnung, nkTotals). Erfordert jsPDF. */
 
-function pdfSafeName(s){ return String(s).replace(/[^\wäöüÄÖÜß .-]/g,'_').trim(); }
+function pdfSafeName(s){ return String(s).normalize('NFC').replace(/[^\p{L}\p{N}_ .-]/gu,'_').trim(); }
 /* "YYYY-MM" → ausgeschriebener Monat + Jahr, z. B. "Januar 2025". */
 function pdfMonatLang(ym){
   const mm=String(ym||'').match(/^(\d{4})-(\d{2})$/); if(!mm) return '';
@@ -11,12 +11,30 @@ function pdfMonatLang(ym){
   return (namen[(+mm[2])-1]||mm[2])+' '+mm[1];
 }
 function ensurePdfLib(){
-  if(!(window.jspdf && window.jspdf.jsPDF)){
+  if(!(window.jspdf && window.jspdf.jsPDF && window.NK_PDF_SCHRIFT)){
     alert("Die PDF-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen, einen evtl. Adblocker deaktivieren und die Seite neu laden.");
     return false;
   }
   return true;
 }
+/* US-158: Die eingebaute PDF-Schrift kennt nur westeuropäische Zeichen („Yılmaz“ wurde zu „Y1lmaz“). Arimo hat
+   dieselben Zeichenbreiten wie Helvetica und wird mit den verwendeten Zeichen ins PDF eingebettet. Zusammengesetzte
+   Zeichen (z. B. u + Punkte, wie sie macOS in Dateinamen schreibt) werden vorher vereinigt. */
+function neuesPdf(){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({unit:'pt', format:'a4', compress:true});
+  [['normal','Arimo-Regular.ttf'],['bold','Arimo-Bold.ttf']].forEach(([stil,datei])=>{ doc.addFileToVFS(datei, window.NK_PDF_SCHRIFT[stil]); doc.addFont(datei,'Arimo',stil); });
+  doc.setFont('Arimo','normal');
+  const nfc=t=>Array.isArray(t)?t.map(nfc):(typeof t==='string'?t.normalize('NFC'):t);
+  ['text','splitTextToSize'].forEach(f=>{ const orig=doc[f]; doc[f]=function(t,...rest){ return orig.call(doc, nfc(t), ...rest); }; });
+  return doc;
+}
+/* US-158: Text in einer Tabellenspalte umbrechen statt abschneiden. Liefert die zusätzliche Höhe. */
+function pdfZelle(doc, text, x, y, breite, zeile){
+  const l=doc.splitTextToSize(_pdfZellText(text), breite); l.forEach((t,i)=>doc.text(t,x,y+i*zeile)); return (l.length-1)*zeile;
+}
+function pdfZeilen(doc, text, breite){ return doc.splitTextToSize(_pdfZellText(text), breite).length; }
+function _pdfZellText(t){ return String(t||'').replace(/(\d) %/g,'$1\u00a0%'); } /* „30 %“ nicht trennen */
 /* US-40: Vorschau-Wasserzeichen, solange das aktive Objekt nicht freigeschaltet ist – diagonal
    über jede Seite. Nach gültiger Freischaltung (state.objekt.freigeschaltet) erscheint kein Zeichen. */
 function pdfWasserzeichen(doc){
@@ -113,8 +131,7 @@ function buildBriefkopfPreviewDoc(dokTyp){
 }
 /* US-53: Abrechnung als amtliches PDF im DIN-Briefformat. */
 function buildTenantPdf(sel){
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({unit:'pt', format:'a4'});
+  const doc = neuesPdf();
   const e=sel.e, m=sel.m;
   const ab=nkMieterAbrechnung(e, m, state.kosten, state.objekt, state.einheiten);
   const z=state.zahlung||{};
@@ -176,9 +193,9 @@ function buildTenantPdf(sel){
     doc.setFont(undefined,'bold'); doc.setFontSize(9); doc.text(rub,L,y); doc.setFont(undefined,'normal'); doc.setFontSize(8); y+=13;
     let sub=0;
     grp.forEach(i=>{
-      if(y>772){ doc.addPage(); y=64; }
+      const bezB=cG-L-18-doc.getTextWidth(eur(i.gesamt)); if(y+(pdfZeilen(doc,i.bez,bezB)-1)*9>772){ doc.addPage(); y=64; }
       const direkt=i.schluessel==='direkt';
-      doc.text(String(i.bez).substring(0,26),L+10,y);
+      const mehr=pdfZelle(doc,i.bez,L+10,y,bezB,9);
       doc.text(eur(i.gesamt),cG,y,{align:'right'});
       doc.text(direkt?'direkt':(fmtE(i.basis)+' '+i.einheitLabel),cB,y,{align:'right'});
       doc.text(direkt?'—':fmtP(i.preisJeEinheit),cP,y,{align:'right'});
@@ -186,7 +203,7 @@ function buildTenantPdf(sel){
       if(!direkt){ doc.setTextColor(140); doc.text(':',opG,y); doc.text('=',opB,y); doc.text('x',opP,y); doc.text('=',opI,y); doc.setTextColor(0); }
       // US-99: bei gewerblich den USt-Satz der Kostenart (0/7/19 %) in eigener Spalte ausweisen.
       if(gew) doc.text((+i.vorsteuer||0)+' %',cU,y,{align:'right'});
-      doc.text(eur(i.wert)+(i.zeitanteil<0.999?' (×'+Math.round(i.zeitanteil*100)+'%)':''),R,y,{align:'right'}); y+=12; sub+=i.wert;
+      doc.text(eur(i.wert)+(i.zeitanteil<0.999?' (×'+Math.round(i.zeitanteil*100)+'%)':''),R,y,{align:'right'}); y+=12+mehr; sub+=i.wert;
     });
     doc.setFont(undefined,'bold'); doc.text('Zwischensumme '+rub,L+10,y); doc.text(eur(sub),R,y,{align:'right'}); doc.setFont(undefined,'normal'); y+=15;
   });
@@ -219,8 +236,8 @@ function buildTenantPdf(sel){
     doc.setFont(undefined,'bold'); doc.setFontSize(9); doc.text(titel,L,y); doc.setFont(undefined,'normal'); doc.setFontSize(8);
     doc.text('Gesamtkosten',360,y,{align:'right'}); doc.text('dav. Arbeitsk.',450,y,{align:'right'}); doc.text('Ihr Anteil',R,y,{align:'right'}); y+=4; doc.line(L,y,R,y); y+=12;
     let sg=0,sa=0,sw=0;
-    rows.forEach(x=>{ if(y>775){doc.addPage();y=64;} sg+=x.gesamt;sa+=x.arbeitskosten;sw+=x.anteil;
-      doc.text(String(x.bez).substring(0,34),L,y); doc.text(eur(x.gesamt),360,y,{align:'right'}); doc.text(eur(x.arbeitskosten),450,y,{align:'right'}); doc.text(eur(x.anteil),R,y,{align:'right'}); y+=12; });
+    rows.forEach(x=>{ const bezB=360-L-10-doc.getTextWidth(eur(x.gesamt)); if(y+(pdfZeilen(doc,x.bez,bezB)-1)*9>775){doc.addPage();y=64;} sg+=x.gesamt;sa+=x.arbeitskosten;sw+=x.anteil;
+      const mehr=pdfZelle(doc,x.bez,L,y,bezB,9); doc.text(eur(x.gesamt),360,y,{align:'right'}); doc.text(eur(x.arbeitskosten),450,y,{align:'right'}); doc.text(eur(x.anteil),R,y,{align:'right'}); y+=12+mehr; });
     doc.setFont(undefined,'bold'); doc.text('Gesamtsumme',L,y); doc.text(eur(sg),360,y,{align:'right'}); doc.text(eur(sa),450,y,{align:'right'}); doc.text(eur(sw),R,y,{align:'right'}); doc.setFont(undefined,'normal'); y+=12;
     doc.setFontSize(8); doc.setTextColor(110); doc.splitTextToSize('Eintrag in Elster: '+elster+'.', W).forEach(l=>nl(l)); doc.setTextColor(0); doc.setFontSize(10); y+=4;
   }
@@ -240,8 +257,8 @@ function buildTenantPdf(sel){
     doc.setFont(undefined,'bold');
     doc.splitTextToSize(bkText('nk_zahlungsaufforderung',{betrag:eur(saldo),frist:(z.frist||'14 Tage nach Zugang')}), W).forEach(l=>nl(l));
     doc.setFont(undefined,'normal');
-    nl('Empfänger: '+(z.empfaenger||'')+'    IBAN: '+(z.iban||'')+'    BIC: '+(z.bic||''));
-    nl('Verwendungszweck: '+vzweck);
+    doc.splitTextToSize('Empfänger: '+(z.empfaenger||'')+'    IBAN: '+(z.iban||'')+'    BIC: '+(z.bic||''), W).forEach(l=>nl(l));
+    doc.splitTextToSize('Verwendungszweck: '+vzweck, W).forEach(l=>nl(l));
     // US-93: Sicherheitshinweis gegen Bankverbindungs-Betrug.
     y+=3; doc.setFontSize(8); doc.setTextColor(110);
     doc.splitTextToSize(bkText('nk_sicherheitshinweis',{}), W).forEach(l=>{ if(y>790){doc.addPage();y=64;} doc.text(l,L,y); y+=11; });
@@ -281,8 +298,8 @@ function buildTenantPdf(sel){
       doc.setFontSize(9);
       nl('Zahlungsangaben Miete (bitte getrennt von der Nebenkostenabrechnung überweisen):');
       const mzweck='Mietrückstand '+(state.objekt.addr||'')+'-'+e.name+'-'+m.mieter+'-'+zeitraumText();
-      nl('Empfänger: '+(z.empfaenger||'')+'    IBAN: '+(z.iban||'')+'    BIC: '+(z.bic||''));
-      nl('Verwendungszweck: '+mzweck);
+      doc.splitTextToSize('Empfänger: '+(z.empfaenger||'')+'    IBAN: '+(z.iban||'')+'    BIC: '+(z.bic||''), W).forEach(l=>nl(l));
+      doc.splitTextToSize('Verwendungszweck: '+mzweck, W).forEach(l=>nl(l));
       const giroM=nkGiroCode({ empfaenger:z.empfaenger, iban:z.iban, bic:z.bic, betrag:rueck, zweck:mzweck });
       let urlM=null;
       if(giroM && typeof qrcode!=='undefined'){
@@ -307,8 +324,7 @@ function exportTenantPdf(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; 
    `a` = {typ:'index'|'staffel', stichtag, stichtag1, alteMiete, neueMiete, prozent, rohNeu,
    betrag, monatVon, monatBis, frist}. Briefkopf/Adresse wie buildTenantPdf (US-53). */
 function buildMieterhoehungPdf(a){
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({unit:'pt', format:'a4'});
+  const doc = neuesPdf();
   const L=56, R=540, W=R-L; let y;
   const nl=(t)=>{ if(y>780){doc.addPage(); y=64;} doc.text(t,L,y); y+=14; };
   const par=(t)=>{ doc.splitTextToSize(t,W).forEach(l=>nl(l)); };
@@ -401,8 +417,7 @@ async function sharePdfAktiv(){
 function exportAllTenantPdfs(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const list=alleMV(); list.forEach(sel=> buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+"-"+pdfSafeName(sel.e.name)+".pdf")); if(list.length){ showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
 function exportOwnerOverviewPdf(){
   if(!ensurePdfLib())return; if(!pdfStandOk())return;
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({unit:'pt', format:'a4'});
+  const doc = neuesPdf();
   let y=56;
   doc.setFontSize(16); doc.text("Eigentümer-Gesamtübersicht",56,y); y+=22;
   doc.setFontSize(10); doc.text(state.objekt.addr+"  ·  Zeitraum: "+zeitraumText(),56,y); y+=22;
@@ -413,9 +428,10 @@ function exportOwnerOverviewPdf(){
   ab.einheiten.forEach(er=>{
     er.mietverhaeltnisse.forEach(mv=>{
       const a=mv.brutto, v=mv.vorauszahlung, s=mv.saldo;
-      doc.text((mv.mieter+" / "+er.name+(mv.gewerblich?" (gewerbl.)":"")).substring(0,38),56,y); doc.text(eur(a),330,y,{align:'right'}); doc.text(eur(v),440,y,{align:'right'}); doc.text((s>0?"+":"")+eur(s),540,y,{align:'right'}); y+=14;
+      const bez=mv.mieter+" / "+er.name+(mv.gewerblich?" (gewerbl.)":""), bezB=264-doc.getTextWidth(eur(a)); if(y+(pdfZeilen(doc,bez,bezB)-1)*12>780){ doc.addPage(); y=64; }
+      const mehr=pdfZelle(doc,bez,56,y,bezB,12); doc.text(eur(a),330,y,{align:'right'}); doc.text(eur(v),440,y,{align:'right'}); doc.text((s>0?"+":"")+eur(s),540,y,{align:'right'}); y+=14+mehr;
     });
-    if(er.leerstandZeitanteil>NK_LEERSTAND_EPS){ doc.text(("Leerstand / "+er.name).substring(0,38),56,y); doc.text(eur(er.leerstandBetrag),330,y,{align:'right'}); doc.text("–",440,y,{align:'right'}); doc.text("Vermieter",540,y,{align:'right'}); y+=14; }
+    if(er.leerstandZeitanteil>NK_LEERSTAND_EPS){ if(y>780){ doc.addPage(); y=64; } const mehr=pdfZelle(doc,"Leerstand / "+er.name,56,y,264-doc.getTextWidth(eur(er.leerstandBetrag)),12); doc.text(eur(er.leerstandBetrag),330,y,{align:'right'}); doc.text("–",440,y,{align:'right'}); doc.text("Vermieter",540,y,{align:'right'}); y+=14+mehr; }
   });
   y+=4; doc.line(56,y,540,y); y+=16; doc.setFont(undefined,'bold');
   doc.text("Summe",56,y); doc.text(eur(ab.summeAnteil),330,y,{align:'right'}); doc.text(eur(ab.summeVoraus),440,y,{align:'right'}); doc.text(eur(ab.summeSaldo),540,y,{align:'right'});

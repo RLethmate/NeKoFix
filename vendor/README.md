@@ -16,6 +16,7 @@ Laden: `jspdf.umd.min.js` und `qrcode.js` direkt in `index.html`; `xlsx.full.min
 | `xlsx.full.min.js` | xlsx@0.18.5 (`dist/`) | Apache-2.0 (`LICENSE-xlsx`) | `c9506197caf809a075b6dee1da0d36fb19da7158ffe8a88e7b0c96c5d8623c99` |
 | `pdf.min.js` | pdfjs-dist@3.11.174 (`build/`) | Apache-2.0 (`LICENSE-pdfjs-dist`) | `5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946` |
 | `pdf.worker.min.js` | pdfjs-dist@3.11.174 (`build/`) | Apache-2.0 (`LICENSE-pdfjs-dist`) | `feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b` |
+| `arimo-pdf.js` | @expo-google-fonts/arimo@0.4.3 (Arimo 1.341, verkleinert) | OFL-1.1 (`LICENSE-arimo`) | `5bf9c8dde260e11f846e1128503331aa709ace9f36034302f2fda0883384d7fe` |
 
 Prüfen: `shasum -a 256 vendor/*.js`
 
@@ -28,6 +29,9 @@ Prüfen: `shasum -a 256 vendor/*.js`
   Excel-Dateien. Die App *schreibt* nur.
 - **jsPDF 4.2.1** (seit 2026-12-27, vorher 2.5.1): keine offenen Meldungen in OSV. Beim Wechsel wurden 26 Dokumente
   aller PDF-Arten (52 Seiten) mit beiden Versionen erzeugt: Text, Positionen und jeder Bildpunkt sind identisch.
+
+- **Arimo 1.341** (`arimo-pdf.js`, aus `@expo-google-fonts/arimo` 0.4.3, SIL OFL 1.1, `LICENSE-arimo`): Schrift für die
+  PDFs, verkleinert auf lateinische, griechische und kyrillische Zeichen; Erzeugung mit `arimo-pdf-erzeugen.py`.
 
 Beim Aktualisieren: neue Datei hier ablegen, Tabelle (Version, SHA-256) nachziehen, Funktionstest
 PDF-Export, Excel-Export, Techem-Import.
