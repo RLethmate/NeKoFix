@@ -943,6 +943,7 @@ function nkPlausibilitaet(s) {
   else if (!nkIbanGueltig(Z.iban)) punkte.push({ level: "fehler", text: "IBAN ungültig (Prüfziffer/Länge prüfen)." });
   else punkte.push({ level: "ok", text: "IBAN vorhanden und gültig." });
   if (!(Z.empfaenger && String(Z.empfaenger).trim())) punkte.push({ level: "fehler", text: "Empfänger der Zahlung fehlt." });
+  nkVorausAbweichungen(E, O).forEach(a => punkte.push({ level: "warn", text: "Vorauszahlung von „" + a.mieter + "“ (" + a.einheit + ") rechnet mit " + a.ist + " statt " + a.soll + " Monaten. Unter „Vorauszahlung (Soll)“ korrigieren." })); // US-166
   let ohneName = 0;
   E.forEach(e => (e.mv || []).forEach(m => { if (!(m.mieter && String(m.mieter).trim())) ohneName++; }));
   if (ohneName) punkte.push({ level: "fehler", text: ohneName + " Mietverhältnis(se) ohne Mieternamen." });
@@ -1113,6 +1114,131 @@ function nkMonatMapFuerZeitraum(map, von, bis) {
   Object.keys(map || {}).forEach(key => { if (key >= vonMonat && key <= bisMonat) out[key] = map[key]; });
   return out;
 }
+/* ---------- US-166: Monate der Vorauszahlung ----------
+   Anzahl der Monate, in denen das Mietverhältnis im Abrechnungszeitraum liegt (angefangene Monate zählen, wie bei den
+   Zahlungen). null, wenn ein Datum fehlt oder ungültig ist. */
+function nkMvMonate(m, objekt) {
+  const o = objekt || {}, ende = nkMvEnde(m, o.bis);
+  if (!nkDatum(m.von) || !nkDatum(ende) || !nkDatum(o.von) || !nkDatum(o.bis)) return null;
+  return nkAktiveMonate(m.von, ende, o.von, o.bis).length;
+}
+/* Gibt es im Abrechnungszeitraum überhaupt einen Miettag? Nur eindeutig außerhalb liegende zählen als „nein“. */
+function nkMvImZeitraum(m, objekt) {
+  const o = objekt || {}, ende = m.laeuft ? "" : m.bis;
+  return !(m.von && o.bis && m.von > o.bis) && !(ende && o.von && ende < o.von);
+}
+/* Mietverhältnisse, deren Vorauszahlung mit einer anderen Zahl von Monaten rechnet als ihr Zeitraum hat. */
+function nkVorausAbweichungen(einheiten, objekt) {
+  const out = [];
+  (einheiten || []).forEach((e, ei) => (e.mv || []).forEach((m, mi) => {
+    const soll = nkMvMonate(m, objekt), ist = +m.vmonate || 0;
+    if (soll != null && (+m.vmonat || 0) > 0 && ist !== soll) out.push({ ei, mi, einheit: e.name || "", mieter: m.mieter || "", ist, soll });
+  }));
+  return out;
+}
+
+/* ---------- US-161: Mieterwechsel mit Checklisten ----------
+   Daten je Einheit: e.wechsel = { aus, ein, nach, leer, altId, neuId, nr, L:{auszug,vor,ein} }.
+   Punkt = { id, x:Text, h:Hinweis, a:Aktion, b:Bezug ''|'aus'|'ein', n:Tage, s:erledigt am ''|Datum, d?:eigener Termin }. */
+const NK_WECHSEL_PHASEN = { auszug: "Auszug", vor: "Vor dem Einzug", ein: "Einzug" };
+function nkWechselStandard() {
+  const F = "Strom, Gas, Wasser und Heizung, möglichst mit Foto";
+  const L = {
+    auszug: [["Kündigung schriftlich bestätigen", "aus", -80], ["Übergabetermin vereinbaren", "aus", -30], ["Zählerstände ablesen", "aus", 0, F, "Foto ablegen"],
+      ["Alle Schlüssel zurücknehmen", "aus", 0, "Anzahl mit dem Einzugsprotokoll vergleichen"], ["Neue Anschrift notieren", "aus", 0, "Für die Nebenkosten- und die Kautionsabrechnung"],
+      ["Übergabeprotokoll unterschreiben", "aus", 0, "Zuletzt, damit Zählerstände, Schlüssel und Anschrift darin stehen", "Protokoll ablegen"], ["Namensschilder entfernen", "aus", 1],
+      ["Kaution abrechnen", "aus", 90, "Termin ist ein Vorschlag. Es kommt auf offene Forderungen an."]],
+    vor: [["Datenschutzhinweise übergeben", "ein", -28, "Vor dem Vertrag, weil du dafür schon Daten erhebst"], ["Hausordnung übergeben", "ein", -21, "Vor der Unterschrift, wenn sie Teil des Vertrags ist"],
+      ["Mietvertrag von allen unterschrieben", "ein", -21, "", "Vertrag ablegen"], ["Neues Mietverhältnis in NeKoFix anlegen", "ein", -14, "Trägt auch das Vertragsende des Vormieters ein", "MV"],
+      ["Übergabetermin vereinbaren", "ein", -14], ["Namensschilder drucken", "ein", -7, "", "SCHILD"],
+      ["Kaution eingegangen", "ein", -1, "Der Mieter darf in drei Monatsraten zahlen, die erste ist zu Mietbeginn fällig (§ 551 Abs. 2 BGB). Dann genügt hier die erste Rate."],
+      ["Erste Monatsmiete eingegangen", "ein", -1, "Ohne andere Vereinbarung ist sie spätestens am dritten Werktag fällig (§ 556b Abs. 1 BGB)."]],
+    ein: [["Namensschilder anbringen", "ein", 0, "Klingel, Briefkasten, Wohnungstür"], ["Zählerstände ablesen", "ein", 0, F, "Foto ablegen"], ["Schlüssel übergeben, Anzahl notieren", "ein", 0],
+      ["Übergabeprotokoll unterschreiben", "ein", 0, "Zuletzt, damit Zählerstände und Schlüssel darin stehen", "Protokoll ablegen"],
+      ["Wohnungsgeberbestätigung ausstellen", "ein", 14, "Pflicht: spätestens zwei Wochen nach dem Einzug (§ 19 Bundesmeldegesetz). Am besten gleich bei der Übergabe."],
+      ["Restliche Kautionsraten prüfen", "ein", 65, "Nur bei Ratenzahlung"]]
+  };
+  const out = {};
+  Object.keys(L).forEach(k => { out[k] = L[k].map(([x, b, n, h, a]) => ({ x, b, n, h: h || "", a: a || "" })); });
+  return out;
+}
+/* Gespeicherte Vorlage oder Checkliste auf die erwartete Form bringen; null, wenn unbrauchbar. */
+function nkWechselListen(L) {
+  if (!L || typeof L !== "object" || !Object.keys(NK_WECHSEL_PHASEN).every(k => Array.isArray(L[k]))) return null;
+  const datum = d => (nkDatum(d) ? String(d) : ""), out = {};
+  Object.keys(NK_WECHSEL_PHASEN).forEach(k => { out[k] = L[k].filter(p => p && typeof p === "object" && String(p.x || "").trim()).map(p => {
+    const q = { x: String(p.x), b: p.b === "aus" || p.b === "ein" ? p.b : "", n: Math.round(+p.n) || 0, h: String(p.h || ""), a: String(p.a || "") };
+    if (p.id != null) { q.id = Math.round(+p.id) || 0; q.s = datum(p.s); if (p.d !== undefined) q.d = datum(p.d); }
+    return q; }); });
+  return out;
+}
+function nkWechselNeu(angaben, vorlage) {
+  const a = angaben || {}, T = nkWechselListen(vorlage) || nkWechselStandard(); let nr = 0; const L = {};
+  Object.keys(NK_WECHSEL_PHASEN).forEach(k => { L[k] = T[k].map(p => ({ x: p.x, b: p.b, n: p.n, h: p.h, a: p.a, id: ++nr, s: "" })); });
+  return { aus: a.aus || "", ein: a.ein || "", nach: a.nach || "", leer: !!a.leer, altId: a.altId || 0, neuId: 0, nr, L };
+}
+function nkPlusTage(iso, tage) {
+  const d = nkDatum(iso); if (!d) return "";
+  d.setUTCDate(d.getUTCDate() + (+tage || 0)); return d.toISOString().slice(0, 10);
+}
+/* Bisheriges Mietverhältnis, das ein Wechsel beenden würde: läuft noch oder endet frühestens mit dem Zeitraum. */
+function nkWechselAlt(e, objekt) {
+  const bis = (objekt || {}).bis || "";
+  return ((e && e.mv) || []).filter(m => m.laeuft || !m.bis || m.bis >= bis).sort((a, b) => String(b.von || "").localeCompare(String(a.von || "")))[0] || null;
+}
+/* Ein Datenstand: Nach dem Anlegen kommen Auszug und Einzug aus den Mietverhältnissen. Wurde der Zeitraum beim
+   Jahreswechsel gekürzt (Beginn = Periodenbeginn), gilt weiter das ursprüngliche Datum. */
+function nkWechselDaten(e, objekt) {
+  const w = (e && e.wechsel) || {}, o = objekt || {}, mv = (e && e.mv) || [];
+  const neu = (w.neuId && mv.find(m => m.id === w.neuId)) || null;
+  const alt = w.altId ? mv.find(m => m.id === w.altId) || null : null;
+  return { neu, alt, fertig: !!neu,
+    ein: neu && !(neu.von === o.von && w.ein && w.ein < o.von) ? neu.von || "" : w.ein || "",
+    aus: neu && alt && !alt.laeuft ? alt.bis || "" : w.aus || "" };
+}
+function nkWechselFaellig(p, d) { return p.d !== undefined ? p.d : (p.b && d[p.b] ? nkPlusTage(d[p.b], p.n) : ""); }
+/* Punkte mit Termin, nach Fälligkeit. mitFertig: auch erledigte. Ohne Vormieter entfällt der Auszug. */
+function nkWechselPunkte(e, objekt, mitFertig) {
+  const w = e && e.wechsel, out = []; if (!w) return out;
+  const d = nkWechselDaten(e, objekt);
+  Object.keys(NK_WECHSEL_PHASEN).forEach(k => { if (k === "auszug" && w.leer) return;
+    w.L[k].forEach((p, i) => { const f = nkWechselFaellig(p, d); if (f && (mitFertig || !p.s)) out.push({ p, k, i, faellig: f }); }); });
+  return out.sort((a, b) => a.faellig.localeCompare(b.faellig));
+}
+/* Prüft einen Wechsel. Leerer Text = in Ordnung. */
+function nkWechselFehler(e, objekt, angaben) {
+  const { aus, ein, name } = angaben, alt = angaben.alt || null, o = objekt || {}, dt = d => String(d).split("-").reverse().join(".");
+  if (!String(name || "").trim()) return "Bitte den Namen des neuen Mieters eintragen.";
+  if (!nkDatum(ein)) return "Bitte das Einzugsdatum eintragen.";
+  if (alt && !nkDatum(aus)) return "Bitte eintragen, wann " + alt.mieter + " auszieht.";
+  if (alt && aus < alt.von && alt.von !== o.von) return "Der Auszug liegt vor dem Vertragsbeginn von " + alt.mieter + ".";
+  if (alt && ein <= aus) return "Der Einzug muss nach dem Auszug liegen.";
+  const im = ((e && e.mv) || []).find(m => m !== alt && m.id !== angaben.ohneId && (nkMvEnde(m, o.bis) || "9999") >= ein);
+  return im ? "Am " + dt(ein) + " ist die Wohnung noch an " + im.mieter + " vermietet." : "";
+}
+/* Früheren Mieter nachtragen: Zeitraum darf kein vorhandenes Mietverhältnis berühren. */
+function nkFrueherFehler(e, objekt, angaben) {
+  const { von, bis, name } = angaben;
+  if (!String(name || "").trim()) return "Bitte den Namen des Mieters eintragen.";
+  if (!nkDatum(von) || !nkDatum(bis)) return "Bitte Beginn und Ende eintragen.";
+  if (bis < von) return "Das Ende liegt vor dem Beginn.";
+  const im = ((e && e.mv) || []).find(m => (m.von || "") <= bis && (nkMvEnde(m, (objekt || {}).bis) || "9999") >= von);
+  return im ? "In diesem Zeitraum ist die Wohnung schon an " + im.mieter + " vermietet." : "";
+}
+
+/* ---------- US-162: Namensschilder ----------
+   breiten: Textbreite je Zeile bei Schriftgröße 1; b, h in mm. Liefert die größte passende Schrift g (mm), die Grundlinien
+   ab Oberkante und die Aufteilung auf A4 mit 10 mm Rand. */
+const NK_SCHILD = { oben: 0.93, unten: 0.22 }; /* Platz über und unter der Grundlinie, reicht für Ü und g */
+function nkSchildMass(breiten, b, h, anzahl) {
+  const z = (breiten || []).length, zh = NK_SCHILD.oben + NK_SCHILD.unten, sp = Math.floor(190 / b), ze = Math.floor(277 / h);
+  const ok = z > 0 && b >= 10 && h >= 5 && sp > 0 && ze > 0 && anzahl >= 1 && anzahl <= 200;
+  if (!ok) return { ok: false, zuGross: b > 190 || h > 277 };
+  const rand = Math.max(1.5, Math.min(b, h) * 0.08), g = Math.min((b - 2 * rand) / Math.max(...breiten, 0.01), (h - 2 * rand) / (z * zh));
+  return { ok: g > 0, zuGross: false, g, sp, ze, proBlatt: sp * ze, blaetter: Math.ceil(anzahl / (sp * ze)),
+    grund: breiten.map((_, i) => h / 2 - z * g * zh / 2 + i * g * zh + g * NK_SCHILD.oben) };
+}
+
 /* US-165: Mietverhältnisse mit eingetragenem Ende genau am Periodenende. In der Ansicht ist nicht erkennbar, ob
    der Mieter auszieht oder nur das Periodenende dort steht. Rückgabe [{ei, mi, einheit, mieter}]. */
 function nkEndeUnklar(s) {
@@ -2472,7 +2598,7 @@ function nkTerminIcs(items) {
     const y = +start.slice(0, 4), mo = +start.slice(4, 6), da = +start.slice(6, 8);
     const nd = new Date(Date.UTC(y, mo - 1, da + 1));
     const dtend = nd.getUTCFullYear() + pad(nd.getUTCMonth() + 1) + pad(nd.getUTCDate());
-    const uid = (t.quelle === "mieterhoehung" ? ("mh-" + t.einheitId + "-" + t.mvId) : ("wartung-" + (t.id != null ? t.id : start))) + "@nekofix";
+    const uid = (t.uid ? t.uid : t.quelle === "mieterhoehung" ? ("mh-" + t.einheitId + "-" + t.mvId) : ("wartung-" + (t.id != null ? t.id : start))) + "@nekofix";
     L.push("BEGIN:VEVENT", "UID:" + uid, "DTSTAMP:" + stamp);
     const zt = String(t.zeit || "").match(/^(\d{1,2}):(\d{2})$/); /* optionale Uhrzeit -> zeitgebundener Termin */
     if (zt) {
@@ -2968,6 +3094,21 @@ if (typeof module !== "undefined" && module.exports) {
     nkVorjahrHeizblock,
     nkVorjahrUebernehmen,
     nkEndeUnklar,
+    nkMvMonate,
+    nkMvImZeitraum,
+    nkVorausAbweichungen,
+    NK_WECHSEL_PHASEN,
+    nkWechselStandard,
+    nkWechselListen,
+    nkWechselNeu,
+    nkPlusTage,
+    nkWechselAlt,
+    nkWechselDaten,
+    nkWechselFaellig,
+    nkWechselPunkte,
+    nkWechselFehler,
+    nkFrueherFehler,
+    nkSchildMass,
     nkMonatMapFuerZeitraum,
     nkOffeneVorjahrKosten,
     nkObjekteGruppieren,

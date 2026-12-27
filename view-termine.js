@@ -104,7 +104,7 @@ function renderTermine(){
   const box=document.getElementById('termine_box'); if(!box) return;
   const h=heute(); const liste=nkTermineGesamt(state.objekt, state.einheiten, h);
   const aktiv=liste.filter(t=>!t.erledigt);
-  const nRot=aktiv.filter(t=>t.tageFarbe==='rot').length, nOrange=aktiv.filter(t=>t.tageFarbe==='orange').length;
+  const nRot=aktiv.filter(t=>t.tageFarbe==='rot').length+wxUeberfaellig(), nOrange=aktiv.filter(t=>t.tageFarbe==='orange').length;
   const banner=(nRot||nOrange)
     ? '<div class="termin-banner warn">'+WARN_ICON+' '+(nRot?('<b>'+nRot+' fällig/überfällig</b>'):'')+(nRot&&nOrange?' · ':'')+(nOrange?(nOrange+' bald fällig'):'')+'</div>'
     : '<div class="termin-banner ok">Aktuell nichts fällig.</div>';
@@ -115,12 +115,13 @@ function renderTermine(){
     '<button type="button" class="'+(ui.termineAnsicht==='rubrik'?'aktiv':'')+'" onclick="setTermineAnsicht(\'rubrik\')">Nach Rubrik</button>'+
     '<button type="button" class="termin-ics" onclick="exportTermineIcs()" title="Alle Termine als Kalenderdatei (.ics). Stabile UID: Re-Import aktualisiert statt zu duplizieren.">Kalender (.ics) exportieren</button></div>';
   let body;
-  if(!liste.length){ body='<div class="leer-hint neutral">Noch keine Termine. Lege oben eine Wartung an – anstehende Mieterhöhungen erscheinen hier automatisch.</div>'; }
+  const wechsel=wxTermineHtml();
+  if(!liste.length){ body=wechsel?'':'<div class="leer-hint neutral">Noch keine Termine. Lege oben eine Wartung an – anstehende Mieterhöhungen erscheinen hier automatisch.</div>'; }
   else if(ui.termineAnsicht==='rubrik'){
     body=Object.keys(NK_TERMIN_ARTEN_ALLE).map(art=>{ const items=liste.filter(t=>t.art===art); if(!items.length) return '';
       return '<div class="termin-rubrik">'+esc(NK_TERMIN_ARTEN_ALLE[art])+' ('+items.length+')</div>'+items.map(terminZeile).join(''); }).join('');
   } else { body=liste.map(terminZeile).join(''); }
-  box.innerHTML=banner+addbar+toggle+'<div class="termin-liste">'+body+'</div>';
+  box.innerHTML=banner+wechsel+addbar+toggle+'<div class="termin-liste">'+body+'</div>';
 }
 function addTerminVorlage(key){ const v=NK_TERMIN_VORLAGEN.find(x=>x.key===key); if(!v) return; store.addTermin({ bez:v.bez, art:v.art, intervallMonate:v.intervallMonate, naechster:heute() }); renderTermine(); }
 function addTerminEigen(){ store.addTermin({ bez:'Neuer Termin', art:'sonstiges', intervallMonate:0, naechster:heute() }); renderTermine(); }
@@ -132,7 +133,7 @@ function delTermin(id){ if(!confirm('Diesen Termin löschen?')) return; store.re
 function terminIcsDownload(liste, base){ const ics=nkTerminIcs(liste); const blob=new Blob([ics],{type:'text/calendar;charset=utf-8'});
   const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=base+'.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),5000); }
 /* Export markiert die exportierten eigenen Termine als „verschickt" (Häkchen). Erledigte werden nicht exportiert. */
-function exportTermineIcs(){ const liste=nkTermineGesamt(state.objekt, state.einheiten, heute()).filter(t=>!t.erledigt);
+function exportTermineIcs(){ const liste=nkTermineGesamt(state.objekt, state.einheiten, heute()).filter(t=>!t.erledigt).concat(wxKalender());
   if(!liste.length){ alert('Keine offenen Termine zum Exportieren.'); return; }
   terminIcsDownload(liste,'NeKoFix-Termine');
   liste.forEach(t=>{ if(t.quelle==='wartung') store.setTerminFeld(t.id,'icsVerschickt',true); }); renderTermine(); }

@@ -89,6 +89,8 @@ function zeitraumSatz(){
   return 'den Zeitraum '+fmtDatum(v)+' – '+fmtDatum(b);
 }
 function alleMV(){ const out=[]; state.einheiten.forEach((e,ei)=>{ (e.mv||[]).forEach((m,mi)=>{ out.push({e,m,ei,mi,za:nkZeitanteil(m.von,nkMvEnde(m,state.objekt.bis),state.objekt.von,state.objekt.bis)}); }); }); return out; }
+/* US-161: nur Mieter mit Miettagen im Zeitraum. Ein Einzug erst im Folgejahr bekommt hier keine Abrechnung. */
+function abrechnungMV(){ return alleMV().filter(x=>nkMvImZeitraum(x.m,state.objekt)); }
 function leerstandZa(e){ const s=(e.mv||[]).reduce((a,m)=>a+nkZeitanteil(m.von,nkMvEnde(m,state.objekt.bis),state.objekt.von,state.objekt.bis),0); return Math.max(0,1-s); }
 
 /* ---------- Stepper (US-54: seitliche Lasche, Gruppen, Kürzel, Versand-Ampel) ---------- */
@@ -230,7 +232,7 @@ const RENDERERS = {
   4: () => computeView(),         /* Berechnung */
   5: () => renderDoc(),           /* Abrechnung */
   6: () => renderZahlungen(),     /* Zahlungen */
-  8: () => renderTermine(),       /* Termine & Wartung */
+  8: () => { wx.eben.clear(); renderTermine(); },       /* Termine & Wartung */
   /* Vermieter & Zahlungsangaben (Index 9) hat kein eigenes Render, ist statisches Markup –
      autoGrow(z_frist) muss aber erneut laufen, sobald das Panel sichtbar wird: beim initialen
      fillObjektKopf() (Panel noch display:none) liefert scrollHeight einen falschen (zu kleinen)
@@ -486,7 +488,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.196.0";
+const APP_VERSION="v-0.197.0";
 const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -875,6 +877,8 @@ async function neuesJahrAusVorjahr(){
   const quelle=nkClone(snapshot()); if(nkEndeUnklar(quelle).length && !(await _auszuegeKlaeren(quelle))) return;
   const neu=nkVorjahrUebernehmen(quelle);
   if(objekte.some(d=>objSignatur(d)===objSignatur(neu)) && !confirm('Für diese Adresse und diesen Zeitraum gibt es bereits ein Objekt. Trotzdem ein weiteres anlegen?')) return;
+  /* US-161: laufende Checklisten ziehen ins neue Jahr um, damit sie nicht doppelt gepflegt werden. */
+  if(neu.einheiten.some(e=>e.wechsel)){ const sauber=istGespeichert(); state.einheiten.forEach(e=>{ delete e.wechsel; }); objekte[aktivIdx]=snapshot(); if(sauber){ savedSigs[aktivIdx]=nkSig(objekte[aktivIdx]); savedData[aktivIdx]=nkClone(objekte[aktivIdx]); } }
   objekte.push(neu); aktivIdx=objekte.length-1; ladeDaten(objekte[aktivIdx]); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   vorjahrHinweisEinmal();
 }

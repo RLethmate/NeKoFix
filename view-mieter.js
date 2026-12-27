@@ -248,7 +248,10 @@ function mvZeilen(e, ei){
 /* US-81: Reiter "Mieter & Vertrag" - je Einheit die Mietverhaeltnisse samt Vertrag-Detail. */
 function renderMieterVertrag(){
   ensureIds();
-  const box = document.getElementById('mieter_vertrag_box'); if(!box) return; box.innerHTML='';
+  const box = document.getElementById('mieter_vertrag_box'); if(!box) return;
+  _wxObjekt(); const entwurf=_wxEntwurf(box); wx._edit=wx.edit+wx.ph+wx.auf+wx.vorlage; /* US-161 */
+  if(wx.vorlage){ box.innerHTML=wxVorlageHtml(); entwurf(); return; }
+  box.innerHTML=ui.zeigeVorjahr?'':'<div class="wx-vorlage-link"><button type="button" class="linklike" id="wx_vorlage" onclick="wxVorlageAuf(true)">Vorlage für Mieterwechsel</button></div>';
   state.einheiten.forEach((e,ei)=>{
     const lz = leerstandZa(e);
     /* Ralf-Vorgabe 2026-07-08: zweite Pille neben der Fläche mit der Kaltmiete pro m² – als
@@ -260,8 +263,9 @@ function renderMieterVertrag(){
     box.insertAdjacentHTML('beforeend',
       '<div class="unit-card einheit-card">'+
         '<div class="unit-head"><b>'+esc(e.name)+'</b> <span class="pill">'+(+e.flaeche||0)+' m² · '+(+e.personen||0)+' Pers.</span>'+eurQmPill+
-          '<button type="button" class="link-sm" onclick="addMV('+ei+')">+ Mietverhältnis</button>'+
+          wxKnopf(e,ei)+
         '</div>'+
+        wxBereich(e,ei)+
         mvZeilen(e,ei)+
         leerHint+
         (nkUeberlappungTageEinheit(e, state.objekt.bis)>0 ? '<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Überschneidende Mietzeiträume: '+nkUeberlappungTageEinheit(e, state.objekt.bis)+' Tag(e) doppelt belegt – bitte Zeiträume prüfen.</div>' : '')+
@@ -269,6 +273,7 @@ function renderMieterVertrag(){
   });
   /* US-66: Chronik-Textfelder initial an ihren Inhalt anpassen. */
   document.querySelectorAll('#mieter_vertrag_box .chronik-notiz').forEach(autoGrow);
+  entwurf();
   setVjTitel('vjt_mieter'); /* US-59 */
   nkMvDebugOverlay(); /* ?debug=1: Spalten-Raster sichtbar machen (auch in Safari live prüfbar) */
 }
@@ -344,15 +349,17 @@ function updEinheit(ei,field,val){
   }
 }
 function einheitFlaecheVorschlagUebernehmen(ei){ store.setEinheitVorschlagFeld(ei,'flaeche',false); renderEinheiten(); }
-function updMV(ei,mi,field,val){ store.setMvFeld(ei,mi,field,val); /* Datum: Neu-Zeichnen via onblur, nicht beim Tippen */
+/* US-166: Die Vorauszahlung zählt nur die Monate, in denen das Mietverhältnis im Zeitraum liegt. */
+function mvMonateNachziehen(m){ const n=nkMvMonate(m,state.objekt); if(n==null||n===+m.vmonate) return; m.vmonate=n; m.vjahr=(+m.vmonat||0)*n; recomputeVoraus(m); }
+function vorausMonateKorrigieren(ei,mi){ mvMonateNachziehen(store.mv(ei,mi)); commit(); renderAll(); }
+function updMV(ei,mi,field,val){ store.setMvFeld(ei,mi,field,val); if(field==='von'||field==='bis') mvMonateNachziehen(store.mv(ei,mi)); /* Datum: Neu-Zeichnen via onblur, nicht beim Tippen */
   if(field==='mieter') mvMieterVorschlagAbgelehnt(ei,mi); /* manuelle Eingabe verwirft einen evtl. offenen Techem-Namensvorschlag */
 }
 /* Techem-Import 2026-07-11: Mieter-Name-Vorschlag (WISO-Stil blaues Eck) bestätigen/verwerfen –
    ohne Voll-Rerender, damit der Cursor beim Tippen im Feld nicht verloren geht (wie updKostenBetrag). */
 function mvMieterVorschlagUebernehmen(ei,mi){ store.setMvFeld(ei,mi,'mieterVorschlag',false); setFeldVorschlagUi('mvname-wrap-'+ei+'-'+mi,false); }
 function mvMieterVorschlagAbgelehnt(ei,mi){ const m=state.einheiten[ei].mv[mi]; if(m.mieterVorschlag) mvMieterVorschlagUebernehmen(ei,mi); }
-function updMVLaeuft(ei,mi,checked){ store.setMvFeld(ei,mi,'laeuft', !!checked); renderEinheiten(); } /* US-75: offenes Ende */
-function addMV(ei){ store.addMv(ei); renderEinheiten(); }
+function updMVLaeuft(ei,mi,checked){ store.setMvFeld(ei,mi,'laeuft', !!checked); mvMonateNachziehen(store.mv(ei,mi)); renderEinheiten(); } /* US-75: offenes Ende */
 /* Ralf-Vorgabe 2026-07-08: Löschen sperren, solange im Dokumentenordner dieses Mietverhältnisses
    noch Dateien liegen (Mieter zieht aus, Unterlagen sollen nicht "verschwinden" – die Dateien
    selbst werden nie automatisch gelöscht, aber nach dem Löschen des Mietverhältnisses fehlt jede
@@ -945,7 +952,10 @@ function renderVoraus(){
     '</tr>';
   const vjSnap = ui.zeigeVorjahr ? nkFindVorjahr(objekte, aktivIdx) : null; /* US-59 */
   const vjOn = ui.zeigeVorjahr && !!vjSnap;
-  alleMV().forEach(({e,m,ei,mi})=>{
+  /* US-166: bestehende Abweichungen nicht still ändern, sondern melden */
+  const abw=vjOn?[]:nkVorausAbweichungen(state.einheiten,state.objekt), hin=document.getElementById('voraus_hinweis');
+  if(hin) hin.innerHTML=abw.map(a=>'<div class="warn-box">Die Vorauszahlung von <b>'+esc(a.mieter)+'</b> ('+esc(a.einheit)+') rechnet mit '+a.ist+' Monaten, das Mietverhältnis hat im Abrechnungszeitraum aber '+a.soll+'. <button type="button" class="linklike" onclick="vorausMonateKorrigieren('+a.ei+','+a.mi+')">Auf '+a.soll+' Monat'+(a.soll===1?'':'e')+' korrigieren</button></div>').join('');
+  abrechnungMV().forEach(({e,m,ei,mi})=>{
     recomputeVoraus(m);
     const gesamtMonat=nkSollMonat(m.grundmiete, m.vmonat, m.stellAnzahl, m.stellPreis);
     /* US-59: im Vorjahr-Modus die NK-Vorauszahlung (vmonat) read-only aus dem Vorjahr zeigen. */
