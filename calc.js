@@ -873,12 +873,31 @@ function nkAufgaben(s) {
     const m = z && z.art === "mieter" ? E.reduce((t, x) => t || (x.mv || []).find(y => y.id === z.id), null) : null;
     const k = z && z.art === "kosten" ? K.find(x => x.id === z.id) : null;
     if (z && ["einheit", "mieter", "kosten"].includes(z.art) && !(e || m || k)) return;
+    if (a.pruef === "erstattung") {
+      const r = k && nkErstattungsHinweis(k, O); if (!r) return;
+      out.push({ id: a.id, text: r.text, step: k.typ === "heizung" ? 2 : 3, ziel: z, auto: r.passt, erledigt: r.passt || !!a.erledigt });
+      return;
+    }
     const fertig = a.pruef === "flaeche" ? +(e && e.flaeche) > 0 : a.pruef === "energieart" ? !!(k && k.energieart) : a.pruef === "mieter" ? !!(m && String(m.mieter || "").trim()) : null;
     out.push({ id: a.id, text: a.text, step: a.step, ziel: z || null, auto: fertig !== null, erledigt: fertig !== null ? fertig : !!a.erledigt });
   });
   return out;
 }
 /* US-149: Aufgaben aufnehmen. Gleiche id (z. B. erneuter Import derselben Einheit) ersetzt den alten Eintrag. */
+/* US-154: Erfassten Betrag einer Kostenart den Zahlungen abzüglich Erstattungen laut Kontoauszug
+   gegenüberstellen. Ändert nichts. Rückgabe null (keine Erstattung) oder {passt, text}. Reine Funktion. */
+function nkErstattungsHinweis(k, objekt) {
+  const cent = v => Math.round((+v || 0) * 100), fmt = c => nkFmtBetrag(c / 100) + " €";
+  const E = (objekt.erstattungen || []).filter(e => e.kostenId === k.id); if (!E.length) return null;
+  const erst = E.reduce((s, e) => s + cent(e.betrag), 0), betrag = cent(k.betrag);
+  const gezahlt = (objekt.umsaetze || []).filter(u => u.pos && u.pos.art === "kosten" && u.pos.id === k.id).reduce((s, u) => s - cent(u.betrag), 0);
+  const passt = gezahlt > 0 && betrag === gezahlt - erst;
+  const kopf = "„" + (k.bez || "ohne Bezeichnung") + "“: Erstattung von " + fmt(erst) + " im Kontoauszug. ";
+  if (passt) return { passt, text: kopf + "Der erfasste Betrag berücksichtigt sie bereits" };
+  const vergleich = gezahlt > 0 ? "Erfasst sind " + fmt(betrag) + ", gezahlt abzüglich Erstattung " + fmt(gezahlt - erst) + ". " : "Erfasst sind " + fmt(betrag) + ". ";
+  const alt = E.some(e => e.alt) && (!gezahlt || betrag > gezahlt) ? "Eine frühere Version hat die Erstattung vermutlich dazugezählt. " : "";
+  return { passt, text: kopf + vergleich + alt + "Prüfen, welcher Betrag laut Rechnung stimmt" };
+}
 function nkAufgabenErgaenzen(liste, neue) {
   const ids = new Set((neue || []).map(a => a.id));
   return (liste || []).filter(a => !ids.has(a.id)).concat(neue || []);
@@ -1074,6 +1093,7 @@ function nkVorjahrUebernehmen(src) {
   const altBis = o.bis;
   const objekt = Object.assign({}, o, { von: nkPlusJahr(o.von), bis: nkPlusJahr(o.bis), freigeschaltet: false }); /* US-40: Folgejahr ist eine eigene Abrechnung -> nicht mitfreigeschaltet */
   delete objekt.umsaetze; /* US-150: Buchungen gehören zu ihrem Jahr */
+  delete objekt.erstattungen; /* US-154 */
   delete objekt.aufgaben; /* US-149: Aufgaben gehören zur Abrechnung, in der sie entstanden sind */
   const einheiten = (s.einheiten || []).map(e => {
     const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis >= altBis);
@@ -1987,7 +2007,8 @@ function nkImportPlan(buchungen, regeln, opts) {
   opts = opts || {};
   const bekannt = nkSchonUebernommen(buchungen, opts.gesehen);
   const vorhanden = new Set(opts.kostenBez || []);
-  const kostenMap = {}, zahlungen = [], ausgaben = [], neueKosten = new Set(), fps = [];
+  const kostenMap = {}, zahlungen = [], ausgaben = [], erstattungen = [], neueKosten = new Set(), fps = [];
+  const gemerkt = new Map(); (opts.erstattungen || []).forEach(e => gemerkt.set(e.fp, (gemerkt.get(e.fp) || 0) + 1));
   let ignoriert = 0, offen = 0;
   (buchungen || []).forEach((b, i) => {
     const ziel = nkMatchRegel(b, regeln);
@@ -1995,6 +2016,15 @@ function nkImportPlan(buchungen, regeln, opts) {
     if (ziel.art === "ignorieren" || ziel.art === "privat") { ignoriert++; return; }
     const fp = nkUmsatzFingerprint(b);
     const schon = bekannt[i];
+    /* US-154: Eine Gutschrift ändert nie Kosten oder Ausgaben (der Kostenreiter ist maßgeblich), sie wird nur
+       gemeldet. alt = vor US-154 übernommen und dabei vermutlich zum Betrag addiert. */
+    if (+b.betrag > 0 && (ziel.art === "kosten" || ziel.art === "ausgabe")) {
+      const n = gemerkt.get(fp) || 0;
+      if (schon && n) { gemerkt.set(fp, n - 1); return; }
+      erstattungen.push({ fp, art: ziel.art, bez: ziel.bez || "", betrag: +b.betrag, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", alt: schon });
+      if (!schon) fps.push(fp);
+      return;
+    }
     if (ziel.art === "kosten") {
       const bez = ziel.bez;
       /* Dedupe: schon übernommene Buchung überspringen – ABER nur, wenn die Kostenart noch
@@ -2024,7 +2054,7 @@ function nkImportPlan(buchungen, regeln, opts) {
       fps.push(fp);
     }
   });
-  return { kosten: Object.values(kostenMap), zahlungen: zahlungen, ausgaben: ausgaben, neueKosten: [...neueKosten], ignoriert: ignoriert, offen: offen, bekannt: bekannt.filter(Boolean).length, fingerprints: fps };
+  return { kosten: Object.values(kostenMap), zahlungen: zahlungen, ausgaben: ausgaben, erstattungen: erstattungen, neueKosten: [...neueKosten], ignoriert: ignoriert, offen: offen, bekannt: bekannt.filter(Boolean).length, fingerprints: fps };
 }
 
 /* US-40: Freischaltung des versandfertigen PDFs – Stufe 1 (serverlos). Der Code ist deterministisch
@@ -2692,6 +2722,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkBelegeZuUmsaetzen,
     nkBelegListe,
     nkUmsaetzeErgaenzen,
+    nkErstattungsHinweis,
     nkSteuerListe,
     nkRegelKostenartUmbenennen,
     nkMitHerkunft,

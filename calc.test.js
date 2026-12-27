@@ -2795,3 +2795,28 @@ test("US-152: überschneidende Kontoauszüge zählen nichts doppelt und verliere
   const p3 = calc.nkImportPlan([b("01"), b("15"), b("15"), b("20")], r, { gesehen: p1.fingerprints.concat(p2.fingerprints), kostenBez: ["Steuer"] });
   assert.deepEqual([p3.kosten.length, p3.bekannt], [0, 4]);
 });
+
+test("US-154: Erstattung ändert keine Kosten, sondern wird gemeldet", () => {
+  const r = [{ typ: "name", schluessel: "stadtwerke", ziel: { art: "kosten", bez: "Strom" } }, { typ: "name", schluessel: "dach", ziel: { art: "ausgabe" } }];
+  const b = (tag, betrag, name) => ({ datum: "2025-03-" + tag, buchungstag: tag + ".03.2025", name: name || "Stadtwerke", zweck: "Z" + tag, betrag });
+  const B = [b("01", -700), b("02", -500), b("20", 150), b("21", 80, "Dach")];
+  const p = calc.nkImportPlan(B, r, { kostenBez: ["Strom"] });
+  assert.deepEqual([p.kosten, p.ausgaben.length], [[{ bez: "Strom", summe: 1200, anzahl: 2 }], 0]);
+  assert.deepEqual(p.erstattungen.map(e => [e.art, e.betrag, e.alt]), [["kosten", 150, false], ["ausgabe", 80, false]]);
+  assert.equal(calc.nkImportPlan(B, r, { kostenBez: ["Strom"], gesehen: p.fingerprints, erstattungen: p.erstattungen }).erstattungen.length, 0);
+  assert.deepEqual(calc.nkImportPlan(B, r, { kostenBez: ["Strom"], gesehen: p.fingerprints }).erstattungen.map(e => e.alt), [true, true]);
+  assert.deepEqual(calc.nkImportPlan([b("20", 150)], r, {}).neueKosten, []);
+});
+
+test("US-154: Aufgabe stellt erfassten Betrag und Kontoauszug gegenüber", () => {
+  const s = (betrag, extra) => ({ kosten: [{ id: 1, bez: "Strom", betrag }], objekt: Object.assign({
+    umsaetze: [{ betrag: -1200, pos: { art: "kosten", id: 1 } }], erstattungen: [{ kostenId: 1, betrag: 150 }],
+    aufgaben: [{ id: "e", text: "", step: 3, ziel: { art: "kosten", id: 1 }, pruef: "erstattung" }] }, extra) });
+  const a = calc.nkAufgaben(s(1200))[0];
+  assert.match(a.text, /Erstattung von 150,00 €.*Erfasst sind 1\.200,00 €, gezahlt abzüglich Erstattung 1\.050,00 €/);
+  assert.deepEqual([a.erledigt, a.auto], [false, false]);
+  assert.deepEqual([calc.nkAufgaben(s(1050))[0].erledigt, calc.nkAufgaben(s(1050))[0].auto], [true, true]);
+  assert.match(calc.nkAufgaben(s(1350, { erstattungen: [{ kostenId: 1, betrag: 150, alt: true }] }))[0].text, /vermutlich dazugezählt/);
+  assert.equal(calc.nkAufgaben(s(1200, { erstattungen: [] })).length, 0);
+  assert.equal(calc.nkVorjahrUebernehmen(s(1200)).objekt.erstattungen, undefined);
+});

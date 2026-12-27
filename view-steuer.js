@@ -5,10 +5,10 @@ function steuerJahr(liste){ const j=ui.steuerJahr; return (j && liste.jahre.incl
 function setSteuerJahr(v){ ui.steuerJahr=v; renderJahresliste(); }
 function setSteuerNurOffen(v){ ui.steuerNurOffen=!!v; renderJahresliste(); }
 function _steuerAuswahl(){ const l=nkSteuerListe(state, objektJahr(snapshot())), jahr=steuerJahr(l);
-  return { l:l, jahr:jahr, zeilen:l.zeilen.filter(z=>z.jahr===jahr), ohne:l.ohneBuchung.filter(b=>!b.jahr || String(b.jahr)===jahr) }; }
+  return { l:l, jahr:jahr, zeilen:l.zeilen.filter(z=>z.jahr===jahr), ohne:l.ohneBuchung.filter(b=>!b.jahr || String(b.jahr)===jahr), erst:(state.objekt.erstattungen||[]).filter(e=>String(e.datum).slice(0,4)===jahr) }; }
 function renderJahresliste(){
   const box=document.getElementById('jahresliste_inhalt'); if(!box) return;
-  const { l, jahr, zeilen, ohne }=_steuerAuswahl();
+  const { l, jahr, zeilen, ohne, erst }=_steuerAuswahl();
   document.getElementById('jahresliste_jahr').textContent=jahr;
   if(!l.zeilen.length){
     box.innerHTML='<p class="hint">Hier erscheint nach dem Einlesen des Kontoauszugs jede Abbuchung mit der Angabe, ob ihr Beleg abgelegt ist. Hast du den Kontoauszug schon früher importiert, lies ihn einmal erneut ein: Bereits übernommene Beträge werden dabei nicht noch einmal gezählt.</p>'+
@@ -38,6 +38,8 @@ function renderJahresliste(){
       :'<p class="hint">'+(zeilen.length?'Alles erledigt: Zu jeder Buchung liegt ein Beleg vor oder es ist keiner nötig.':'Keine Buchungen in diesem Jahr.')+'</p>')+
     (ohne.length?'<details class="st-ohne"><summary>Belege ohne Buchung ('+ohne.length+')</summary><p class="hint">Zum Beispiel bar bezahlt oder über ein anderes Konto. Gehört ein Beleg doch zu einer Buchung, ordne ihn dort über „Mehr …“ zu.</p>'+
       ohne.map(b=>'<div class="st-ohne-zeile"><span>'+esc(b.dateiname)+' <span class="muted">'+esc(b.bez)+'</span></span><span>'+(b.betrag!==''?eur(+b.betrag||0):'ohne Betrag')+'</span></div>').join('')+'</details>':'')+
+    (erst.length?'<details class="st-ohne"><summary>Erstattungen ('+erst.length+') · '+eur(erst.reduce((s,e)=>s+e.betrag,0))+'</summary><p class="hint">In den Summen oben und bei den Kosten nicht abgezogen.</p>'+
+      erst.map(e=>'<div class="st-ohne-zeile"><span>'+fmtDatum(e.datum)+' '+esc(e.name||'(ohne Name)')+' <span class="muted">'+esc(e.zweck)+'</span></span><span>'+eur(e.betrag)+'</span></div>').join('')+'</details>':'')+
     '<p class="hint">Maßgeblich ist zunächst das Buchungsdatum. Welchem Steuerjahr Zahlungen rund um den Jahreswechsel zuzurechnen sind, klärst du mit dem Steuerberater; das Jahr änderst du über „Mehr …“.</p>';
 }
 function _umsatzMenue(z, l){
@@ -72,6 +74,7 @@ function umsatzPrivat(z){
   if(!confirm((weg.length===1?'Diese Buchung':'Alle '+weg.length+' Buchungen')+' von „'+(z.u.name||'ohne Name')+'“ als privat entfernen?\n\nKünftige Kontoauszüge behandeln diesen Empfänger ebenfalls als privat. Beim Import kannst du das wieder ändern.'+
     (inKosten.length?'\n\nAchtung: Der bereits übernommene Betrag bei „'+inKosten.join('“, „')+'“ bleibt stehen. Bitte dort anpassen.':''))) return;
   store.setObjektFeld('importRegeln', regeln);
+  store.setObjektFeld('erstattungen', (state.objekt.erstattungen||[]).filter(e=>(nkMatchRegel(e, regeln)||{}).art!=='privat'));
   const ids=weg.map(x=>x.u.id); store.setObjektFeld('umsaetze', state.objekt.umsaetze.filter(u=>!ids.includes(u.id)));
 }
 function steuerBelegOeffnen(id){
@@ -111,7 +114,7 @@ function umsatzGleicheAnbieten(id, key){
 }
 async function exportJahresliste(){
   if(!(await ensureXlsxLib())) return;
-  const XL=window.XLSX, { jahr, zeilen, ohne }=_steuerAuswahl(), wb=XL.utils.book_new();
+  const XL=window.XLSX, { jahr, zeilen, ohne, erst }=_steuerAuswahl(), wb=XL.utils.book_new();
   const T={ beleg:'Beleg vorhanden', pruefen:'Beleg prüfen', fehlt:'Beleg fehlt', ohne:'kein Beleg nötig' };
   const ws=XL.utils.aoa_to_sheet([['Buchungsdatum','Empfänger','Verwendungszweck','Betrag (€)','Zuordnung','Beleg-Status','Belegdatei','Steuerjahr']].concat(
     zeilen.map(z=>[fmtDatum(z.u.datum), z.u.name||'', z.u.zweck||'', Math.abs(z.u.betrag), z.bez||'', T[z.status], z.beleg&&z.status!=='ohne'?z.beleg.dateiname:'', +z.jahr||z.jahr]), [['Summe','','',null]]));
@@ -120,5 +123,6 @@ async function exportJahresliste(){
   XL.utils.book_append_sheet(wb, ws, 'Ausgaben '+jahr);
   const w2=XL.utils.aoa_to_sheet([['Belegdatum','Lieferant','Betrag (€)','Zuordnung','Belegdatei']].concat(ohne.map(b=>[fmtDatum(b.belegdatum), b.lieferant, b.betrag===''?'':+b.betrag, b.bez, b.dateiname])));
   w2['!cols']=[12,32,12,24,48].map(w=>({wch:w})); XL.utils.book_append_sheet(wb, w2, 'Belege ohne Buchung');
+  if(erst.length){ const w3=XL.utils.aoa_to_sheet([['Buchungsdatum','Von','Verwendungszweck','Betrag (€)','Zuordnung']].concat(erst.map(e=>[fmtDatum(e.datum), e.name, e.zweck, e.betrag, e.bez||'Sonstige Ausgabe']))); w3['!cols']=[12,32,46,12,24].map(w=>({wch:w})); XL.utils.book_append_sheet(wb, w3, 'Erstattungen'); }
   XL.writeFile(wb, 'Ausgaben-'+jahr+'-'+String(state.objekt.name||'Objekt').replace(/[^\wäöüÄÖÜß-]+/g,'-')+'.xlsx');
 }
