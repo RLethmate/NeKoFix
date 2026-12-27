@@ -1954,6 +1954,27 @@ function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben) {
 /* US-150: Jahresliste auswerten. Je Buchung {u, status, beleg, manuell, pos, bez, jahr} mit status
    "beleg" | "pruefen" | "fehlt" | "ohne"; dazu Belege ohne Buchung und die vorkommenden Jahre.
    Von Hand gesetzte Zuordnungen (u.belege) gehen dem automatischen Abgleich vor. Reine Funktion. */
+/* US-157: Betragsabgleich für von Hand zugeordnete Belege. Buchungen und Belege, die zusammenhängen (ein
+   Bescheid für vier Abschläge, zwei Belege für eine Zahlung), werden gemeinsam verglichen. Je Buchung
+   {belege, buchungen, summeBelege, summeBuchungen, differenz}; differenz = Belege − Buchungen in Euro,
+   null, wenn bei einem Beleg kein Betrag erfasst ist. Ohne Handzuordnung kein Eintrag. */
+function nkBelegDifferenzen(U, L, fest, auto) {
+  const cent = v => Math.round((+v || 0) * 100), out = {}, fertig = new Set();
+  const von = U.map((u, i) => u.ohneBeleg ? [] : fest[i].length ? fest[i] : (auto[i] && auto[i].sicher ? [auto[i].beleg] : []));
+  U.forEach((u, start) => {
+    if (fertig.has(start) || !von[start].length || !fest[start].length) return;
+    const bu = new Set([start]), be = new Set(); let n = -1;
+    while (n !== bu.size + be.size) {
+      n = bu.size + be.size;
+      bu.forEach(i => von[i].forEach(j => be.add(j)));
+      von.forEach((js, i) => { if (js.some(j => be.has(j))) bu.add(i); });
+    }
+    const js = [...be], is = [...bu], sBe = js.reduce((t, j) => t + cent(L[j].betrag), 0), sBu = -is.reduce((t, i) => t + cent(U[i].betrag), 0);
+    const e = { belege: js.length, buchungen: is.length, summeBelege: sBe / 100, summeBuchungen: sBu / 100, differenz: js.some(j => !cent(L[j].betrag)) ? null : (sBe - sBu) / 100 };
+    is.forEach(i => { fertig.add(i); if (fest[i].length) out[i] = e; });
+  });
+  return out;
+}
 function nkSteuerListe(s, objektJahr) {
   const O = s.objekt || {}, U = O.umsaetze || [], L = nkBelegListe(s.kosten, s.ausgaben);
   const fest = U.map(u => (u.belege || []).map(k => L.findIndex(l => l.key === k)).filter(j => j >= 0));
@@ -1967,7 +1988,7 @@ function nkSteuerListe(s, objektJahr) {
     const sperre = new Set([].concat(...abweichend.map(i => fest[i])).filter(j => auto.filter(a => a && a.beleg === j).length < 2));
     auto = abgleich(new Set(abweichend), sperre);
   }
-  const benutzt = new Set();
+  const benutzt = new Set(), abgl = nkBelegDifferenzen(U, L, fest, auto);
   const zeilen = U.map((u, i) => {
     const manuell = fest[i].length > 0, j = manuell ? fest[i][0] : (auto[i] ? auto[i].beleg : -1), beleg = j >= 0 ? L[j] : null;
     if (!u.ohneBeleg) { fest[i].forEach(x => benutzt.add(x)); if (j >= 0) benutzt.add(j); }
@@ -1976,7 +1997,7 @@ function nkSteuerListe(s, objektJahr) {
     if (!pos && beleg && (manuell || auto[i].sicher)) pos = { art: beleg.art, id: beleg.posId };
     const p = finde(pos);
     const jahr = String((pos && pos.art === "ausgabe" && p && p.zurechnungsjahr) || u.jahr || "");
-    return { u, status: u.ohneBeleg ? "ohne" : manuell ? "beleg" : !beleg ? "fehlt" : auto[i].sicher ? "beleg" : "pruefen", beleg, manuell, pos, bez: p ? p.bez || "" : "", jahr };
+    return { u, status: u.ohneBeleg ? "ohne" : manuell ? "beleg" : !beleg ? "fehlt" : auto[i].sicher ? "beleg" : "pruefen", beleg, manuell, pos, bez: p ? p.bez || "" : "", jahr, abgleich: abgl[i] || null };
   }).sort((a, b) => String(b.u.datum).localeCompare(String(a.u.datum)) || a.u.id - b.u.id);
   const jahre = [...new Set(zeilen.map(z => z.jahr).concat(objektJahr ? [String(objektJahr)] : []).filter(Boolean))].sort().reverse();
   return { zeilen, belege: L, ohneBuchung: L.filter((l, j) => !benutzt.has(j)), jahre };
@@ -2748,7 +2769,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkErstattungsHinweis,
     nkObjektFarben,
     nkKontoPruefung,
-    nkSteuerListe,
+    nkBelegDifferenzen, nkSteuerListe,
     nkRegelKostenartUmbenennen,
     nkMitHerkunft,
     nkHerkunftTrennen,

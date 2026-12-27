@@ -145,7 +145,7 @@ function uebernehmeUmsaetze(){
   store.setObjektFeld('importGesehen', (state.objekt.importGesehen||[]).concat(plan.fingerprints));
   if(ui.csvAutoProtokoll) exportUmsatzProtokoll(); /* US-108: Prüfprotokoll auf Wunsch direkt öffnen (vor dem Schließen, solange die Daten noch da sind) */
   closeUmsatzReview(); renderAll();
-  if(plan.kosten.length || (plan.erstattungen.length && !plan.zahlungen.length)) go(3); else if(plan.zahlungen.length) go(6); else go(11); /* US-87/88: nach der Übernahme zum betroffenen Reiter (Kosten=3 bzw. Zahlungen=6; go(2) war ein Altstand von vor dem Heizung/Kosten-Reitertausch aus US-91) */
+  go(ui.current); /* US-157: im aktuellen Reiter bleiben; die Meldung nennt, was übernommen wurde */
   alert((teile.length?('Übernommen: '+teile.join(' und ')+'.'):'')
     +(plan.bekannt?(' '+plan.bekannt+' Buchung(en) waren schon früher übernommen und wurden übersprungen.'):'')
     +(gemerkt.neu?(' '+gemerkt.neu+' Ausgabe(n) stehen jetzt in der Jahresliste unter „Steuer & Belege“.'):'')
