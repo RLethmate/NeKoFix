@@ -1577,30 +1577,6 @@ test("nkBelegStatus: kein Beleg / ein Beleg reicht / mehrere brauchen die Schlus
   assert.equal(calc.nkBelegStatus([{ dateiname: "a.pdf" }, { dateiname: "b.pdf" }]), "unvollstaendig"); // Teilzahlungen ohne Schlussrechnung
   assert.equal(calc.nkBelegStatus([{ dateiname: "a.pdf" }, { dateiname: "b.pdf", schlussrechnung: true }]), "vollstaendig");
 });
-test("nkBelegChecklist / nkBelegFortschritt: Kosten + Ausgaben zusammengeführt, Heizblöcke ausgeschlossen, Index bleibt trotz Filter erhalten (US-131 + Reiter-Split 2026-07-31)", () => {
-  const kosten = [
-    { id: 1, bez: "Grundsteuer", betrag: 1200, belege: [{ dateiname: "x" }], verfuegbar: "vorhanden" },
-    { id: 2, bez: "Heizung (Erdgas)", typ: "heizung", betrag: 3600, belege: [{ dateiname: "x" }] }, // ausgeschlossen, mitten im Array
-    { id: 3, bez: "Wasser", betrag: 800 }, // kein Beleg, Ampel-Default "fehlt"
-  ];
-  const ausgaben = [
-    { id: 10, bez: "Wärmepumpe", betrag: 8500, herkunft: "csv", belege: [{ dateiname: "a" }, { dateiname: "b" }], verfuegbar: "vorhanden" },
-  ];
-  const items = calc.nkBelegChecklist(kosten, ausgaben);
-  assert.equal(items.length, 3); // Heizblock nicht dabei
-  assert.deepEqual(items.map(i => i.art), ["kosten", "kosten", "ausgabe"]);
-  assert.equal(items[0].idx, 0); // Grundsteuer bleibt Original-Index 0
-  assert.equal(items[1].idx, 2); // Wasser ist im ORIGINAL-Array Index 2, nicht 1 - der Heizung-Filter darf das nicht verschieben
-  assert.equal(items[0].status, "vollstaendig");
-  assert.equal(items[0].verfuegbar, "vorhanden");
-  assert.equal(items[0].herkunft, "manuell"); // kein Feld gesetzt -> Default
-  assert.equal(items[1].status, "kein_beleg");
-  assert.equal(items[1].verfuegbar, "fehlt"); // Ampel-Default, vereinheitlicht mit Ausgaben
-  assert.equal(items[2].status, "unvollstaendig"); // 2 Belege, keine Schlussrechnung markiert
-  assert.equal(items[2].verfuegbar, "vorhanden");
-  assert.equal(items[2].herkunft, "csv");
-  assert.deepEqual(calc.nkBelegFortschritt(items), { gesamt: 3, fertig: 2 }); // zählt "vorhanden", nicht "vollstaendig"
-});
 test("nkBelegDuplikat: findet inhaltsgleiche Datei über Kosten und Ausgaben hinweg (US-131-Feedback)", () => {
   const kosten = [{ id: 1, bez: "Grundsteuer", belege: [{ dateiname: "25-1.pdf", hash: "abc" }] }];
   const ausgaben = [{ id: 10, bez: "Wärmepumpe", belege: [{ dateiname: "25-10.pdf", hash: "def" }] }];
@@ -2868,4 +2844,63 @@ test("US-157: Position gegen Belegsumme; freier Beleg mit anderem Betrag als Vor
   const l = () => Object.fromEntries(calc.nkSteuerListe(s, "2025").zeilen.map(z => [z.u.id, z.vorschlag ? z.vorschlag.key : null]));
   assert.deepEqual(l(), { 1: null, 2: "h", 3: null });
   s.objekt.umsaetze[1].belege = ["h"]; assert.deepEqual(l(), { 1: null, 2: null, 3: null });
+});
+
+/* ---------- US-160: Ausgaben und Belege in einer Liste ---------- */
+const jg160 = (jahr, mehr, objekt) => Object.assign({ objekt: Object.assign({ id: 1, name: "Haus A", addr: "Weg 1", von: jahr + "-01-01", bis: jahr + "-12-31" }, objekt), kosten: [], ausgaben: [] }, mehr);
+const u160 = (id, datum, betrag, mehr) => Object.assign({ id, datum, betrag: -betrag, name: "Firma " + id, zweck: "Z" + id, iban: "", jahr: datum.slice(0, 4) }, mehr);
+const l160 = (ds, opt) => calc.nkAusgabenListe(ds.map((d, j) => ({ j, jahr: calc.nkObjektJahr(d), d })), opt);
+test("US-160: Jahre mit abweichendem Beginn", () => {
+  assert.equal(calc.nkJahrVon("2026-03-31", 4), 2025); assert.equal(calc.nkJahrVon("2026-04-01", 4), 2026); assert.equal(calc.nkJahrVon("", 1), null);
+  assert.equal(calc.nkJahrName(2025, 1), "2025"); assert.equal(calc.nkJahrName(1999, 4), "1999/00");
+  assert.deepEqual(calc.nkJahrZeitraum(2025, 4), { von: "2025-04-01", bis: "2026-03-31", folgeVon: "2026-04-01", folgeBis: "2026-04-30" });
+  assert.deepEqual(calc.nkJahrZeitraum(2025, 1), { von: "2025-01-01", bis: "2025-12-31", folgeVon: "2026-01-01", folgeBis: "2026-01-31" });
+  assert.equal(calc.nkJahrZeitraum(2027, 3).bis, "2028-02-29");
+});
+test("US-160: Jahrgänge desselben Objekts, fremde mit gleicher ID nicht", () => {
+  const O = [jg160(2026), jg160(2025), jg160(2025, {}, { name: "Haus B", addr: "Allee 9" }), jg160(2024, {}, { id: 7 }), jg160(2023, {}, { name: "umbenannt" }), jg160(2025, {}, { id: 8 }), null];
+  assert.deepEqual(calc.nkJahrgaengeDesObjekts(O, 1).map(x => x.j), [4, 3, 1, 0]);
+  assert.deepEqual(calc.nkJahrgaengeDesObjekts(O, 5).filter(x => x.jahr === "2025").map(x => x.j), [5]);
+  assert.deepEqual(calc.nkJahrgaengeDesObjekts([], 0), []);
+});
+test("US-160: jede Ausgabe steht einmal, auch bar, Heizung und Jahrgangs-Doppel", () => {
+  const gleich = { name: "Stadt", zweck: "Grundsteuer", iban: "DE1" };
+  const a = jg160(2025, { kosten: [{ id: 5, bez: "Grundsteuer", betrag: 100 }, { id: 6, bez: "Heizung", typ: "heizung", betrag: 900 }, { id: 7, bez: "Leer", betrag: 0 }, { id: 8, bez: "Vorbelegt", betrag: 70, vorjahr: true }],
+    ausgaben: [{ id: 9, bez: "Farbe", betrag: 48.9, datum: "2025-05-07", zurechnungsjahr: "2025", belege: [{ dateiname: "f.pdf", hash: "f" }] }, { id: 10, bez: "Dach", betrag: 500, datum: "2025-06-01", zurechnungsjahr: "2025" }] },
+    { umsaetze: [u160(1, "2025-02-01", 100, Object.assign({ pos: { art: "kosten", id: 5 } }, gleich)), u160(2, "2025-06-01", 500, { pos: { art: "ausgabe", id: 10 } }), u160(3, "2026-01-10", 30, { nurListe: true, pos: { art: "kosten", id: 5 }, name: "Stadt", zweck: "Januar" })] });
+  const b = jg160(2026, { kosten: [{ id: 5, bez: "Grundsteuer", betrag: 30 }] }, { umsaetze: [u160(1, "2026-01-10", 30, { pos: { art: "kosten", id: 5 }, name: "Stadt", zweck: "Januar" }), u160(2, "2026-01-10", 30, { pos: { art: "kosten", id: 5 }, name: "Stadt", zweck: "Januar" })] });
+  const l = l160([a, b]);
+  assert.deepEqual(l.zeilen.map(z => z.key).sort(), ["ausgabe:0:9", "kosten:0:6", "umsatz:0:1", "umsatz:0:2", "umsatz:1:1", "umsatz:1:2"]);
+  const s = calc.nkAusgabenAuswahl(l, { art: "steuer", jahr: 2025 });
+  assert.deepEqual(s.summen, { gesamt: 648.9, beleg: 48.9, pruefen: 0, fehlt: 600, ohne: 0 });
+  /* Heizung steckt vermutlich in einer Buchung: erst nach Bestätigung zählen; ohne Kontoauszug sofort */
+  assert.deepEqual(s.ungezaehlt.map(z => z.key), ["kosten:0:6"]); a.kosten[1].extraGezahlt = true;
+  assert.equal(calc.nkAusgabenAuswahl(l160([a, b]), { art: "steuer", jahr: 2025 }).summen.gesamt, 1548.9); delete a.kosten[1].extraGezahlt;
+  assert.equal(calc.nkAusgabenAuswahl(l160([jg160(2025, { kosten: a.kosten })]), { art: "alles" }).summen.gesamt, 1000);
+  assert.equal(calc.nkAusgabenAuswahl(l, { art: "alles" }).summen.gesamt, 708.9);
+  assert.deepEqual(s.folge.map(z => z.key), ["umsatz:1:1", "umsatz:1:2"]); assert.equal(s.folgeSumme, 60);
+  /* 2026 sind 60 gezahlt, 30 erfasst; 2025 passt, weil die Januarzahlung dort nur in der Liste steht */
+  assert.deepEqual(l.kostenAbgleich.map(x => [x.jahr, x.erfasst, x.gezahlt]), [["2026", 30, 60]]);
+});
+test("US-160: Steuerjahr nach Zahlung mit Versatz, Abrechnung nach Leistung", () => {
+  const d = jg160(2025, { ausgaben: [{ id: 4, bez: "Rechnung", betrag: 80, datum: "2026-01-05", zurechnungsjahr: "2025" }] }, { umsaetze: [u160(1, "2026-01-08", 185, { leistung: "2025-12-31" }), u160(2, "2026-01-02", 12.5, { jahr: "2025" }), u160(3, "2026-02-01", 5)] });
+  const w = (opt, art) => l160([d], opt).zeilen.reduce((o, z) => Object.assign(o, { [z.key]: z[art] }), {});
+  assert.deepEqual(w({}, "steuer"), { "umsatz:0:1": 2026, "umsatz:0:2": 2025, "umsatz:0:3": 2026, "ausgabe:0:4": 2025 });
+  assert.deepEqual(w({}, "abr"), { "umsatz:0:1": 2025, "umsatz:0:2": 2026, "umsatz:0:3": 2026, "ausgabe:0:4": 2026 });
+  assert.deepEqual(w({ steuerEnde: 3 }, "steuer"), { "umsatz:0:1": 2025, "umsatz:0:2": 2024, "umsatz:0:3": 2025, "ausgabe:0:4": 2024 });
+  assert.deepEqual(calc.nkAusgabenAuswahl(l160([d]), { art: "steuer", jahr: 2025 }).folge.map(z => z.key), ["umsatz:0:1"]);
+});
+test("US-160: Beleg aus dem anderen Jahrgang, Differenz und nur offene", () => {
+  const a = jg160(2025, { ausgaben: [{ id: 1, bez: "Wartung", betrag: 185, dienstleister: "Heizbau GmbH", datum: "2025-12-20", zurechnungsjahr: "2025", belege: [{ dateiname: "w.pdf", hash: "w", betrag: 185, lieferant: "Heizbau GmbH", belegdatum: "2025-12-20" }] }] });
+  const b = jg160(2026, { kosten: [{ id: 2, bez: "Garten", betrag: 100, belege: [{ dateiname: "g.pdf", hash: "g", betrag: 90, lieferant: "Grün" }] }] }, { umsaetze: [u160(1, "2026-01-08", 185, { name: "Heizbau GmbH" }), u160(2, "2026-03-01", 100, { name: "Grün", belege: ["g"], pos: { art: "kosten", id: 2 } }), u160(3, "2026-04-01", 9, { ohneBeleg: true })] });
+  const l = l160([a, b]), z = k => l.zeilen.find(x => x.key === k);
+  assert.equal(l.zeilen.length, 3); assert.equal(z("umsatz:1:1").status, "beleg"); assert.equal(z("umsatz:1:1").belege[0].j, 0); assert.deepEqual(z("umsatz:1:1").pos, { art: "ausgabe", j: 0, id: 1 });
+  assert.equal(z("umsatz:1:2").status, "pruefen"); assert.equal(z("umsatz:1:2").differenzOffen, true); assert.equal(z("umsatz:1:3").status, "ohne");
+  assert.deepEqual(calc.nkAusgabenAuswahl(l, { art: "alles", nurOffen: true }).zeilen.map(x => x.key), ["umsatz:1:2"]);
+});
+test("US-160: nurListe bei der Übernahme setzen und lösen", () => {
+  const r = [{ schluessel: "firma", typ: "name", ziel: { art: "kosten", bez: "Garten" } }], b = [{ datum: "2026-01-10", betrag: -30, name: "Firma", zweck: "x" }], K = [{ id: 1, bez: "Garten" }];
+  const e = calc.nkUmsaetzeErgaenzen([], b, r, K, [], () => true).liste; assert.equal(e[0].nurListe, true);
+  assert.equal(calc.nkUmsaetzeErgaenzen(e, b, r, K, []).liste[0].nurListe, true);
+  assert.equal("nurListe" in calc.nkUmsaetzeErgaenzen(e, b, r, K, [], () => false).liste[0], false);
 });

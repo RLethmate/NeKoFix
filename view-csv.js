@@ -30,7 +30,7 @@ function umsatzWertZiel(val){ if(val==='ignorieren'||val==='privat') return {art
 function umsatzZielSelect(b, i){
   const sel=umsatzZielWert(nkMatchRegel(b, state.objekt.importRegeln||[]));
   const opt=(v,t)=>'<option value="'+esc(v)+'"'+(sel===v?' selected':'')+'>'+esc(t)+'</option>';
-  let h='<select class="csv-ziel" onchange="setUmsatzZiel('+i+',this.value)">'+opt('','— nicht zugeordnet —')+opt('privat','Privat (nicht speichern)')+opt('ignorieren','Nicht abrechnen'+(b.betrag<0?' (nur Jahresliste)':''))+opt('ausgabe','Sonstige Ausgabe (nicht umlagefähig)');
+  let h='<select class="csv-ziel" onchange="setUmsatzZiel('+i+',this.value)">'+opt('','— nicht zugeordnet —')+opt('privat','Privat (nicht speichern)')+opt('ignorieren','Nicht abrechnen'+(b.betrag<0?' (nur Liste)':''))+opt('ausgabe','Sonstige Ausgabe (nicht umlagefähig)');
   const mv=[]; (state.einheiten||[]).forEach(e=>(e.mv||[]).forEach(m=>mv.push(opt('mieter:'+e.id+':'+m.id, e.name+' · '+(m.mieter||'')))));
   if(mv.length) h+='<optgroup label="Mieter">'+mv.join('')+'</optgroup>';
   /* Kostenarten: bestehende + bereits per Regel angelegte Bezeichnungen (damit eine neue sichtbar bleibt) */
@@ -91,21 +91,36 @@ function erstattungenMerken(neue){
     .concat(liste.filter(e=>e.kostenId==null).map(e=>({ id:'erstattung-'+e.fp, step:e.art==='ausgabe'?11:3, erledigt:false,
       text:'Erstattung von '+eur(e.betrag)+' ('+(e.name||'ohne Name')+', '+fmtDatum(e.datum)+'): Es wurde nichts verrechnet. Prüfen, ob '+(e.art==='ausgabe'?'eine Sonstige Ausgabe':'die Kostenart „'+e.bez+'“')+' anzupassen ist' }))));
 }
+/* US-160: Zahlungen für Kostenarten, die außerhalb des Abrechnungszeitraums liegen (Auszug über den Jahreswechsel),
+   nicht ungefragt zu den Kosten dieses Jahrgangs zählen. Rückgabe: Set der Buchungen, die nur in die Liste
+   kommen; null = Import abbrechen. */
+async function _nurFuerDieListe(){
+  const bs=ui.csvImport.buchungen, o=state.objekt, bekannt=nkSchonUebernommen(bs, o.importGesehen);
+  const ausserhalb=bs.filter((b,i)=>b.betrag<0 && !bekannt[i] && b.datum && o.von && o.bis && (b.datum<o.von||b.datum>o.bis) && (nkMatchRegel(b, o.importRegeln||[])||{}).art==='kosten');
+  const gemerkt=new Set((o.umsaetze||[]).filter(u=>u.nurListe).map(nkUmsatzKey));
+  if(!ausserhalb.length || ausserhalb.every(b=>gemerkt.has(nkUmsatzKey(b)))) return new Set(ausserhalb);
+  const n=ausserhalb.length, zr=fmtDatum(o.von)+' – '+fmtDatum(o.bis), wahl=await frageAuswahl('Zahlungen aus einem anderen Zeitraum',
+    (n===1?'Eine Zahlung':n+' Zahlungen')+' für Kostenarten ('+eur(ausserhalb.reduce((s,b)=>s-b.betrag,0))+') '+(n===1?'liegt':'liegen')+' außerhalb des Abrechnungszeitraums '+zr+'.\n\nIn der Liste „Steuer & Belege“ erscheinen sie in jedem Fall. Sollen sie auch zu den Kosten dieser Abrechnung zählen? Für die Kosten eines anderen Jahres liest du den Auszug später dort ein.',
+    [{wert:'liste',text:'Nein, nur in die Liste aufnehmen',haupt:true},{wert:'kosten',text:'Ja, zu den Kosten dieser Abrechnung zählen'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
+  return wahl==='abbruch' ? null : new Set(wahl==='liste'?ausserhalb:[]);
+}
 async function uebernehmeUmsaetze(){
   const konto=kontoPruefung();
   if(konto.art==='fremd' && !confirm('Das Konto '+kontoKurz()+' gehört bisher zu „'+konto.andere.join('“, „')+'“.\n\nWirklich in „'+konto.name+'“ importieren?')) return;
   if(konto.art==='neu' && !confirm('„'+konto.name+'“ nutzt bisher ein anderes Konto als '+kontoKurz()+'.\n\nTrotzdem in dieses Objekt importieren?')) return;
+  const nurListe=await _nurFuerDieListe(); if(nurListe===null || !ui.csvImport) return;
+  const fuerKosten=ui.csvImport.buchungen.filter(b=>!nurListe.has(b));
   const csvBelege=nkBelegListe(state.kosten, state.ausgaben);
-  let plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()) });
+  let plan=nkImportPlan(fuerKosten, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()) });
   /* US-150: früher übernommene Kostenart fehlt (gelöscht oder vor US-150 umbenannt) – nicht ungefragt erneut anlegen. */
   const wieder=plan.kosten.filter(k=>k.wieder).map(k=>k.bez);
   if(wieder.length){
     const wahl=await frageAuswahl(wieder.length===1?'Kostenart erneut anlegen?':'Kostenarten erneut anlegen?', 'Früher schon übernommen, steht aber nicht mehr unter diesem Namen in der Liste:\n\n'+wieder.join('\n')+'\n\nHast du nur den Namen geändert, wähle „Nein“. Sonst werden die Beträge doppelt gezählt.',
       [{wert:'umbenannt',text:'Nein, nur umbenannt: ohne sie importieren',haupt:true},{wert:'anlegen',text:'Ja, erneut anlegen und importieren'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
     if(wahl==='abbruch' || !ui.csvImport) return;
-    if(wahl==='umbenannt') plan=nkImportPlan(ui.csvImport.buchungen, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
+    if(wahl==='umbenannt') plan=nkImportPlan(fuerKosten, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
   }
-  const merken=()=>nkUmsaetzeErgaenzen(state.objekt.umsaetze, ui.csvImport.buchungen, state.objekt.importRegeln||[], state.kosten, state.ausgaben);
+  const merken=()=>nkUmsaetzeErgaenzen(state.objekt.umsaetze, ui.csvImport.buchungen, state.objekt.importRegeln||[], state.kosten, state.ausgaben, b=>nurListe.has(b));
   const vorab=merken();
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !vorab.neu && !vorab.entfernt){
     alert('Nichts zu übernehmen.'+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
@@ -144,7 +159,7 @@ async function uebernehmeUmsaetze(){
   erstattungenMerken(plan.erstattungen);
   const eigenIban=nkNormIban((ui.csvImport.konto||{}).iban); if(eigenIban && !(state.objekt.konten||[]).includes(eigenIban)) store.setObjektFeld('konten', (state.objekt.konten||[]).concat(eigenIban)); /* US-155 */
   const aufgId='csv-offen-'+ui.csvImport.dateiname;
-  if(gemerkt.offen) store.addAufgaben([{ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(gemerkt.offen===1?'fehlt':'fehlen')+' in der Jahresliste. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false }]);
+  if(gemerkt.offen) store.addAufgaben([{ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(gemerkt.offen===1?'fehlt':'fehlen')+' in der Liste „Steuer & Belege“. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false }]);
   else if((state.objekt.aufgaben||[]).some(a=>a.id===aufgId)) store.removeErledigteAufgaben([aufgId]);
   store.setObjektFeld('importGesehen', (state.objekt.importGesehen||[]).concat(plan.fingerprints));
   if(ui.csvAutoProtokoll) exportUmsatzProtokoll(); /* US-108: Prüfprotokoll auf Wunsch direkt öffnen (vor dem Schließen, solange die Daten noch da sind) */
@@ -152,8 +167,8 @@ async function uebernehmeUmsaetze(){
   go(ui.current); /* US-157: im aktuellen Reiter bleiben; die Meldung nennt, was übernommen wurde */
   alert((teile.length?('Übernommen: '+teile.join(' und ')+'.'):'')
     +(plan.bekannt?(' '+plan.bekannt+' Buchung(en) waren schon früher übernommen und wurden übersprungen.'):'')
-    +(gemerkt.neu?(' '+gemerkt.neu+' Ausgabe(n) stehen jetzt in der Jahresliste unter „Steuer & Belege“.'):'')
-    +(gemerkt.entfernt?(' '+gemerkt.entfernt+' private Buchung(en) wurden aus der Jahresliste entfernt.'):'')
+    +(gemerkt.neu?(' '+gemerkt.neu+' Ausgabe(n) stehen jetzt in der Liste unter „Steuer & Belege“.'):'')
+    +(gemerkt.entfernt?(' '+gemerkt.entfernt+' private Buchung(en) wurden aus der Liste entfernt.'):'')
     +(ausgUebersprungen?(' '+ausgUebersprungen+' sonstige Ausgabe(n) waren über ihren Beleg schon erfasst und wurden nicht doppelt angelegt.'):'')
     +(plan.erstattungen.length?('\n\n'+(plan.erstattungen.length===1?'Eine Erstattung':plan.erstattungen.length+' Erstattungen')+' erkannt. Die erfassten Kosten bleiben unverändert; was zu prüfen ist, steht links unter „Aufgaben“.'):'')
     +(plan.offen?(' '+plan.offen+' nicht zugeordnete Buchung(en) wurden NICHT übernommen.'):'')
@@ -237,7 +252,7 @@ function renderUmsatzReview(){
               : '<div class="csv-err">Keine Buchungen gefunden (Kopfzeile erkannt, aber keine Datenzeilen).</div>')+
     /* Ralf-Feedback 2026-07-30: Hinweistext über die volle Breite, Buttons in eigener Zeile darunter
        statt in einer gemeinsamen, dadurch zu schmal umbrechenden Zeile. */
-    '<div class="csv-foot"><span class="csv-note">Zuordnungen werden als Regel am Objekt gemerkt (IBAN bzw. Name) und beim nächsten Import automatisch vorgeschlagen. „Importieren" übernimmt: Kosten je Kostenart summiert (neue werden angelegt – Name/Rubrik später im Reiter „Kosten"), Zahlungseingänge als „erhalten" je Mieter/Monat. Zugeordnete Ausgaben erscheinen außerdem in der Jahresliste unter „Steuer &amp; Belege“, auch „Nicht abrechnen“; „Privat“ wird nicht gespeichert, nur der Empfänger als Regel. Eine Zuordnung gilt immer für alle Buchungen desselben Empfängers. Bereits übernommene Buchungen werden beim erneuten Import übersprungen; fehlt eine früher übernommene Kostenart, fragt NeKoFix vor dem erneuten Anlegen nach.</span>'+
+    '<div class="csv-foot"><span class="csv-note">Zuordnungen werden als Regel am Objekt gemerkt (IBAN bzw. Name) und beim nächsten Import automatisch vorgeschlagen. „Importieren" übernimmt: Kosten je Kostenart summiert (neue werden angelegt – Name/Rubrik später im Reiter „Kosten"), Zahlungseingänge als „erhalten" je Mieter/Monat. Zugeordnete Ausgaben erscheinen außerdem in der Liste unter „Steuer &amp; Belege“, auch „Nicht abrechnen“; „Privat“ wird nicht gespeichert, nur der Empfänger als Regel. Eine Zuordnung gilt immer für alle Buchungen desselben Empfängers. Bereits übernommene Buchungen werden beim erneuten Import übersprungen; fehlt eine früher übernommene Kostenart, fragt NeKoFix vor dem erneuten Anlegen nach.</span>'+
     '<div class="csv-foot-actions">'+
     (bs.length? '<label class="csv-autoprot"><input type="checkbox"'+(ui.csvAutoProtokoll?' checked':'')+' onchange="setCsvAutoProtokoll(this.checked)"> Prüfprotokoll nach Import öffnen</label>':'')+
     '<button class="csv-close csv-cancel" onclick="closeUmsatzReview()">Schließen</button>'+
