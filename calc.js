@@ -1091,9 +1091,12 @@ function nkPlusJahr(d) {
 /* US-11: Vorjahr als Vorlage für die Folgeperiode übernehmen (reine Funktion).
    - Abrechnungszeitraum +1 Jahr (AC3)
    - Stammdaten, Kostenarten und Verteilerschlüssel bleiben; Kostenbeträge werden geleert (AC1/AC2)
-   - Mietverhältnisse, die vor Periodenende endeten (ausgezogen), werden weggelassen;
-     aktive werden auf den vollen Folgezeitraum gesetzt, Zahlungseingänge zurückgesetzt
-   - Vorauszahlung: Monatsbetrag bleibt, Jahreswert auf 12 Monate gesetzt
+   - Mietverhältnisse, die mit oder vor dem Periodenende endeten (ausgezogen), werden weggelassen (US-165);
+     aktive gelten für den Folgezeitraum. Ein Einzug oder ein festes Ende, das erst im Folgezeitraum liegt,
+     bleibt erhalten. Zahlungseingänge werden zurückgesetzt
+   - Ohne Angabe zu „läuft" (Dateien aus der Zeit davor) gilt ein Ende am Periodenende als weiterlaufend;
+     die Oberfläche fragt vorher nach, s. nkEndeUnklar
+   - Vorauszahlung: Monatsbetrag bleibt, Jahreswert auf die Monate im Folgezeitraum gesetzt
    - alle übernommenen Daten tragen die Markierung `vorjahr:true` (AC5) */
 /* Ralf-Vorgabe 2026-07-14: bei "Neues Jahr aus Objekt…" wurde bezahlt (der "geprüft"-Haken je
    Monat) bisher hart geleert – erhalten/sollSnap blieben zwar über Object.assign zufällig als
@@ -1110,6 +1113,13 @@ function nkMonatMapFuerZeitraum(map, von, bis) {
   Object.keys(map || {}).forEach(key => { if (key >= vonMonat && key <= bisMonat) out[key] = map[key]; });
   return out;
 }
+/* US-165: Mietverhältnisse mit eingetragenem Ende genau am Periodenende. In der Ansicht ist nicht erkennbar, ob
+   der Mieter auszieht oder nur das Periodenende dort steht. Rückgabe [{ei, mi, einheit, mieter}]. */
+function nkEndeUnklar(s) {
+  const bis = ((s && s.objekt) || {}).bis, out = [];
+  if (bis) (s.einheiten || []).forEach((e, ei) => (e.mv || []).forEach((m, mi) => { if (!m.laeuft && m.bis === bis) out.push({ ei, mi, einheit: e.name || "", mieter: m.mieter || "" }); }));
+  return out;
+}
 function nkVorjahrUebernehmen(src) {
   const s = JSON.parse(JSON.stringify(src || {}));
   const o = s.objekt || {};
@@ -1119,12 +1129,15 @@ function nkVorjahrUebernehmen(src) {
   delete objekt.erstattungen; /* US-154 */
   delete objekt.aufgaben; /* US-149: Aufgaben gehören zur Abrechnung, in der sie entstanden sind */
   const einheiten = (s.einheiten || []).map(e => {
-    const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis >= altBis);
+    const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis > altBis || (m.bis === altBis && m.laeuft !== false));
     const mv = aktive.map(m => {
       const monat = +m.vmonat || 0;
+      const von = m.von > objekt.von ? m.von : objekt.von;
+      const bis = !m.laeuft && m.bis > altBis && m.bis < objekt.bis ? m.bis : objekt.bis;
+      const monate = von === objekt.von && bis === objekt.bis ? 12 : nkAktiveMonate(von, bis, objekt.von, objekt.bis).length;
       return Object.assign({}, m, {
-        von: objekt.von, bis: objekt.bis,
-        vmonate: 12, vjahr: monat * 12, voraus: monat * 12,
+        von: von, bis: bis,
+        vmonate: monate, vjahr: monat * monate, voraus: monat * monate,
         bezahlt: nkMonatMapFuerZeitraum(m.bezahlt, objekt.von, objekt.bis),
         erhalten: nkMonatMapFuerZeitraum(m.erhalten, objekt.von, objekt.bis),
         sollSnap: nkMonatMapFuerZeitraum(m.sollSnap, objekt.von, objekt.bis),
@@ -1682,11 +1695,13 @@ function nkVorjahrVmonat(snap, einheitName, mieterName) {
 }
 
 /* US-59: Mietverhältnis im Vorjahr über Einheit-Name und Position (Index). null, wenn nichts passt.
-   (Positionsbasiert, weil der Mietername im Vorjahr ein anderer sein kann.) */
-function nkVorjahrMv(snap, einheitName, mvIndex) {
+   Zuerst über den Mieternamen (US-165: nach einem Auszug verschieben sich die Positionen), sonst über die
+   Position, weil der Name im Vorjahr anders geschrieben sein kann. */
+function nkVorjahrMv(snap, einheitName, mvIndex, mieter) {
   const e = nkVorjahrEinheit(snap, einheitName);
   if (!e || !e.mv) return null;
-  return e.mv[mvIndex] || null;
+  const mk = nkNormName(mieter);
+  return (mk && e.mv.find(x => nkNormName(x && x.mieter) === mk)) || e.mv[mvIndex] || null;
 }
 
 /* US-59: Heizblock (Kostenposition mit typ='heizung') im Vorjahr über die normalisierte Bezeichnung
@@ -2952,6 +2967,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkVorjahrMv,
     nkVorjahrHeizblock,
     nkVorjahrUebernehmen,
+    nkEndeUnklar,
     nkMonatMapFuerZeitraum,
     nkOffeneVorjahrKosten,
     nkObjekteGruppieren,

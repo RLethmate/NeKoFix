@@ -242,7 +242,7 @@ function renderDoc(){
   if(docEl) docEl.classList.toggle('vj-view', !!vjSnap);
   setVjTitel('vjt_abr');
   if(vjSnap){
-    const vjM=nkVorjahrMv(vjSnap, sel.e.name, sel.mi);
+    const vjM=nkVorjahrMv(vjSnap, sel.e.name, sel.mi, sel.m.mieter);
     const vjE=nkVorjahrEinheit(vjSnap, sel.e.name);
     if(vjM && vjE){ e=vjE; m=vjM; src=vjSnap; vjDoc=true; }
     else {
