@@ -41,7 +41,8 @@ function renderJahresliste(){
     if(z.status==='beleg') return (_hatDifferenz(z)?'<span class="st-offen">Beleg</span> ':'<span class="st-ok">✓ Beleg</span> ')+auf(id,z.beleg)+_differenzHtml(z);
     if(z.status==='pruefen') return '<span class="st-offen" title="Betrag und Datum passen, der Name nicht">prüfen</span> '+auf(id,z.beleg)+' <button type="button" class="linklike" onclick="umsatzAktion('+id+',\'passt\')">passt</button>';
     if(z.status==='ohne') return '<span class="muted">nicht nötig</span>';
-    return '<span class="st-offen">fehlt</span> <span class="beleg-drop" role="button" tabindex="0" title="Datei hierher ziehen oder klicken" ondragover="event.preventDefault();this.classList.add(\'drag-over\')" ondragleave="this.classList.remove(\'drag-over\')" ondrop="umsatzBelegDrop('+id+',event)" onclick="umsatzBelegWaehlen('+id+')" onkeydown="if(event.key===\'Enter\')umsatzBelegWaehlen('+id+')">Beleg ablegen</span>'; };
+    const v=z.vorschlag, vHtml=v?'<div class="st-diff">Beleg über '+eur(+v.betrag)+' vorhanden, Differenz '+eur(Math.abs(+v.betrag-Math.abs(z.u.betrag)))+' <button type="button" class="linklike" title="'+esc(v.dateiname)+'" onclick="belegListeOeffnen(\''+jsArg(v.key)+'\')">öffnen</button> <button type="button" class="linklike" onclick="umsatzAktion('+id+',\'beleg:'+jsArg(v.key)+'\')">zuordnen</button></div>':'';
+    return vHtml+'<span class="st-offen">fehlt</span> <span class="beleg-drop" role="button" tabindex="0" title="Datei hierher ziehen oder klicken" ondragover="event.preventDefault();this.classList.add(\'drag-over\')" ondragleave="this.classList.remove(\'drag-over\')" ondrop="umsatzBelegDrop('+id+',event)" onclick="umsatzBelegWaehlen('+id+')" onkeydown="if(event.key===\'Enter\')umsatzBelegWaehlen('+id+')">Beleg ablegen</span>'; };
   const rows=sichtbar.map(z=>'<tr><td>'+fmtDatum(z.u.datum)+(String(z.u.datum||'').slice(0,4)!==z.jahr?'<br><span class="muted">Steuerjahr '+esc(z.jahr)+'</span>':'')+'</td>'+
     '<td class="zweck"><b>'+esc(z.u.name||'(ohne Name)')+'</b><br>'+esc(z.u.zweck||'')+'</td><td class="betrag">'+eur(Math.abs(z.u.betrag))+'</td>'+
     '<td class="zweck">'+esc(z.bez||'–')+'</td><td>'+status(z)+'</td><td>'+_umsatzMenue(z,l)+'</td></tr>').join('');
@@ -88,6 +89,27 @@ function umsatzPrivat(z){
   store.setObjektFeld('importRegeln', regeln);
   store.setObjektFeld('erstattungen', (state.objekt.erstattungen||[]).filter(e=>(nkMatchRegel(e, regeln)||{}).art!=='privat'));
   const ids=weg.map(x=>x.u.id); store.setObjektFeld('umsaetze', state.objekt.umsaetze.filter(u=>!ids.includes(u.id)));
+}
+/* US-157: Hinweis an der Position (Sonstige Ausgaben, Beleg-Übersicht), wenn Belege und Betrag nicht übereinstimmen. */
+function posDifferenzHtml(art, idx, pos){
+  const d=nkPositionDifferenz(pos); if(!d || !d.differenz) return '';
+  const text='Differenz '+eur(Math.abs(d.differenz))+' ('+(d.belege>1?d.belege+' Belege':'Beleg')+' '+eur(d.summeBelege)+', erfasst '+eur(d.betrag)+')';
+  return pos.differenzOk===d.differenz ? '<div class="st-diff muted">'+esc(text)+', bestätigt</div>'
+    : '<div class="st-diff">'+esc(text)+' <button type="button" class="linklike" title="Abweichung bestätigen, zum Beispiel bei Skonto" onclick="event.stopPropagation();posDifferenzOk(\''+jsArg(art)+'\','+idx+')">passt so</button>'+
+      (d.belege===1?' <button type="button" class="linklike" title="Der Betrag des Belegs wurde falsch gelesen: auf den erfassten Betrag ändern" onclick="event.stopPropagation();belegBetragKorrigieren(\''+jsArg(art)+'\','+idx+')">Belegbetrag korrigieren</button>':'')+'</div>';
+}
+function belegBetragKorrigieren(art, idx){
+  const pos=(art==='kosten'?state.kosten:state.ausgaben)[idx]; if(!pos) return;
+  store.setBelegBetrag(art, idx, 0, +pos.betrag||0); belegNamenAktualisierenDebounced(art, idx); renderSteuerBelege();
+}
+function posDifferenzOk(art, idx){
+  const pos=(art==='kosten'?state.kosten:state.ausgaben)[idx], d=nkPositionDifferenz(pos); if(!d) return;
+  if(art==='kosten') store.setKostenFeld(idx,'differenzOk',d.differenz); else store.setAusgabeFeld(idx,'differenzOk',d.differenz);
+  renderSteuerBelege();
+}
+function belegListeOeffnen(key){
+  const b=nkBelegListe(state.kosten, state.ausgaben).find(x=>x.key===key); if(!b) return;
+  belegOeffnen(b.art, (b.art==='kosten'?state.kosten:state.ausgaben).findIndex(p=>p.id===b.posId), b.belegIdx);
 }
 function steuerBelegOeffnen(id){
   const z=_umsatzZeile(id), b=z&&z.beleg; if(!b) return;

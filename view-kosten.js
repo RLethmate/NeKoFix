@@ -378,6 +378,8 @@ function posWertVonHand(art,idx,feld,val){
   const zeile=document.getElementById((art==='kosten'?'krow-':'arow-')+idx), w=zeile&&[zeile,zeile.nextElementSibling].map(z=>z&&z.querySelector('.pos-feld[data-feld="'+feld+'"]')).find(Boolean);
   if(w){ w.classList.remove('unbestaetigt'); const t=w.querySelector('.vorschlag-tri'); if(t) t.remove(); }
 }
+/* US-157: nur den Hinweis erneuern, damit der Cursor beim Verlassen des Betragsfelds nicht verloren geht. */
+function ausgabeDifferenzZeigen(idx){ const el=document.getElementById('adiff-'+idx); if(el) el.innerHTML=posDifferenzHtml('ausgabe',idx,state.ausgaben[idx]); }
 function renderAusgaben(){
   const tb=document.querySelector('#tbl_ausgaben tbody'); if(!tb) return;
   tb.innerHTML='';
@@ -407,8 +409,8 @@ function renderAusgaben(){
     const open=ui.expandedAusgaben.has(a.id);
     tr.innerHTML=
       '<td class="act-col"><button class="row-del" title="Position entfernen" onclick="deleteAusgabeRow('+idx+')">×</button></td>'+
-      '<td class="bez-col"><input value="'+esc(a.bez)+'" placeholder="z. B. Wärmepumpe" oninput="updAusgabeFeld('+idx+',\'bez\',this.value)">'+herkunftBadgeHtml(a)+(Object.keys(a.vorschlag||{}).length>1?' <button type="button" class="linklike" title="Alle mit blauer Ecke markierten Werte dieser Zeile übernehmen" onclick="ausgabeAlleBestaetigen('+idx+')">Werte stimmen</button>':'')+'</td>'+
-      '<td class="num">'+posFeldHtml('ausgabe',idx,a,'betrag','<input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(a.betrag)+' €" oninput="updAusgabeBetrag('+idx+',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">')+'</td>'+
+      '<td class="bez-col"><input value="'+esc(a.bez)+'" placeholder="z. B. Wärmepumpe" oninput="updAusgabeFeld('+idx+',\'bez\',this.value)">'+herkunftBadgeHtml(a)+(Object.keys(a.vorschlag||{}).length>1?' <button type="button" class="linklike" title="Alle mit blauer Ecke markierten Werte dieser Zeile übernehmen" onclick="ausgabeAlleBestaetigen('+idx+')">Werte stimmen</button>':'')+'<div id="adiff-'+idx+'">'+posDifferenzHtml('ausgabe',idx,a)+'</div></td>'+
+      '<td class="num">'+posFeldHtml('ausgabe',idx,a,'betrag','<input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(a.betrag)+' €" oninput="updAusgabeBetrag('+idx+',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\';ausgabeDifferenzZeigen('+idx+')">')+'</td>'+
       '<td>'+posFeldHtml('ausgabe',idx,a,'dienstleister','<input value="'+esc(a.dienstleister||'')+'" placeholder="Dienstleister" list="dienstleister_liste" oninput="updAusgabeFeld('+idx+',\'dienstleister\',this.value)">')+'</td>'+
       '<td>'+posFeldHtml('ausgabe',idx,a,'datum','<input type="date" value="'+esc(a.datum||'')+'" onchange="updAusgabeDatum('+idx+',this.value)">')+'</td>'+
       '<td>'+posFeldHtml('ausgabe',idx,a,'zurechnungsjahr','<span class="feld-wrap"><input class="short" type="text" inputmode="numeric" style="max-width:64px" title="Zurechnungsjahr (Steuerjahr) – bei Rechnungen nahe dem Jahreswechsel ggf. mit dem Steuerberater abstimmen" value="'+esc(a.zurechnungsjahr||'')+'" onchange="updAusgabeJahr('+idx+',this.value)"></span>')+
@@ -503,7 +505,7 @@ function renderBelegUebersicht(){
      Ziel-Dialog). cddToggle() ruft stopPropagation() auf, ein Ampel-Klick löst also nicht zugleich
      den Sprung aus. */
   const zeilen = sichtbar.length ? sichtbar.map(i =>
-    '<div class="beleg-uebersicht-zeile" onclick="belegZeileAufblinken(\''+jsArg(i.art)+'\','+i.idx+')" title="Zur Position im Reiter „'+(i.art==='kosten'?'Kosten':'Steuer & Belege')+'" springen"><span>'+esc(i.bez||'(ohne Bezeichnung)')+herkunftBadgeHtml(i)+'</span>'+
+    '<div class="beleg-uebersicht-zeile" onclick="belegZeileAufblinken(\''+jsArg(i.art)+'\','+i.idx+')" title="Zur Position im Reiter „'+(i.art==='kosten'?'Kosten':'Steuer & Belege')+'" springen"><span>'+esc(i.bez||'(ohne Bezeichnung)')+herkunftBadgeHtml(i)+posDifferenzHtml(i.art,i.idx,(i.art==='kosten'?state.kosten:state.ausgaben)[i.idx])+'</span>'+
     '<span>'+eur(i.betrag||0)+' '+cddHtml(i.art, 'verfuegbar', i.idx, i.verfuegbar, VERFUEGBAR, VERFUEGBAR_FARBE)+'</span></div>'
   ).join('') : '<p class="hint">Keine Positionen in dieser Ansicht.</p>';
   box.innerHTML = filterZeile + zeilen;
