@@ -2904,3 +2904,27 @@ test("US-160: nurListe bei der Übernahme setzen und lösen", () => {
   assert.equal(calc.nkUmsaetzeErgaenzen(e, b, r, K, []).liste[0].nurListe, true);
   assert.equal("nurListe" in calc.nkUmsaetzeErgaenzen(e, b, r, K, [], () => false).liste[0], false);
 });
+
+/* ---------- US-165: Mieter beim Jahreswechsel ---------- */
+const jw165 = (mv, objekt) => calc.nkVorjahrUebernehmen({ objekt: Object.assign({ von: "2026-01-01", bis: "2026-12-31" }, objekt), kosten: [], einheiten: [{ id: 1, name: "EG", mv }] }).einheiten[0].mv;
+test("US-165: Auszug zum Periodenende wird nicht übernommen, Einzug im Folgejahr behält sein Datum", () => {
+  const mv = jw165([{ mieter: "Alt", von: "2026-01-01", bis: "2026-12-31", laeuft: false, vmonat: 100 }, { mieter: "Neu", von: "2027-01-15", bis: "2026-12-31", laeuft: true, vmonat: 100 }]);
+  assert.deepEqual(mv.map(m => [m.mieter, m.von, m.bis, m.vmonate, m.voraus]), [["Neu", "2027-01-15", "2027-12-31", 12, 1200]]);
+  assert.deepEqual(jw165([{ mieter: "N", von: "2027-03-01", laeuft: true, vmonat: 50 }]).map(m => [m.von, m.vmonate, m.voraus]), [["2027-03-01", 10, 500]]);
+  /* „läuft" gewinnt gegen ein stehengebliebenes Datum; ohne Angabe (alte Datei) weiter wie bisher */
+  assert.equal(jw165([{ mieter: "L", von: "2020-01-01", bis: "2026-12-31", laeuft: true }])[0].von, "2027-01-01");
+  assert.equal(jw165([{ mieter: "O", von: "2026-01-01", bis: "2026-12-31" }]).length, 1);
+});
+test("US-165: festes Ende im Folgejahr bleibt, abweichender Zeitraum", () => {
+  assert.deepEqual(jw165([{ mieter: "K", von: "2026-01-01", bis: "2027-03-31", laeuft: false, vmonat: 10 }]).map(m => [m.von, m.bis, m.vmonate, m.voraus]), [["2027-01-01", "2027-03-31", 3, 30]]);
+  const o = { von: "2025-05-01", bis: "2026-04-30" };
+  assert.deepEqual(jw165([{ mieter: "A", von: "2025-05-01", bis: "2026-04-30", laeuft: false }, { mieter: "B", von: "2026-06-01", laeuft: true, vmonat: 10 }], o).map(m => [m.mieter, m.von, m.bis, m.vmonate]), [["B", "2026-06-01", "2027-04-30", 11]]);
+});
+test("US-165: nkEndeUnklar nennt nur ein Ende genau am Periodenende ohne „läuft“", () => {
+  const s = { objekt: { bis: "2026-12-31" }, einheiten: [{ name: "EG", mv: [{ mieter: "A", bis: "2026-12-31" }, { mieter: "B", bis: "2026-12-31", laeuft: true }, { mieter: "C", bis: "2026-06-30" }] }, { name: "OG" }] };
+  assert.deepEqual(calc.nkEndeUnklar(s), [{ ei: 0, mi: 0, einheit: "EG", mieter: "A" }]); assert.deepEqual(calc.nkEndeUnklar({}), []);
+});
+test("US-165: Vorjahres-Mietverhältnis zuerst über den Namen, dann über die Position", () => {
+  const v = { einheiten: [{ name: "EG", mv: [{ mieter: "Alt" }, { mieter: "Neu" }] }] };
+  assert.equal(calc.nkVorjahrMv(v, "EG", 0, "Neu").mieter, "Neu"); assert.equal(calc.nkVorjahrMv(v, "EG", 0, "Anders").mieter, "Alt"); assert.equal(calc.nkVorjahrMv(v, "EG", 1).mieter, "Neu");
+});

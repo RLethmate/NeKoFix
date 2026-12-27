@@ -486,7 +486,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.195.0";
+const APP_VERSION="v-0.196.0";
 const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -854,12 +854,26 @@ async function exportAlleObjekte(){
   alert('Gesichert: '+objekte.length+' Objekt'+(objekte.length===1?'':'e')+' in „'+res.dateiname+'".\n\nWiederherstellen: Datei → Objekt öffnen… → Aus Datei… (JSON).');
   return true;
 }
+/* US-165: Vor dem Jahreswechsel klären, wer zum Periodenende auszieht. Setzt „läuft" in der Kopie d;
+   Rückgabe false = abgebrochen. */
+async function _auszuegeKlaeren(d){
+  const u=nkEndeUnklar(d); if(!u.length) return true;
+  const am=fmtDatum(d.objekt.bis), setze=(x,bleibt)=>{ d.einheiten[x.ei].mv[x.mi].laeuft=bleibt; }, wer=x=>'„'+x.mieter+'“ ('+x.einheit+')';
+  const frage=(l,einzeln)=>{ const n=l.length===1;
+    return frageAuswahl('Auszug zum '+am+'?', (n?'Bei '+wer(l[0])+' ist':'Bei diesen Mietern ist')+' der '+am+' als Ende eingetragen'+(n?'.':':\n'+l.map(x=>'• '+wer(x)).join('\n'))+'\n\n'+(n?'Zieht dieser Mieter aus oder läuft der Vertrag weiter?':'Ziehen sie aus oder laufen die Verträge weiter?')+' Wer auszieht, wird nicht ins neue Jahr übernommen.',
+      [{wert:'bleibt',text:n?'Vertrag läuft weiter':'Alle Verträge laufen weiter'},{wert:'auszug',text:n?'Mieter zieht aus':'Alle ziehen aus'}].concat(einzeln?[{wert:'einzeln',text:'Einzeln entscheiden'}]:[], [{wert:'abbruch',text:'Abbrechen, kein neues Jahr anlegen'}]), 'abbruch'); };
+  const w=await frage(u, u.length>1); if(w==='abbruch') return false;
+  if(w!=='einzeln'){ u.forEach(x=>setze(x,w==='bleibt')); return true; }
+  for(const x of u){ const e=await frage([x],false); if(e==='abbruch') return false; setze(x,e==='bleibt'); }
+  return true;
+}
 /* US-11: Folgejahr aus dem aktiven Objekt anlegen */
-function neuesJahrAusVorjahr(){
+async function neuesJahrAusVorjahr(){
   const jahrAlt=objektJahr(snapshot()); const jahrNeu=jahrAlt?(+jahrAlt+1):'';
-  if(!confirm('Neues Abrechnungsjahr'+(jahrNeu?' '+jahrNeu:'')+' aus „'+objektLabel(snapshot(),aktivIdx)+'" anlegen?\n\nStammdaten, Kostenarten und Verteilerschlüssel werden übernommen. Die Kostenbeträge werden mit den Vorjahreswerten vorbelegt und markiert; sie sind aktiv zu prüfen und zu übernehmen. Ausgezogene Mieter werden nicht übernommen, aktive auf das ganze Jahr gesetzt.')) return;
+  if(!confirm('Neues Abrechnungsjahr'+(jahrNeu?' '+jahrNeu:'')+' aus „'+objektLabel(snapshot(),aktivIdx)+'" anlegen?\n\nStammdaten, Kostenarten und Verteilerschlüssel werden übernommen. Die Kostenbeträge werden mit den Vorjahreswerten vorbelegt und markiert; sie sind aktiv zu prüfen und zu übernehmen. Ausgezogene Mieter werden nicht übernommen. Ein Einzug im neuen Jahr behält sein Datum.')) return;
   saveState();
-  const neu=nkVorjahrUebernehmen(snapshot());
+  const quelle=nkClone(snapshot()); if(nkEndeUnklar(quelle).length && !(await _auszuegeKlaeren(quelle))) return;
+  const neu=nkVorjahrUebernehmen(quelle);
   if(objekte.some(d=>objSignatur(d)===objSignatur(neu)) && !confirm('Für diese Adresse und diesen Zeitraum gibt es bereits ein Objekt. Trotzdem ein weiteres anlegen?')) return;
   objekte.push(neu); aktivIdx=objekte.length-1; ladeDaten(objekte[aktivIdx]); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   vorjahrHinweisEinmal();

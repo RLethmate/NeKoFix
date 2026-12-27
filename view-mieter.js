@@ -97,7 +97,7 @@ function mvZeilen(e, ei){
   return e.mv.map((m,mi)=>{
       if(vjOn){
         /* US-59: ohne Vertragsteil – nur Mieter + Zeitraum aus dem Vorjahr, read-only (Match je Einheit/Position). */
-        const vm = vjSnap ? nkVorjahrMv(vjSnap, e.name, mi) : null;
+        const vm = vjSnap ? nkVorjahrMv(vjSnap, e.name, mi, m.mieter) : null;
         const inp=(v)=> '<input class="vj-field'+(vm?'':' vj-none')+'" type="text" readonly tabindex="-1" title="Vorjahreswert (zum Vergleich)" value="'+(vm?esc(String(v)):'–')+'">';
         const bisTxt = vm ? (vm.laeuft?'läuft':fmtDatum(vm.bis||'')) : '';
         return mvHeadrow(mi,e.mv.length)+'<div class="mv-grid mv-summary vj-mv-row">'+
