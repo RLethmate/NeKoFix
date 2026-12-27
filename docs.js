@@ -286,7 +286,7 @@ async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchu
        UND Sonstige Ausgaben (die Ampel wurde für Ausgaben nachgerüstet, s. renderAusgaben). */
     if(art==='kosten') store.setKostenFeld(idx,'verfuegbar','vorhanden');
     else store.setAusgabeFeld(idx,'verfuegbar','vorhanden');
-    if(umsatz) umsatzGleicheAnbieten(umsatz.id, hash||beleg.dateiname);
+    if(umsatz) await umsatzGleicheAnbieten(umsatz.id, hash||beleg.dateiname);
   }catch(e){ alert('Konnte „'+file.name+'" nicht speichern: '+((e&&e.message)||e)); }
 }
 /* Ralf-Vorgabe 2026-08-06: Zugriffs-Dialog – zeigt den konkreten Ordnernamen und fordert die

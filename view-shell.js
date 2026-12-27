@@ -486,7 +486,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.191.0";
+const APP_VERSION="v-0.192.0";
 const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -644,6 +644,16 @@ function waehleObjekt(idx){ closeObjektDialog(); switchObjekt(idx); }
    (Bestätigungs-Dialog) bzw. mit dem eingegebenen Namen (Namens-Dialog); liefert {ok:false} bei
    Abbruch/Fehler (Dialog bleibt offen, erneuter "Weiter"-Klick = neue frische Aktivierung) oder
    {ok:true, msg?} bei Erfolg (Dialog schließt, msg wird danach angezeigt). */
+/* US-159: Rückfrage mit ausgeschriebenen Antworten. Liefert true für Ja, false für Nein (auch Escape). */
+let _frageCallback = null;
+function frageJaNein(titel, text, ja, nein){
+  if(_frageCallback) _frageAntwort(false);
+  document.getElementById('fragedlg_titel').textContent=titel; document.getElementById('fragedlg_text').textContent=text;
+  document.getElementById('fragedlg_ja').textContent=ja||'Ja'; document.getElementById('fragedlg_nein').textContent=nein||'Nein';
+  document.getElementById('fragedlg_overlay').hidden=false; document.getElementById('fragedlg_ja').focus();
+  return new Promise(res=>{ _frageCallback=res; });
+}
+function _frageAntwort(val){ document.getElementById('fragedlg_overlay').hidden=true; const cb=_frageCallback; _frageCallback=null; if(cb) cb(val); }
 let _namensdialogCallback = null;
 function openNamensDialog(titel, hint, vorschlag, weiterLabel, onWeiter){
   const t=document.getElementById('namensdlg_titel'); if(t) t.textContent=titel;
