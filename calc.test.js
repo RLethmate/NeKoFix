@@ -1830,7 +1830,7 @@ test("nkVerbrauchAusreisser: auffällig niedriger Verbrauch je Einheit (US-105)"
   assert.equal(calc.nkVerbrauchAusreisser(E,[{bez:"Grundsteuer",schluessel:"flaeche"}]).length,0);
 });
 
-test("nkDokSegment / nkDokPfad: dateisystem-sichere Ordnernamen (US-109)", () => {
+test("nkDokSegment: dateisystem-sichere Ordnernamen (US-109)", () => {
   assert.equal(calc.nkDokSegment("EG links"), "EG links");
   assert.ok(!/[\/\\:*?"<>|]/.test(calc.nkDokSegment('A/B:C*?"<>|'))); // keine verbotenen Zeichen mehr
   assert.equal(calc.nkDokSegment("A/B"), "A_B");
@@ -1839,10 +1839,8 @@ test("nkDokSegment / nkDokPfad: dateisystem-sichere Ordnernamen (US-109)", () =>
   assert.equal(calc.nkDokSegment(null), "_");
   // Ralf-Vorgabe 2026-07-10: Jahr ans Ende (Objekt/Einheit/Mieter/Jahr) – Mieter bleiben oft mehrere
   // Jahre, ein Jahresordner ganz oben hätte ihren Beleg-Ordner sonst jedes Jahr neu aufgespalten.
-  assert.deepEqual(calc.nkDokPfad("Lindenhof","2025","EG links","Familie Brandt"), ["Lindenhof","EG links","Familie Brandt","2025"]);
-  assert.deepEqual(calc.nkDokPfad("Haus/1","","E1","M1"), ["Haus_1","E1","M1","ohne Jahr"]); // leeres Jahr -> Platzhalter
 });
-test("nkDokPfadObjekt: wie nkDokPfad ohne Objekt-Segment (Datenablage v2, US-109)", () => {
+test("nkDokPfadObjekt: Einheit/Mieter/Jahr im Objektordner (US-109, US-141)", () => {
   assert.deepEqual(calc.nkDokPfadObjekt("2025","EG links","Familie Brandt"), ["EG links","Familie Brandt","2025"]);
   assert.deepEqual(calc.nkDokPfadObjekt("","E1","M1"), ["E1","M1","ohne Jahr"]);
 });
@@ -2445,6 +2443,172 @@ test("US-137: Sicherungs-Hinweis ist nach 30 Tagen bzw. ohne Sicherung fällig",
   assert.equal(calc.nkSicherungFaellig("2026-11-10T00:00:00Z", "2026-11-15T00:00:00Z", 3), true);
 });
 
+/* ---------- US-141/US-138: Objektordner und Beleg-Eingang ---------- */
+test("US-141: feste Unterordner des Objektordners", () => {
+  assert.deepEqual(calc.nkAblagePfad("eingang"), ["Eingang"]);
+  assert.deepEqual(calc.nkAblagePfad("doppelt"), ["Eingang", "Doppelt"]);
+  assert.deepEqual(calc.nkAblagePfad("papierkorb"), ["Papierkorb"]);
+  assert.deepEqual(calc.nkAblagePfad("unbekannt"), []);
+  assert.deepEqual(calc.nkAblageStandardOrdner(), [["Eingang"], ["Belege"], ["Papierkorb"]]);
+  const p = calc.nkAblagePfad("doppelt"); p.push("x");
+  assert.deepEqual(calc.nkAblagePfad("doppelt"), ["Eingang", "Doppelt"]); // Kopie, Konstante bleibt unverändert
+});
+
+test("US-138: Belegdateiname im neuen Schema „Datum Lieferant Bezeichnung Betrag“", () => {
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-03-12", lieferant: "Müller", bez: "Hauswart", betrag: 480, originalName: "scan.PDF" }), "2025-03-12 Müller Hauswart 480,00.pdf");
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-03-12", lieferant: "", bez: "Grundsteuer", betrag: 1234.5, originalName: "a.pdf" }), "2025-03-12 Grundsteuer 1.234,50.pdf");
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "", lieferant: "Stadtwerke", bez: "Wasser", betrag: 0, originalName: "a.xml" }), "Stadtwerke Wasser.xml"); // leere Teile und 0 entfallen
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "12.03.2025", lieferant: "X", bez: "", betrag: null, originalName: "a.jpg" }), "X.jpg"); // nur ISO-Datum gilt
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-01-02", lieferant: "Heiz/Technik: GmbH", bez: "Wartung", betrag: 10, originalName: "a.pdf" }), "2025-01-02 Heiz_Technik_ GmbH Wartung 10,00.pdf"); // dateisystem-sicher
+  assert.equal(calc.nkBelegDateinameNeu({ datum: "2025-01-02", lieferant: "Hauswart", bez: "hauswart", betrag: 5, originalName: "a.pdf" }), "2025-01-02 Hauswart 5,00.pdf"); // keine Doppelung
+  assert.equal(calc.nkBelegDateinameNeu({ originalName: "Rechnung_Elektro.pdf" }), "Rechnung Elektro.pdf"); // Fallback Originalname
+  assert.equal(calc.nkBelegDateinameNeu({ originalName: "" }), "Beleg");
+  assert.equal(calc.nkBelegDateinameNeu({ lieferant: "A", originalName: "ohne-endung" }), "A");
+});
+
+test("US-138: Namenskollision mit Zähler auflösen, nie überschreiben", () => {
+  assert.equal(calc.nkFreierDateiname("a.pdf", []), "a.pdf");
+  assert.equal(calc.nkFreierDateiname("a.pdf", ["a.pdf"]), "a (2).pdf");
+  assert.equal(calc.nkFreierDateiname("a.pdf", ["A.PDF", "a (2).pdf"]), "a (3).pdf"); // ohne Groß-/Kleinschreibung
+  assert.equal(calc.nkFreierDateiname("Beleg", ["Beleg"]), "Beleg (2)");
+  assert.equal(calc.nkFreierDateiname("2025-03-12 Müller 480,00.pdf", ["2025-03-12 Müller 480,00.pdf"]), "2025-03-12 Müller 480,00 (2).pdf");
+});
+
+test("US-138: Systemdateien im Eingang werden ignoriert, alle Belegarten zählen", () => {
+  ["a.pdf", "foto.HEIC", "rechnung.xml", "tabelle.xlsx", "ohne-endung"].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), true, n));
+  [".DS_Store", "._a.pdf", "Thumbs.db", "desktop.ini", "a.pdf.crswap", ""].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), false, n));
+});
+
+test("US-138: Doppel-Erkennung über alle Jahrgänge und innerhalb eines Einlesevorgangs", () => {
+  const objekte = [
+    { objekt: { id: 7, von: "2025-01-01" }, kosten: [{ bez: "Hauswart", belege: [{ hash: "h1", dateiname: "x.pdf" }] }], ausgaben: [] },
+    { objekt: { id: 7, von: "2026-01-01" }, kosten: [], ausgaben: [{ bez: "Wärmepumpe", belege: [{ hash: "h2", dateiname: "y.pdf" }] }] },
+    { objekt: { id: 8, von: "2025-01-01" }, kosten: [{ bez: "Fremd", belege: [{ hash: "h3", dateiname: "z.pdf" }] }] },
+  ];
+  const bekannt = calc.nkObjektBelegHashes(objekte, 7);
+  assert.deepEqual(Object.keys(bekannt).sort(), ["h1", "h2"]); // anderes Objekt zählt nicht
+  assert.deepEqual(bekannt.h2, { jahr: "2026", bez: "Wärmepumpe", dateiname: "y.pdf" });
+  const erg = calc.nkEingangKlassifizieren([
+    { name: "a.pdf", hash: "h1" },
+    { name: "b.pdf", hash: "h9" },
+    { name: "c.pdf", hash: "h9" },
+    { name: "d.pdf", hash: "", fehler: "leere Datei" },
+    { name: "e.pdf", hash: "h3" },
+  ], bekannt);
+  assert.deepEqual(erg.map(e => e.status), ["doppelt", "neu", "doppelt", "nicht_lesbar", "neu"]);
+  assert.equal(erg[0].fundstelle.bez, "Hauswart");
+  assert.equal(erg[2].fundstelle.dateiname, "b.pdf"); // erstes Exemplar im selben Vorgang
+  assert.equal(erg[3].grund, "leere Datei");
+});
+
+test("US-138: Jahrgänge eines Objekts und Vorschlag aus dem Dateinamen", () => {
+  const objekte = [
+    { objekt: { id: 7, von: "2025-01-01" } }, { objekt: { id: 8, von: "2026-01-01" } },
+    { objekt: { id: 7, von: "2026-01-01" } }, { objekt: { id: 7, von: "2026-01-01" } },
+  ];
+  assert.deepEqual(calc.nkObjektJahrgaenge(objekte, 7), { 2025: 0, 2026: 2 });
+  const kosten = [{ id: 1, bez: "Müllabfuhr", dienstleister: "" }, { id: 2, bez: "Hauswart", dienstleister: "Grün Gartenpflege" }, { id: 3, bez: "Gas", dienstleister: "" }];
+  assert.deepEqual(calc.nkEingangVorschlag("2026-02-03_Gruen-Gartenpflege_Rechnung.pdf", kosten, "2025"), { datum: "2026-02-03", jahr: "2026", zielKostenId: 2 });
+  assert.deepEqual(calc.nkEingangVorschlag("Scan 0001.pdf", kosten, "2025"), { datum: "", jahr: "2025", zielKostenId: null });
+  assert.equal(calc.nkEingangVorschlag("Gas-Rechnung.pdf", kosten, "2025").zielKostenId, null); // „gas" zu kurz für sicheren Treffer
+  assert.equal(calc.nkEingangVorschlag("Bescheid Muellabfuhr 2025.pdf", kosten, "2025").zielKostenId, 1);
+});
+
+/* ---------- US-139: Papierkorb ---------- */
+test("US-139: Papierkorb-Eintrag, Wiederherstellungsziel und Herkunft", () => {
+  const e = calc.nkPapierkorbEintrag({ id: "x1", typ: "beleg", art: "kosten", posId: 4, bez: "Hauswart", beleg: { dateiname: "a.pdf", jahr: "2025", hash: "h" }, papierkorbName: "a.pdf", geloeschtAm: "2026-11-30" });
+  assert.deepEqual(e, { id: "x1", typ: "beleg", papierkorbName: "a.pdf", geloeschtAm: "2026-11-30", art: "kosten", posId: 4, bez: "Hauswart", beleg: { dateiname: "a.pdf", jahr: "2025", hash: "h" } });
+  const d = { kosten: [{ id: 3 }, { id: 4 }], ausgaben: [{ id: 9 }] };
+  assert.deepEqual(calc.nkPapierkorbZiel(e, d), { art: "kosten", idx: 1 });
+  assert.equal(calc.nkPapierkorbZiel(Object.assign({}, e, { posId: 99 }), d), null); // Position gelöscht -> zurück in den Eingang
+  assert.deepEqual(calc.nkPapierkorbZiel(calc.nkPapierkorbEintrag({ typ: "beleg", art: "ausgabe", posId: 9 }), d), { art: "ausgabe", idx: 0 });
+  assert.equal(calc.nkPapierkorbHerkunft(e), "Kostenart · Hauswart · 2025");
+  const dok = calc.nkPapierkorbEintrag({ id: "x2", typ: "dok", segs: ["EG", "Mieter 1", "2025"], name: "foto.jpg", chronik: [0, 2], mvId: 5 });
+  assert.equal(dok.typ, "dok"); assert.deepEqual(dok.chronik, [0, 2]);
+  assert.equal(calc.nkPapierkorbZiel(dok, d), null);
+  assert.equal(calc.nkPapierkorbHerkunft(dok), "Mieterdokument · EG / Mieter 1 / 2025");
+});
+
+test("US-139: Doppel-Erkennung berücksichtigt den Papierkorb", () => {
+  const objekte = [{ objekt: { id: 1, von: "2025-01-01" }, kosten: [], ausgaben: [], papierkorb: [{ typ: "beleg", papierkorbName: "a.pdf", beleg: { hash: "hp" } }, { typ: "dok", papierkorbName: "f.jpg" }] }];
+  const h = calc.nkObjektBelegHashes(objekte, 1);
+  assert.deepEqual(h.hp, { jahr: "2025", bez: "Papierkorb", dateiname: "a.pdf", papierkorb: true });
+  assert.equal(Object.keys(h).length, 1);
+});
+
+test("US-138/139: Jahreswechsel übernimmt keine Belege und setzt die Beleg-Ampel zurück", () => {
+  const vj = { objekt: { id: 1, von: "2025-01-01", bis: "2025-12-31" }, einheiten: [], kosten: [{ id: 2, bez: "Hauswart", betrag: 100, verfuegbar: "vorhanden", belege: [{ dateiname: "a.pdf", jahr: "2025" }] }], ausgaben: [{ id: 3 }], papierkorb: [{ id: "p" }], zahlung: {} };
+  const neu = calc.nkVorjahrUebernehmen(vj);
+  assert.equal(neu.kosten[0].belege, undefined);
+  assert.equal(neu.kosten[0].verfuegbar, undefined);
+  assert.equal(neu.kosten[0].betrag, 100); // Betrag bleibt als Vorschlag
+  assert.equal(neu.papierkorb, undefined);
+  assert.equal(vj.kosten[0].belege.length, 1); // Vorjahr unverändert
+});
+
+/* ---------- US-140: Belegdaten aus dem Inhalt ---------- */
+test("US-140: Erkennung aus PDF-Text – typische Handwerkerrechnung", () => {
+  const zeilen = [
+    "Muster Haustechnik GmbH · Beispielweg 1 · 12345 Musterstadt",
+    "Herrn Max Mustermann",
+    "Musterstr. 10",
+    "12345 Musterstadt",
+    "Rechnung Nr. 2025-0042        Rechnungsdatum: 12.03.2025",
+    "Leistungszeitraum: 01.01.2025 - 28.02.2025",
+    "Wartung Heizungsanlage      400,00",
+    "Summe netto                 400,00",
+    "zzgl. 19 % USt.              76,00",
+    "Gesamtbetrag brutto          476,00 €",
+  ];
+  assert.deepEqual(calc.nkBelegTextErkennen(zeilen), { datum: "2025-03-12", lieferant: "Muster Haustechnik GmbH", betrag: 476, zeitraumVon: "2025-01-01", zeitraumBis: "2025-02-28" });
+});
+
+test("US-140: Erkennung aus PDF-Text – unsichere Werte bleiben leer", () => {
+  // zwei verschiedene Gesamtbeträge, kein Datums-Schlüsselwort, Empfänger mit Rechtsform -> nichts raten
+  const r = calc.nkBelegTextErkennen([
+    "Frau Erika Beispiel GmbH-Verwaltung",
+    "Gesamtbetrag 100,00",
+    "Gesamtbetrag 120,00",
+    "Kassenbon 03.04.2025",
+  ]);
+  assert.deepEqual(r, { datum: "", lieferant: "", betrag: "", zeitraumVon: "", zeitraumBis: "" });
+  // Betrag in der Folgezeile, Tausenderpunkt, Bescheid einer Stadt
+  const g = calc.nkBelegTextErkennen(["Stadt Musterstadt", "Steueramt", "Bescheiddatum 20.01.2025", "Zu zahlender Betrag", "1.234,56 EUR", "Datum 21.01.2025"]);
+  assert.equal(g.lieferant, "Stadt Musterstadt");
+  assert.equal(g.betrag, 1234.56);
+  assert.equal(g.datum, "2025-01-20"); // spezifisches Schlüsselwort vor generischem „Datum"
+  assert.deepEqual(calc.nkBelegTextErkennen([]), { datum: "", lieferant: "", betrag: "", zeitraumVon: "", zeitraumBis: "" });
+  assert.equal(calc.nkBelegTextErkennen(["Muster Haustechnik GmbH - Beispielweg 1 - 12345 Musterstadt"]).lieferant, "Muster Haustechnik GmbH");
+  assert.equal(calc.nkBelegTextErkennen(["Beispiel Bau GmbH – Hauptstr. 2 | 12345 Musterstadt"]).lieferant, "Beispiel Bau GmbH");
+});
+
+test("US-140: Erkennung aus XRechnung (UBL) und ZUGFeRD/CII", () => {
+  const ubl = '<?xml version="1.0"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="x" xmlns:cac="y">' +
+    '<cbc:ID>R-1</cbc:ID><cbc:IssueDate>2026-01-15</cbc:IssueDate>' +
+    '<cac:InvoicePeriod><cbc:StartDate>2025-01-01</cbc:StartDate><cbc:EndDate>2025-12-31</cbc:EndDate></cac:InvoicePeriod>' +
+    '<cac:AccountingSupplierParty><cac:Party><cac:PartyName><cbc:Name>Stadtwerke Beispiel</cbc:Name></cac:PartyName>' +
+    '<cac:PartyLegalEntity><cbc:RegistrationName>Stadtwerke Beispiel GmbH &amp; Co. KG</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>' +
+    '<cac:AccountingCustomerParty><cac:Party><cac:PartyName><cbc:Name>Kunde</cbc:Name></cac:PartyName></cac:Party></cac:AccountingCustomerParty>' +
+    '<cac:LegalMonetaryTotal><cbc:TaxInclusiveAmount currencyID="EUR">1190.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">1190.00</cbc:PayableAmount></cac:LegalMonetaryTotal></ubl:Invoice>';
+  assert.deepEqual(calc.nkBelegXmlErkennen(ubl), { datum: "2026-01-15", lieferant: "Stadtwerke Beispiel GmbH & Co. KG", betrag: 1190, zeitraumVon: "2025-01-01", zeitraumBis: "2025-12-31" });
+  const cii = '<rsm:CrossIndustryInvoice xmlns:rsm="a" xmlns:ram="b" xmlns:udt="c"><rsm:ExchangedDocument><ram:ID>1</ram:ID>' +
+    '<ram:IssueDateTime><udt:DateTimeString format="102">20250312</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>' +
+    '<rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Muster Haustechnik GmbH</ram:Name></ram:SellerTradeParty>' +
+    '<ram:BuyerTradeParty><ram:Name>Kunde</ram:Name></ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>' +
+    '<ram:ApplicableHeaderTradeSettlement><ram:BillingSpecifiedPeriod><ram:StartDateTime><udt:DateTimeString format="102">20250101</udt:DateTimeString></ram:StartDateTime>' +
+    '<ram:EndDateTime><udt:DateTimeString format="102">20250228</udt:DateTimeString></ram:EndDateTime></ram:BillingSpecifiedPeriod>' +
+    '<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:GrandTotalAmount>476.00</ram:GrandTotalAmount><ram:DuePayableAmount>476.00</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>' +
+    '</ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>';
+  assert.deepEqual(calc.nkBelegXmlErkennen(cii), { datum: "2025-03-12", lieferant: "Muster Haustechnik GmbH", betrag: 476, zeitraumVon: "2025-01-01", zeitraumBis: "2025-02-28" });
+  assert.equal(calc.nkBelegXmlErkennen("<html><body>keine Rechnung</body></html>"), null);
+});
+
+test("US-140: Zieljahr – Leistungszeitraum vor Belegdatum vor Fallback", () => {
+  assert.equal(calc.nkBelegZieljahr({ datum: "2026-01-15", zeitraumBis: "2025-12-31" }, "2024"), "2025");
+  assert.equal(calc.nkBelegZieljahr({ datum: "2026-01-15" }, "2024"), "2026");
+  assert.equal(calc.nkBelegZieljahr({}, "2024"), "2024");
+});
+
 test("US-144: Umgebung aus dem Hostnamen – nur app.nekofix.de ist live", () => {
   assert.equal(calc.nkUmgebung("app.nekofix.de"), "live");
   assert.equal(calc.nkUmgebung("APP.nekofix.de."), "live");
@@ -2476,4 +2640,158 @@ test("US-144: Import-Regel – Live-Dateien sind in der Testinstanz gesperrt", (
   assert.equal(calc.nkImportRegel("live", "test"), "fragen");
   assert.equal(calc.nkImportRegel("live", "lokal"), "fragen");
   assert.equal(calc.nkImportRegel("lokal", "live"), "ok");
+});
+
+test("Versionsanzeige ist gesetzt und kein lokaler Platzhalter (version-setzen.sh)", () => {
+  const quelle = require("node:fs").readFileSync(require("node:path").join(__dirname, "view-shell.js"), "utf8");
+  assert.match(quelle, /^const APP_VERSION="v-\d+\.[1-9]\d*\.\d+";$/m);
+  assert.match(quelle, /^const BUILD_DATE="\d{4}-\d{2}-\d{2}";$/m);
+});
+
+test("US-146: Namensvergleich – gemeinsamer Ortsname allein reicht nicht", () => {
+  assert.equal(calc.nkNamePasst("Reinigungsdienst Klar GmbH", "Reinigungsdienst Klar"), true);
+  assert.equal(calc.nkNamePasst("Stadt Beispielstadt", "Stadtwerke Beispielstadt"), false);
+  assert.equal(calc.nkNamePasst("", "Klar"), false);
+});
+
+test("US-146: Belege werden Buchungen einmalig und nach Datum zugeordnet", () => {
+  const b = (datum, name, betrag) => ({ datum, name, betrag });
+  const buch = [b("2025-03-12", "Klar GmbH", -270), b("2025-06-12", "Klar GmbH", -270), b("2025-09-12", "Klar GmbH", -270), b("2025-03-01", "Mieter", 270)];
+  const bel = [{ betrag: 270, lieferant: "Klar GmbH", belegdatum: "2025-06-02" }, { betrag: 270, lieferant: "Klar GmbH", belegdatum: "2025-03-03" }];
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, bel), [{ beleg: 1, sicher: true }, { beleg: 0, sicher: true }, null, null]);
+});
+
+test("US-146: Jahresbescheid deckt alle gleich hohen Abschläge des Jahres ab", () => {
+  const buch = ["02", "05", "08", "11"].map(m => ({ datum: "2025-" + m + "-15", name: "Stadt Beispielstadt", betrag: -410 }));
+  const bel = [{ betrag: 1640, lieferant: "Stadt Beispielstadt", belegdatum: "2025-01-10", jahr: "2025" }];
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, bel).map(x => x && x.beleg), [0, 0, 0, 0]);
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch.slice(1), bel), [null, null, null]);
+});
+
+test("US-146: ohne passenden Namen nur ein Prüfhinweis, bei Mehrdeutigkeit nichts", () => {
+  const buch = [{ datum: "2025-09-24", name: "Gartenbau GbR", betrag: -270 }];
+  const bel = [{ betrag: 270, lieferant: "", belegdatum: "2025-09-20" }];
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, bel), [{ beleg: 0, sicher: false }]);
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch.concat(buch), bel), [null, null]);
+  assert.deepEqual(calc.nkBelegeZuUmsaetzen(buch, [{ betrag: "", lieferant: "Gartenbau GbR" }]), [null]);
+});
+
+test("US-146: Belegliste – Ausgabe mit einem Beleg erbt Werte der Position", () => {
+  const l = calc.nkBelegListe([{ id: 1, bez: "Müll", belege: [{ dateiname: "a.pdf" }] }], [{ id: 2, bez: "Dach", betrag: 1190, dienstleister: "Dach GmbH", datum: "2025-05-01", belege: [{ dateiname: "b.pdf" }] }]);
+  assert.deepEqual(l.map(x => [x.art, x.betrag, x.lieferant, x.belegdatum]), [["kosten", "", "", ""], ["ausgabe", 1190, "Dach GmbH", "2025-05-01"]]);
+});
+
+test("US-147: Startverhalten – fragen nur beim ersten Start ohne Vorgabe", () => {
+  assert.equal(calc.nkStartModus(true, null, "demo"), "laden");
+  assert.equal(calc.nkStartModus(false, null, null), "fragen");
+  assert.equal(calc.nkStartModus(false, null, "demo"), "demo");
+  assert.equal(calc.nkStartModus(false, null, "leer"), "leer");
+  assert.equal(calc.nkStartModus(false, { art: "defekt" }, null), "demo");
+});
+
+test("US-149: Aufgaben aus blauen Ecken und gespeicherten Einträgen", () => {
+  const s = { objekt: { von: "2025-01-01", bis: "2025-12-31", aufgaben: [
+      { id: "a", text: "Fläche", step: 0, ziel: { art: "einheit", id: 1 }, pruef: "flaeche" }, { id: "b", text: "Haken", step: 3, erledigt: true },
+      { id: "c", text: "weg", step: 0, ziel: { art: "einheit", id: 99 } }] },
+    einheiten: [{ id: 1, name: "2G", flaeche: 0, mv: [{ id: 5, mieter: "X", mieterVorschlag: true }] }],
+    kosten: [{ id: 7, bez: "Müll", vorschlag: { betrag: true } }, { id: 8, bez: "Strom", vorschlag: { betrag: false } }],
+    zahlung: { vorschlag: { iban: true, empfaenger: false } } };
+  assert.deepEqual(calc.nkAufgaben(s).map(a => [a.id, a.erledigt]), [["v-zahlung", false], ["v-mv-5", false], ["v-kosten-3", false], ["a", false], ["b", true]]);
+  assert.ok(calc.nkPlausibilitaet(s).punkte.some(p => p.level === "warn" && /^4 Aufgaben/.test(p.text)));
+  s.einheiten[0].flaeche = 50; s.kosten[0].vorschlag.betrag = false;
+  assert.deepEqual(calc.nkAufgaben(s).filter(a => !a.erledigt).map(a => a.id), ["v-zahlung", "v-mv-5"]);
+  assert.equal(calc.nkVorjahrUebernehmen(s).objekt.aufgaben, undefined);
+  assert.equal(s.objekt.aufgaben.length, 3);
+  assert.deepEqual(calc.nkAufgaben({}), []);
+});
+
+test("US-149: erneuter Import ersetzt gleiche Aufgaben statt sie zu verdoppeln", () => {
+  const l = calc.nkAufgabenErgaenzen([{ id: "a", erledigt: true }, { id: "x" }], [{ id: "a", erledigt: false }]);
+  assert.deepEqual(l, [{ id: "x" }, { id: "a", erledigt: false }]);
+});
+
+const US150_REGELN = [{ typ: "name", schluessel: "stadt", ziel: { art: "kosten", bez: "Grundsteuer" } }, { typ: "name", schluessel: "gas", ziel: { art: "ignorieren" } },
+  { typ: "name", schluessel: "supermarkt", ziel: { art: "privat" } }, { typ: "name", schluessel: "dach", ziel: { art: "ausgabe" } }];
+const us150b = (name, betrag, datum, zweck) => ({ name, betrag, datum, zweck: zweck || "" });
+
+test("US-150: Ausgaben merken – privat nie, Offenes gezählt, erneutes Einlesen ohne Doppel", () => {
+  const kosten = [{ id: 1, bez: "Grundsteuer" }], ausgaben = [{ id: 2, bez: "Dach", betrag: 1190, datum: "2025-10-15" }];
+  const b = [us150b("Stadt", -410, "2025-02-15"), us150b("Stadt", -410, "2025-02-15"), us150b("Gas", -1320, "2025-01-22"), us150b("Supermarkt", -50, "2025-03-01"),
+    us150b("Dach", -1190, "2025-10-15"), us150b("Neu", -9, "2025-03-02"), us150b("Stadt", 20, "2025-04-01")];
+  const r = calc.nkUmsaetzeErgaenzen(undefined, b, US150_REGELN, kosten, ausgaben);
+  assert.deepEqual([r.liste.length, r.neu, r.offen, r.entfernt], [4, 4, 1, 0]);
+  assert.deepEqual(r.liste.map(u => u.pos), [{ art: "kosten", id: 1 }, { art: "kosten", id: 1 }, undefined, { art: "ausgabe", id: 2 }]);
+  const n = calc.nkUmsaetzeErgaenzen(r.liste, b, US150_REGELN, kosten, ausgaben);
+  assert.equal(n.neu, 0); assert.deepEqual(n.liste, r.liste);
+  const p = calc.nkUmsaetzeErgaenzen(r.liste, [], [{ typ: "name", schluessel: "gas", ziel: { art: "privat" } }], kosten, ausgaben);
+  assert.deepEqual([p.entfernt, p.liste.length], [1, 3]);
+});
+
+test("US-150: Jahresliste – Status, Jahresbeleg, Handzuordnung, Belege ohne Buchung", () => {
+  const u = (id, name, betrag, datum, x) => Object.assign({ id, name, betrag, datum, zweck: "", jahr: datum.slice(0, 4) }, x);
+  const s = { objekt: { umsaetze: [u(1, "Stadt", -410, "2025-02-15"), u(2, "Stadt", -410, "2025-05-15"), u(3, "Haus", -660, "2025-12-19"), u(4, "Bank", -12.5, "2025-06-30", { ohneBeleg: true }), u(5, "Grün", -270, "2025-09-24")] },
+    kosten: [{ id: 1, bez: "Grundsteuer", belege: [{ hash: "g", dateiname: "g.pdf", betrag: 820, lieferant: "Stadt", jahr: "2025", belegdatum: "2025-01-10" }] },
+      { id: 2, bez: "Garten", belege: [{ hash: "x", dateiname: "x.pdf", betrag: 270, belegdatum: "2025-09-15" }] }, { id: 3, bez: "Haus", belege: [{ hash: "h", dateiname: "h.pdf" }] }], ausgaben: [] };
+  const st = () => Object.fromEntries(calc.nkSteuerListe(s, "2025").zeilen.map(z => [z.u.id, z.status]));
+  assert.deepEqual(st(), { 1: "beleg", 2: "beleg", 3: "fehlt", 4: "ohne", 5: "pruefen" });
+  assert.deepEqual(calc.nkSteuerListe(s, "2025").ohneBuchung.map(b => b.key), ["h"]);
+  s.objekt.umsaetze[2].belege = ["h"];
+  assert.equal(st()[3], "beleg"); assert.deepEqual(calc.nkSteuerListe(s, "2025").ohneBuchung, []);
+  s.objekt.umsaetze[2].belege = ["g"]; /* Jahresbeleg zusätzlich von Hand: die Abschläge bleiben abgehakt */
+  assert.deepEqual([st()[1], st()[2], st()[3]], ["beleg", "beleg", "beleg"]);
+  s.objekt.umsaetze[2].belege = ["x"]; /* von Hand vergebener Einzelbeleg gilt nicht zugleich für eine andere Buchung */
+  assert.equal(st()[5], "fehlt");
+  s.objekt.umsaetze[2].belege = ["geloescht"]; assert.equal(st()[3], "fehlt");
+  assert.equal(calc.nkVorjahrUebernehmen(s).objekt.umsaetze, undefined);
+  assert.deepEqual(calc.nkSteuerListe({}, "2025"), { zeilen: [], belege: [], ohneBuchung: [], jahre: ["2025"] });
+});
+
+test("US-150: Steuerjahr einer Sonstigen Ausgabe folgt ihrem Zurechnungsjahr", () => {
+  const s = { objekt: { umsaetze: [{ id: 1, name: "Dach", betrag: -100, datum: "2026-01-05", jahr: "2026", pos: { art: "ausgabe", id: 9 } }] }, kosten: [], ausgaben: [{ id: 9, bez: "Dach", zurechnungsjahr: 2025 }] };
+  const l = calc.nkSteuerListe(s, "2026"); assert.equal(l.zeilen[0].jahr, "2025"); assert.deepEqual(l.jahre, ["2026", "2025"]);
+});
+
+test("US-150: umbenannte Kostenart wird beim erneuten Import nicht doppelt gezählt", () => {
+  const b = [us150b("Stadt", -410, "2025-02-15")], gesehen = [calc.nkUmsatzFingerprint(b[0])];
+  const regeln = calc.nkRegelKostenartUmbenennen(US150_REGELN, "Grundsteuer", "Grundsteuer B");
+  assert.equal(regeln[0].ziel.bez, "Grundsteuer B"); assert.equal(US150_REGELN[0].ziel.bez, "Grundsteuer");
+  assert.equal(calc.nkImportPlan(b, regeln, { kostenBez: ["Grundsteuer B"], gesehen }).kosten.length, 0);
+  const alt = { kostenBez: ["Grundsteuer B"], gesehen };
+  assert.equal(calc.nkImportPlan(b, US150_REGELN, alt).kosten[0].wieder, true);
+  assert.equal(calc.nkImportPlan(b, US150_REGELN, Object.assign({ nurNeue: true }, alt)).kosten.length, 0);
+});
+
+test("US-151: Belegwerte füllen nur leere Felder; Betrag ist die Summe der Belege", () => {
+  const e = { betrag: 270, datum: "2026-01-14", lieferant: "Garten GbR" };
+  assert.deepEqual(calc.nkBelegWerte("ausgabe", calc.nkAusgabeNeu("2025"), e, "2025"), { dienstleister: "Garten GbR", datum: "2026-01-14", zurechnungsjahr: "2026", betrag: 270 });
+  assert.deepEqual(calc.nkBelegWerte("ausgabe", { dienstleister: "X", datum: "2025-05-01", betrag: 5, zurechnungsjahr: "2025" }, e, "2025"), {});
+  assert.equal(calc.nkBelegWerte("ausgabe", { datum: "2025-05-01", vorschlag: { datum: true } }, e, "2025").datum, "2026-01-14");
+  assert.deepEqual(calc.nkBelegWerte("kosten", { dienstleister: "X", betrag: 270, betragAusBeleg: true, belege: [{ betrag: 270 }] }, e, "2025"), { betrag: 540 });
+  assert.deepEqual(calc.nkBelegWerte("kosten", { dienstleister: "X", betrag: 200, vorjahr: true }, e, "2025"), { betrag: 270 });
+  assert.deepEqual(calc.nkBelegWerte("kosten", { dienstleister: "X", typ: "heizung" }, e, "2025"), {});
+  assert.deepEqual(calc.nkBelegWerte("kosten", {}, null, "2025"), {});
+});
+
+test("US-151: Schlussrechnung nach Abschlägen liefert den Restbetrag", () => {
+  const z = ["Heiztechnik Muster GmbH Rechnungsnummer: 2026-0072", "Rechnungsdatum: 14.01.2026", "Gesamtbetrag brutto 30.000,00 €", "abzgl. Abschlagsrechnung -12.000,00", "Restbetrag (fällig) 8.000,00 €"];
+  assert.equal(calc.nkBelegTextErkennen(z).betrag, 8000);
+  assert.equal(calc.nkBelegTextErkennen(z.slice(0, 3)).betrag, 30000);
+  assert.equal(calc.nkBelegTextErkennen(z).lieferant, "Heiztechnik Muster GmbH");
+});
+
+test("US-151: unbestätigte Belegwerte einer Ausgabe erscheinen als Aufgabe", () => {
+  const s = { ausgaben: [{ id: 3, bez: "Dach", vorschlag: { betrag: true } }, { id: 4, bez: "Ok", vorschlag: {} }] };
+  assert.deepEqual(calc.nkAufgaben(s).map(a => [a.id, a.step]), [["v-ausgabe-3", 11]]);
+});
+
+test("US-152: überschneidende Kontoauszüge zählen nichts doppelt und verlieren nichts", () => {
+  const r = [{ typ: "name", schluessel: "stadt", ziel: { art: "kosten", bez: "Steuer" } }];
+  const b = (tag, extra) => Object.assign({ datum: "2025-02-" + tag, buchungstag: tag + ".02.2025", name: "Stadt", zweck: "Rate", betrag: -100 }, extra);
+  const p1 = calc.nkImportPlan([b("01"), b("15")], r, {});
+  assert.equal(p1.kosten[0].summe, 200);
+  /* zweiter Auszug: 15.02. schon bekannt (andere Datumsschreibweise), am 15.02. eine zweite gleiche Buchung, 20.02. neu */
+  const p2 = calc.nkImportPlan([b("15", { buchungstag: "15.02.25" }), b("15"), b("20")], r, { gesehen: p1.fingerprints, kostenBez: ["Steuer"] });
+  assert.deepEqual([p2.kosten[0].summe, p2.bekannt], [200, 1]);
+  const p3 = calc.nkImportPlan([b("01"), b("15"), b("15"), b("20")], r, { gesehen: p1.fingerprints.concat(p2.fingerprints), kostenBez: ["Steuer"] });
+  assert.deepEqual([p3.kosten.length, p3.bekannt], [0, 4]);
 });

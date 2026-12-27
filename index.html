@@ -23,52 +23,54 @@
     --soft:#f4f7f8;
     --radius:12px;
     --font:"Segoe UI","Helvetica Neue",Arial,"Myriad Pro",sans-serif;
-    --funit:100px;  /* US-121: Basis-Einheit fürs Feld-Rastermaß (.hf-raster/.hf-1u/.hf-2u) */
+    --funit:112px;  /* US-121: Basis-Einheit fürs Feld-Rastermaß (.hf-raster/.hf-1u/.hf-2u) */
     --fgap:16px;
+    /* US-148: genau fünf Schriftgrößen – Beschriftung/Kürzel, Nebentext, Text und Felder, Abschnitt, Seitentitel. */
+    --fs-xs:13px; --fs-s:14px; --fs-m:16px; --fs-l:20px; --fs-xl:24px;
   }
   *{box-sizing:border-box}
   html{scrollbar-gutter:stable;} /* US-102: Platz für die Scrollleiste immer reservieren – kein horizontales „Springen" beim Aufklappen */
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.5;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.5;font-size:var(--fs-m);}
   /* US-144: Kennzeichnung Testinstanz/lokal – fester Streifen über dem Header, nicht ausblendbar. */
-  .umg-streifen{position:sticky;top:0;z-index:40;height:34px;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 12px;font-size:13px;white-space:nowrap;overflow:hidden;background:#5b6b7b;color:#fff;}
+  .umg-streifen{position:sticky;top:0;z-index:40;height:34px;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 12px;font-size:var(--fs-s);white-space:nowrap;overflow:hidden;background:#5b6b7b;color:#fff;}
   .umg-streifen[hidden]{display:none;}
   .umg-streifen b{letter-spacing:.8px;}
   @media (max-width:640px){.umg-streifen span{display:none;}}
   html.umg-test .umg-streifen{background:#f2b705;color:#1d2733;}
   html.umg-test .sidenav,html.umg-lokal .sidenav{top:52px;}
-  header.app{background:var(--primary);color:#fff;padding:16px 28px;display:flex;align-items:center;gap:14px;}
-  .logo{font-weight:700;font-size:22px;letter-spacing:.3px;}
+  header.app{background:var(--primary);color:#fff;padding:10px 24px;display:flex;align-items:center;gap:12px;}
+  .logo{font-weight:700;font-size:var(--fs-xl);letter-spacing:.3px;}
   .logo span{font-weight:300;opacity:.85}
   /* Ralf-Vorgabe 2026-07-13: Hinweis im Header, dass Personen-/Verbrauchsdaten nie den Rechner
      verlassen (rein lokale Verarbeitung, s. auch Techem-Import-Kommentar in techem.js) – als
      kompaktes Badge neben dem Logo, Erläuterung im Tooltip statt eigener Zeile (Platz im Header
      ist bereits knapp, s. .undo-bar/.menu/Objekt-Auswahl daneben). */
-  .local-badge{display:inline-flex;align-items:center;padding:2px 9px;margin-left:2px;border:1px solid rgba(255,255,255,.35);border-radius:6px;background:rgba(255,255,255,.14);color:#fff;font-size:11px;font-weight:600;letter-spacing:.2px;white-space:nowrap;cursor:help;vertical-align:middle;}
-  .local-badge:hover{background:rgba(255,255,255,.22);}
-  .tag{margin-left:auto;font-size:13px;opacity:.85;}
+  .marke{flex:0 0 auto;line-height:1.15;} .marke .logo{line-height:1.1;}
+  .local-badge{flex:0 0 auto;color:#fff;font-size:var(--fs-xs);line-height:1.25;white-space:nowrap;cursor:help;padding-left:12px;border-left:1px solid rgba(255,255,255,.35);}
+  .tag{margin-left:auto;font-size:var(--fs-s);opacity:.85;}
   .spacer{margin-left:auto;}
-  .app-version{font-size:12px;opacity:.65;white-space:nowrap;}
-  .save-status{font-size:12px;color:#fff;opacity:.9;white-space:nowrap;cursor:default;display:inline-block;min-width:180px;text-align:right;} /* feste Breite + rechtsbündig: Status-Feld rückt beim Speichern nicht mehr */
+  .app-version{font-size:var(--fs-xs);opacity:.85;white-space:nowrap;}
+  .save-status{font-size:var(--fs-s);color:#fff;opacity:.9;white-space:nowrap;cursor:default;display:inline-block;min-width:212px;text-align:right;} /* feste Breite + rechtsbündig: Status-Feld rückt beim Speichern nicht mehr */
   .save-status.dirty{color:#ffd27a;font-weight:600;opacity:1;} /* US-84: ungespeicherte Änderungen */
   .menu{position:relative;}
   .menu-pop{position:absolute;top:calc(100% + 6px);left:0;background:#fff;border:1px solid #d6dde6;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);padding:6px;z-index:20;min-width:220px;}
-  .menu-pop button{display:block;width:100%;text-align:left;background:none;border:none;color:#1d2733;font-size:13px;padding:8px 10px;border-radius:6px;cursor:pointer;}
+  .menu-pop button{display:block;width:100%;text-align:left;background:none;border:none;color:#1d2733;font-size:var(--fs-m);padding:8px 10px;border-radius:6px;cursor:pointer;}
   .menu-pop button:hover{background:#eef3f8;}
   .menu-sep{height:1px;background:#e6ebf0;margin:5px 6px;} /* US-84: Trenner im Datei-Menü */
-  .menu-kbd{float:right;color:#8a97a6;font-size:11px;margin-left:18px;}
+  .menu-kbd{float:right;color:#8a97a6;font-size:var(--fs-xs);margin-left:18px;}
   /* US-91: „Zuletzt verwendet" als Flyout nach links (Datei-Menü liegt rechts im Header) */
   .menu-sub{position:relative;}
   .menu-submenu{position:absolute;top:-6px;right:calc(100% + 4px);background:#fff;border:1px solid #d6dde6;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:6px;min-width:230px;z-index:30;}
-  .menu-submenu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;color:#1d2733;font-size:13px;padding:8px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;}
+  .menu-submenu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;color:#1d2733;font-size:var(--fs-m);padding:8px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;}
   .menu-submenu button:hover{background:#eef3f8;}
   .menu-submenu button[disabled]{color:#8a97a6;cursor:default;}
-  .mru-num{color:#8a97a6;font-size:11px;width:14px;flex:0 0 auto;}
+  .mru-num{color:#8a97a6;font-size:var(--fs-xs);width:14px;flex:0 0 auto;}
   /* US-91: aktuelles Objekt als Titel im Header.
      Ralf-Vorgabe 2026-07-10: aus dem einen Textfeld „Name · Jahr" wurden zwei Comboboxen (Name =
      zuletzt verwendete Objekte, Jahr = Jahrgänge desselben Objekts) – .obj-title-select trägt daher
      dieselbe Optik wie vorher .obj-title, .obj-jahr-select ist bewusst schmal und ohne Ellipsis. */
-  .obj-title-select,.obj-jahr-select{font-size:14px;font-weight:600;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:5px 8px;cursor:pointer;}
-  .obj-title-select{max-width:40vw;text-overflow:ellipsis;}
+  .obj-title-select,.obj-jahr-select{font-size:var(--fs-m);font-weight:600;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:5px 8px;cursor:pointer;}
+  .obj-title-select{flex:1 1 200px;min-width:0;max-width:460px;text-overflow:ellipsis;}
   .obj-title-select option,.obj-jahr-select option{color:#1d2733;}
   .obj-jahr-select{width:5.5em;flex:none;}
   .obj-jahr-select:disabled{opacity:.55;cursor:default;}
@@ -80,37 +82,37 @@
      selbst setzt (h2, Buttons). Explizite Farbe hier, damit künftiger Inhalt (z. B. eine Tabelle)
      nicht wieder weiß auf weiß verschwindet. */
   .dialog-obj{background:#fff;color:var(--ink);border-radius:12px;width:min(520px,94vw);max-height:80vh;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.3);}
-  .dialog-obj h2{margin:0;padding:16px 18px 8px;font-size:16px;color:#1d2733;}
-  .dlg-search{margin:0 18px 10px;padding:9px 11px;border:1px solid #d6dde6;border-radius:8px;font-size:14px;}
+  .dialog-obj h2{margin:0;padding:16px 18px 8px;font-size:var(--fs-l);color:#1d2733;}
+  .dlg-search{margin:0 18px 10px;padding:9px 11px;border:1px solid #d6dde6;border-radius:8px;font-size:var(--fs-m);}
   .dlg-list{overflow:auto;padding:0 10px 6px;flex:1;}
-  .dlg-grp-name{font-size:12px;font-weight:700;color:#5b6b7b;margin:10px 6px 4px;text-transform:uppercase;letter-spacing:.4px;}
+  .dlg-grp-name{font-size:var(--fs-xs);font-weight:700;color:#5b6b7b;margin:10px 6px 4px;text-transform:uppercase;letter-spacing:.4px;}
   .dlg-years{display:flex;flex-wrap:wrap;gap:6px;margin:0 6px;}
-  .dlg-yr{border:1px solid #d6dde6;border-radius:7px;padding:6px 12px;font-size:13px;cursor:pointer;background:#f4f7f8;color:#1d2733;}
+  .dlg-yr{border:1px solid #d6dde6;border-radius:7px;padding:6px 12px;font-size:var(--fs-s);cursor:pointer;background:#f4f7f8;color:#1d2733;}
   .dlg-yr:hover{border-color:var(--primary);background:#e7f0f1;}
-  .dlg-flat button{display:block;width:100%;text-align:left;background:none;border:none;border-radius:7px;padding:9px 12px;font-size:13.5px;cursor:pointer;color:#1d2733;}
+  .dlg-flat button{display:block;width:100%;text-align:left;background:none;border:none;border-radius:7px;padding:9px 12px;font-size:var(--fs-m);cursor:pointer;color:#1d2733;}
   .dlg-flat button:hover{background:#eef3f8;}
   .dlg-cur{outline:2px solid var(--primary);}
   .dlg-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid #e6ebf0;}
-  .linklike-obj{background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;font-size:13px;}
+  .linklike-obj{background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;font-size:var(--fs-s);}
   /* US-109: Datei-Anhang je Chronik-Eintrag – Auslöser ist ein .linklike-Text ("Datei anfügen"),
      wie die übrigen Aktionen der Termine-Zeile (1:1 aus Termine & Wartung übernommen statt eines
      eigenen Icon-Buttons; siehe .termin-akt in der Chronik-Zeile, view-mieter.js). */
   .dok-chip{background:var(--soft,#eef3f8);border:1px solid var(--line);border-radius:12px;padding:1px 8px;white-space:nowrap;}
-  .linklike{background:none;border:none;color:var(--primary);cursor:pointer;font-size:12px;padding:0;text-decoration:underline;}
+  .linklike{background:none;border:none;color:var(--primary);cursor:pointer;font-size:var(--fs-s);padding:0;text-decoration:underline;}
   /* US-109-Schliff: kleiner, unauffälliger „+ Chronik-Eintrag" neben der Überschrift */
-  .chronik-add{font-size:11px;font-weight:600;color:var(--primary);background:none;border:1px solid var(--line);border-radius:6px;padding:1px 8px;margin-left:8px;cursor:pointer;vertical-align:middle;}
+  .chronik-add{font-size:var(--fs-xs);font-weight:600;color:var(--primary);background:none;border:1px solid var(--line);border-radius:6px;padding:1px 8px;margin-left:8px;cursor:pointer;vertical-align:middle;}
   .chronik-add:hover{border-color:var(--primary);}
   header.app{flex-wrap:wrap;}
   .vorjahr-banner{background:#fbf4e6;border:1px solid #e6c878;border-radius:10px;padding:12px 16px;margin:12px 0;display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
-  .vorjahr-banner .vb-text{font-size:13px;color:#7a5a12;flex:1;min-width:240px;}
-  .vorjahr-banner button{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:13px;cursor:pointer;}
+  .vorjahr-banner .vb-text{font-size:var(--fs-s);color:#7a5a12;flex:1;min-width:240px;}
+  .vorjahr-banner button{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:var(--fs-s);cursor:pointer;}
   tr.vorjahr td{background:#fdf6e8;}
   tr.vorjahr td:nth-child(3) input{border-color:#e6c878;background:#fffaf0;font-style:italic;} /* Betrag-Spalte, seit US-135-Feedback Spalte 3 (Löschen-Kreuz jetzt Spalte 1) */
-  .vorjahr-badge{display:inline-block;font-size:11px;color:#7a5a12;background:#fbf4e6;border:1px solid #e6c878;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle;}
+  .vorjahr-badge{display:inline-block;font-size:var(--fs-xs);color:#7a5a12;background:#fbf4e6;border:1px solid #e6c878;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle;}
   /* US-131: Belege per Drag & Drop – Dropzone je Position, Kürzel-Chips, Herkunfts-Badge.
      Ralf-Feedback 2026-07-30: schon im Ruhezustand deutlich blau hinterlegt statt nur einer
      dezenten grauen Umrandung, damit die Dropzonen als anklickbare/bespielbare Fläche auffallen. */
-  .beleg-drop{border:1.5px dashed var(--primary);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--primary-dark);background:#e3f0f3;cursor:pointer;white-space:nowrap;}
+  .beleg-drop{border:1.5px dashed var(--primary);border-radius:6px;padding:5px 8px;font-size:var(--fs-s);color:var(--primary-dark);background:#e3f0f3;cursor:pointer;white-space:nowrap;}
   .beleg-drop.drag-over{border-color:var(--primary-dark);background:var(--primary);color:#fff;}
   .beleg-drop-haupt{flex:1 1 260px;min-width:220px;text-align:center;padding:10px;white-space:normal;font-weight:600;align-self:stretch;display:flex;align-items:center;justify-content:center;}
   /* Ralf-Feedback 2026-07-30: kurzes Aufblinken der Zielzeile, nachdem ein Beleg über die
@@ -118,16 +120,16 @@
   @keyframes belegAufblinken{0%{background:#fff3b0;}100%{background:transparent;}}
   tr.beleg-aufblink td{animation:belegAufblinken 1.6s ease-out;}
   .beleg-chips{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;}
-  .sr-marker{font-size:11px;color:#1a6b3c;}
-  .herkunft-badge{display:inline-block;font-size:10px;color:var(--muted);background:var(--soft,#eef3f8);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:6px;vertical-align:middle;}
-  .beleg-uebersicht-zeile{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer;border-radius:6px;}
+  .sr-marker{font-size:var(--fs-xs);color:#1a6b3c;}
+  .herkunft-badge{display:inline-block;font-size:var(--fs-xs);color:var(--muted);background:var(--soft,#eef3f8);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:6px;vertical-align:middle;}
+  .beleg-uebersicht-zeile{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid var(--line);font-size:var(--fs-m);cursor:pointer;border-radius:6px;}
   .beleg-uebersicht-zeile:hover{background:var(--soft,#eef3f8);}
   /* US-59: Vorjahreswert IM selben Betragsfeld eingeblendet (Toggle Alt+V) – read-only, blau kursiv.
      Bewusst kein zusätzliches Element, damit sich Layout/Zeilenhöhe nicht ändern. */
   input.vj-field{color:#1565c0;font-style:italic;background:#f3f7fe;border-color:#c3d6f5;cursor:default;}
   input.vj-field.vj-none{color:#9aa0a6;font-style:italic;}
   /* US-104: prozentuale Veränderung ggü. Vorjahr (Anstieg terrakotta, Rückgang grün) */
-  .vj-delta{margin-left:6px;font-size:11px;font-style:italic;font-weight:600;white-space:nowrap;}
+  .vj-delta{margin-left:6px;font-size:var(--fs-xs);font-style:italic;font-weight:600;white-space:nowrap;}
   .vj-delta.up{color:var(--nachzahlung);}
   .vj-delta.down{color:var(--accent);}
   .vj-delta.flat{color:var(--muted);}
@@ -140,7 +142,7 @@
   /* US-59: in der Vorjahr-Ansicht der Abrechnung die Zahlen blau kursiv – wie auf den anderen Reitern. */
   #doc.vj-view td.num, #doc.vj-view .headline-box{color:#1565c0;font-style:italic;}
   tr.vj-only-row td{background:#f7faff;color:#1565c0;}
-  .vj-only-badge{display:inline-block;font-size:11px;color:#1565c0;background:#eaf1fb;border:1px solid #c3d6f5;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle;}
+  .vj-only-badge{display:inline-block;font-size:var(--fs-xs);color:#1565c0;background:#eaf1fb;border:1px solid #c3d6f5;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle;}
   /* US-90: WISO-Stil – kleines blaues Dreieck oben rechts im Feld = vorbelegt, aktiv zu übernehmen
      (Klick übernimmt). Ursprünglich nur für die Vorjahres-Kosten-Übernahme, seit 2026-07-11 auch
      für Werte aus dem Techem-Import (Mieter-Name, Vermieter/Anschrift/IBAN) – daher generisch
@@ -167,49 +169,49 @@
   /* UX-Review 2026-07-15 (Kano): Schnellstart-Hinweis – ruhig (soft/line statt Warn-Sand), Schritte
      als klickbare Links auf die Reiter, "×" blendet dauerhaft aus (localStorage). */
   .schnellstart-banner{display:flex;align-items:flex-start;gap:12px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:12px 0;}
-  .schnellstart-banner .ss-text{flex:1;min-width:240px;font-size:13px;color:var(--ink);line-height:1.7;}
+  .schnellstart-banner .ss-text{flex:1;min-width:240px;font-size:var(--fs-m);color:var(--ink);line-height:1.7;}
   .schnellstart-banner .ss-demo{color:var(--muted);}
-  .ss-step{display:inline;background:none;border:none;padding:0;margin:0;font-size:13px;font-weight:600;color:var(--primary);cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
+  .ss-step{display:inline;background:none;border:none;padding:0;margin:0;font-size:var(--fs-m);font-weight:600;color:var(--primary);cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
   .ss-step:hover{color:var(--primary-dark);}
-  .schnellstart-banner .ss-x{background:none;border:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 4px;}
+  .schnellstart-banner .ss-x{background:none;border:none;color:var(--muted);font-size:var(--fs-l);line-height:1;cursor:pointer;padding:0 4px;}
   /* UX-Review 2026-07-15 (Kano): Jahresverlauf "Nebenkosten je m²" – schlichtes SVG-Balkendiagramm,
      aktives Jahr in Petrol, frühere Jahre gedämpft (#6E97A1, Kontrast/CVD geprüft); Werte direkt
      beschriftet (Text in Ink-/Muted-Tönen, nicht in der Balkenfarbe). */
   .jv-box{margin-top:12px;padding-top:8px;border-top:1px solid #eef2f6;}
-  .jv-titel{font-size:13px;font-weight:600;color:#41505f;margin-bottom:4px;}
+  .jv-titel{font-size:var(--fs-s);font-weight:600;color:#41505f;margin-bottom:4px;}
   .jv-box svg{display:block;max-width:100%;height:auto;}
   .jv-box text{font-family:var(--font);}
-  .jv-wert{font-size:11px;fill:var(--ink);font-variant-numeric:tabular-nums;}
-  .jv-jahr{font-size:11px;fill:var(--muted);}
+  .jv-wert{font-size:var(--fs-xs);fill:var(--ink);font-variant-numeric:tabular-nums;}
+  .jv-jahr{font-size:var(--fs-xs);fill:var(--muted);}
   .jv-jahr.aktiv{font-weight:700;fill:var(--primary);}
   /* UX-Review 2026-07-15 (Kano): "Fertig!"-Dialog – Erfolgsgrün wie .freischalt-box.frei. */
   .fertig-dlg h2{color:#1d7a3a;}
-  .heiz-vorjahr button{margin-left:auto;background:var(--primary);color:#fff;border:none;border-radius:7px;padding:5px 12px;font-size:12.5px;cursor:pointer;}
-  .reset-data{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:4px 10px;font-size:12px;cursor:pointer;}
+  .heiz-vorjahr button{margin-left:auto;background:var(--primary);color:#fff;border:none;border-radius:7px;padding:5px 12px;font-size:var(--fs-s);cursor:pointer;}
+  .reset-data{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:4px 10px;font-size:var(--fs-s);cursor:pointer;}
   .reset-data:hover{background:rgba(255,255,255,.25);}
   /* US-82: Undo/Redo-Schalter im Header */
   .undo-bar{display:inline-flex;gap:4px;}
-  .undo-btn{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:5px 9px;font-size:14px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;}
+  .undo-btn{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:5px 9px;font-size:var(--fs-m);line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;}
   .undo-btn svg{display:block;}
   .undo-btn:hover:not(:disabled){background:rgba(255,255,255,.25);}
   .undo-btn:disabled{opacity:.4;cursor:default;}
-  .abr-status-wrap{font-size:12px;color:#fff;opacity:.95;display:flex;align-items:center;gap:6px;}
-  .abr-status{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:3px 8px;font-size:12px;}
+  .abr-status-wrap{font-size:var(--fs-s);color:#fff;opacity:.95;display:flex;align-items:center;gap:6px;}
+  .abr-status{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:3px 8px;font-size:var(--fs-s);}
   .abr-status option{color:#1d2733;}
-  .obj-bar{font-size:12px;color:#fff;opacity:.95;display:flex;align-items:center;gap:6px;}
-  .obj-select{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:3px 8px;font-size:12px;max-width:220px;}
+  .obj-bar{font-size:var(--fs-s);color:#fff;opacity:.95;display:flex;align-items:center;gap:6px;}
+  .obj-select{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:7px;padding:3px 8px;font-size:var(--fs-s);max-width:220px;}
   .obj-select option{color:#1d2733;}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:middle;}
-  .status-toggle{background:#fff;border:1px solid var(--line);border-radius:7px;padding:3px 8px;cursor:pointer;font-size:12px;display:inline-flex;align-items:center;gap:3px;}
+  .status-toggle{background:#fff;border:1px solid var(--line);border-radius:7px;padding:3px 8px;cursor:pointer;font-size:var(--fs-s);display:inline-flex;align-items:center;gap:3px;}
   .status-toggle:hover{border-color:var(--primary);}
   .detail-row td{background:var(--soft);}
   .detail-grid{display:flex;gap:16px;flex-wrap:wrap;align-items:center;padding:4px 0;}
-  .detail-grid label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;}
+  .detail-grid label{font-size:var(--fs-s);color:var(--muted);display:flex;align-items:center;gap:6px;}
   .detail-grid .notiz-field{flex:1;min-width:200px;}
   .detail-grid .notiz-field input{flex:1;}
   /* UX-Schliff Heizung: alle Werte als gleichartige Feld-Boxen in einem Raster (Anzeigen ausgegraut) */
   .heiz-felder{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px 14px;margin:8px 0;align-items:end;}
-  .hf{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);margin:0;}
+  .hf{display:flex;flex-direction:column;gap:3px;font-size:var(--fs-s);color:var(--muted);margin:0;}
   .hf>span{min-height:14px;line-height:1.3;}
   .hf input,.hf button{width:100%;box-sizing:border-box;}
   .hf input.ro,.hf input[readonly]{background:#eef1f4;color:#41505f;border:1px solid var(--line);cursor:default;font-weight:600;text-align:left;}
@@ -224,7 +226,7 @@
   .hf-1u{width:var(--funit);flex:none;}
   .hf-2u{width:calc(var(--funit)*2 + var(--fgap));flex:none;}
   .hf-3u{width:calc(var(--funit)*3 + var(--fgap)*2);flex:none;} /* US-121 Phase 2: lange Freitextfelder (Name, Adresse, IBAN) – bewusst eine feste Obergrenze statt flex-grow, damit z. B. IBAN nicht in freien Zeilenraum wächst und mit Empfänger (dieselbe Klasse) an derselben Kante endet */
-  .hf-op{display:flex;align-items:center;padding-bottom:9px;color:var(--muted);font-size:14px;flex:none;} /* US-121: Verbindungszeichen für Gleichungs-Zeilen (Heizkosten/Verbrauch=Mittelwert, EG+1.OG=Summe) */
+  .hf-op{display:flex;align-items:center;padding-bottom:9px;color:var(--muted);font-size:var(--fs-m);flex:none;} /* US-121: Verbindungszeichen für Gleichungs-Zeilen (Heizkosten/Verbrauch=Mittelwert, EG+1.OG=Summe) */
 
   /* --- Pilot "Mieter & Vertrag": ein CSS-Grid statt Tabelle+Flexbox-Nebeneinander (Konzept
      2026-07-05, per Prototyp Dummy2-Mieter-Vertrag-Raster.html am Projekt-Root verifiziert).
@@ -249,7 +251,7 @@
      Erfahrungswert (Chrome schneidet es unter 130px ab) nicht schrumpfen darf. Ohne die Unter-
      scheidung überschritt die Karte bei normaler Fensterbreite (1400px) die verfügbare Breite
      (850px vs. 825px verfügbar, headless gemessen) und löste das Scroll-Sicherheitsnetz unnötig aus. */
-  :root{ --mv-ANR:85px; --mv-M2:115px; --mv-M:130px; --mv-S:75px; --mv-XS:50px; --mv-AUX:14px; --mv-GAP:5px; --mv-FH:32px; }
+  :root{ --mv-ANR:105px; --mv-M2:140px; --mv-M:158px; --mv-S:90px; --mv-XS:60px; --mv-AUX:14px; --mv-GAP:5px; --mv-FH:38px; }
   .mv-grid{display:grid;grid-template-columns:
       [c0] var(--mv-ANR) [c1w] var(--mv-AUX)
       [c1] var(--mv-M2) [aux1] var(--mv-AUX) [c2] var(--mv-M2) [aux2] var(--mv-AUX)
@@ -263,17 +265,17 @@
      (weiss, wie die Mieterhöhungen-/Chronik-Panels – hebt sich auf beiden alternierenden Karten-
      Farbtönen ab), damit sie auch als klarer Start-Marker erkennbar ist, nicht nur als Beschriftung. */
   .mv-headrow{background:#fff;border-radius:5px;padding:4px 5px;margin:0 -5px 8px;}
-  .mv-headrow .lbl,.mv-cap-upper{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:600;}
+  .mv-headrow .lbl,.mv-cap-upper{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:600;}
   .mv-headrow-repeat{margin-top:18px;}
   /* Ralf-Feedback 2026-07-07: kein eigens erfundenes Muster ("…", Hintergrund-Tint) – stattdessen
      dieselbe Formsprache wie der bestehende Aufklapper im Kosten-Reiter (.status-toggle, dort per
      Chevron-Drehung + erscheinendem Inhalt erkennbar "auf"/"zu"), unveraendert wiederverwendet. */
   .section-bar-wrap{margin-top:8px;}
   .section-bar .chev{margin-left:6px;}
-  .section-bar .summary{margin-left:8px;font-weight:400;color:var(--muted);font-size:12px;}
+  .section-bar .summary{margin-left:8px;font-weight:400;color:var(--muted);font-size:var(--fs-s);}
   /* "+ Mietverhältnis" zieht aus der Zeile unter der Liste (addrow) oben rechts neben den
      Einheitsnamen (Ralf-Vorgabe 2026-07-07) – dezenter Textlink statt Button. */
-  .link-sm{background:none;border:none;color:var(--primary);font-weight:600;font-size:12.5px;padding:0;cursor:pointer;text-decoration:underline;margin-left:auto;}
+  .link-sm{background:none;border:none;color:var(--primary);font-weight:600;font-size:var(--fs-s);padding:0;cursor:pointer;text-decoration:underline;margin-left:auto;}
   .mv-grid input:not([type=checkbox]),.mv-grid textarea{height:var(--mv-FH);box-sizing:border-box;}
   /* Checkbox+String als ein Objekt (Ralf-Feedback 2026-07-06): die globale Regel input,select{
      width:100%} greift auch bei type=checkbox (nur .picker-list hatte bisher width:auto) – ohne
@@ -286,9 +288,9 @@
      zentrieren ihren Inhalt darin selbst – sonst landen sie beim zeilenweiten align-items:end
      sichtbar zu tief (eine 13px-Checkbox "klebt" sonst an der Boxunterkante statt auf Boxmitte). */
   .mv-vcenter{display:flex;align-items:center;height:var(--mv-FH);}
-  .mv-aux{display:flex;align-items:center;justify-content:center;height:var(--mv-FH);color:var(--muted);font-size:14px;}
+  .mv-aux{display:flex;align-items:center;justify-content:center;height:var(--mv-FH);color:var(--muted);font-size:var(--fs-m);}
   .mv-aux.op{font-weight:600;}
-  .mv-aux.warn{color:var(--nachzahlung);font-size:15px;cursor:help;}
+  .mv-aux.warn{color:var(--nachzahlung);font-size:var(--fs-m);cursor:help;}
   /* Zusatzklasse (kein Ersatz) fuer geteilte Buttons/Badges (.status-toggle/.row-del/.termin-tage),
      damit sie in dieser Zeile exakt --mv-FH hoch UND vertikal zentriert sind, ohne die Basisklasse
      fuer die anderen Reiter (Kosten/Heizung/Termine/Docs) anzufassen. */
@@ -304,55 +306,55 @@
   .mv-debug-ov i{background:rgba(180,84,30,.10);border-left:1px dashed rgba(180,84,30,.6);border-right:1px dashed rgba(180,84,30,.6);}
   .mv-debug-ov i.a{background:rgba(21,97,109,.16);border-color:rgba(21,97,109,.65);}
   .heiz-vb{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);}
-  .heiz-vb-lbl{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;}
-  .teilnahme{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;}
+  .heiz-vb-lbl{font-size:var(--fs-s);font-weight:600;color:var(--muted);margin-bottom:4px;}
+  .teilnahme{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);font-size:var(--fs-s);color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;}
   .teilnahme-lbl{font-weight:600;}
   .teilnahme-item{display:inline-flex;align-items:center;gap:4px;}
   .teilnahme-item input{width:auto;}
-  .teilnahme-chip{background:var(--soft);border:1px solid var(--line);color:var(--muted);border-radius:20px;padding:2px 9px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;}
+  .teilnahme-chip{background:var(--soft);border:1px solid var(--line);color:var(--muted);border-radius:20px;padding:2px 9px;font-size:var(--fs-xs);font-weight:600;cursor:pointer;white-space:nowrap;}
   .teilnahme-chip:hover{border-color:var(--primary);color:var(--primary);}
   .teilnahme-chip.aktiv{background:#fbeee6;border-color:#e6c878;color:var(--nachzahlung);}
   .zahlungs-box{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);}
-  .zahlungs-titel{font-size:15px;margin:0 0 4px;}
-  .iban-hint{font-size:12px;margin-top:4px;display:inline-block;}
+  .zahlungs-titel{font-size:var(--fs-l);margin:0 0 4px;}
+  .iban-hint{font-size:var(--fs-s);margin-top:4px;display:inline-block;}
   .iban-hint.ok{color:var(--accent);}
   .iban-hint.bad{color:var(--nachzahlung);}
   /* US-136: Logo + Textvorlagen (global) – .zahlungs-box/-titel als Trennlinie wiederverwendet. */
-  .bk-hinweis{font-size:12px;color:var(--muted);font-weight:400;}
+  .bk-hinweis{font-size:var(--fs-s);color:var(--muted);font-weight:400;}
   .bk-logo-row{display:flex;align-items:center;gap:14px;margin:10px 0 18px;}
-  .bk-logo-thumb{width:110px;height:46px;border:1px solid var(--line);border-radius:8px;background:var(--soft);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:11px;color:var(--muted);text-align:center;}
+  .bk-logo-thumb{width:110px;height:46px;border:1px solid var(--line);border-radius:8px;background:var(--soft);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:var(--fs-xs);color:var(--muted);text-align:center;}
   .bk-logo-thumb img{max-width:100%;max-height:100%;}
   .bk-grp{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;padding:2px 14px;}
   .bk-grp summary{cursor:pointer;font-weight:600;padding:10px 0;}
   .bk-block{padding:10px 0;border-top:1px solid var(--line);}
   .bk-grp .bk-block:first-of-type{border-top:1px solid var(--line);}
   .bk-block-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px;}
-  .bk-block-head label{font-weight:600;font-size:13px;}
+  .bk-block-head label{font-weight:600;font-size:var(--fs-s);}
   .bk-block textarea{width:100%;min-height:54px;}
   .bk-preview{margin-top:16px;}
   .bk-preview-wrap{margin-top:8px;border:1px solid var(--line);border-radius:10px;height:520px;overflow:hidden;background:#fff;}
   .bk-preview-wrap iframe{width:100%;height:100%;border:0;}
   .versand{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
-  .versand label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;}
+  .versand label{font-size:var(--fs-s);color:var(--muted);display:flex;align-items:center;gap:6px;}
   .versand input{min-width:240px;}
   .versand .hint{margin:0;flex-basis:100%;}
-  .filter-toggle{display:flex;align-items:center;gap:6px;font-size:13px;margin:0 0 8px;cursor:pointer;}
+  .filter-toggle{display:flex;align-items:center;gap:6px;font-size:var(--fs-s);margin:0 0 8px;cursor:pointer;}
   .filter-toggle input{width:auto;}
-  .wrap{max-width:1160px;margin:0 auto;padding:24px 20px 64px;display:flex;gap:22px;align-items:flex-start;}
+  .wrap{max-width:1720px;margin:0 auto;padding:20px 24px 64px;display:flex;gap:24px;align-items:flex-start;}
   /* US-54: seitliche Navigations-Lasche */
-  .sidenav{flex:0 0 212px;position:sticky;top:18px;display:flex;flex-direction:column;gap:6px;}
+  .sidenav{flex:0 0 284px;position:sticky;top:18px;display:flex;flex-direction:column;gap:6px;}
   .sidenav.collapsed{flex-basis:64px;}
   .content{flex:1;min-width:0;}
-  .nav-toggle{align-self:flex-end;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:7px;width:30px;height:28px;padding:0;font-size:14px;line-height:1;cursor:pointer;}
+  .nav-toggle{align-self:flex-end;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:7px;width:30px;height:28px;padding:0;font-size:var(--fs-m);line-height:1;cursor:pointer;}
   .nav-toggle:hover{border-color:var(--primary);color:var(--primary);}
   .sidenav.collapsed .nav-toggle{align-self:center;}
-  .nav-group{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:700;margin:10px 4px 2px;}
+  .nav-group{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:700;margin:10px 4px 2px;}
   .sidenav.collapsed .nav-group{display:none;}
   .stepper{display:flex;flex-direction:column;gap:6px;margin:0;}
   /* US-122 (dezenter Stil nach Dummy-Vorbild): inaktive Einträge ohne Karten-Optik (transparent,
      kein Rand) – nur der aktive Eintrag bekommt Karte/Schatten/Randfarbe. Vorher hatte jeder
      Eintrag dauerhaft Card-Hintergrund+Rand, wirkte dadurch überall gleich "laut". */
-  .step{font-size:13px;color:var(--muted);padding:9px 11px;border-radius:8px;background:transparent;border:1px solid transparent;display:flex;gap:9px;align-items:center;cursor:pointer;}
+  .step{font-size:var(--fs-m);color:var(--muted);padding:9px 11px;border-radius:8px;background:transparent;border:1px solid transparent;display:flex;gap:9px;align-items:center;cursor:pointer;}
   .step:hover{background:var(--soft);}
   .step .n{width:7px;height:7px;border-radius:50%;background:var(--line);flex:0 0 auto;} /* US-122: Punkt statt Nummern-Kreis – keine erzwungene Reihenfolge mehr */
   .step .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -367,14 +369,14 @@
   /* Ralf-Feedback 2026-07-06: wirkte durch Rand+weißen Hintergrund+Fettschrift immer wie
      "aktiv/ausgewählt", unabhängig vom tatsächlichen Auf-/Zugeklappt-Zustand – wie die anderen
      Nav-Punkte jetzt standardmäßig unauffällig, die betonte Optik nur noch bei .open (aufgeklappt). */
-  .nav-plausi-head{width:100%;display:flex;align-items:center;gap:8px;border:1px solid transparent;background:transparent;border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:400;cursor:pointer;color:var(--ink);}
+  .nav-plausi-head{width:100%;display:flex;align-items:center;gap:8px;border:1px solid transparent;background:transparent;border-radius:8px;padding:8px 10px;font-size:var(--fs-s);font-weight:400;cursor:pointer;color:var(--ink);}
   .nav-plausi-head.open{border-color:var(--line);background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.05);font-weight:700;}
   .nav-plausi-head .dot{width:11px;height:11px;border-radius:50%;flex:0 0 auto;}
   .nav-plausi-head.ok{color:var(--accent);} .nav-plausi-head.ok .dot{background:var(--accent);}
   .nav-plausi-head.bad{color:var(--nachzahlung);} .nav-plausi-head.bad .dot{background:var(--nachzahlung);}
   .np-caret{margin-left:auto;}
   .nav-plausi-list{margin-top:8px;display:flex;flex-direction:column;gap:2px;}
-  .nav-plausi-sub{font-size:11px;color:#b07d1a;margin-top:6px;padding-left:2px;}
+  .nav-plausi-sub{font-size:var(--fs-xs);color:#b07d1a;margin-top:6px;padding-left:2px;}
   .sidenav.collapsed .np-label,.sidenav.collapsed .np-caret,.sidenav.collapsed .nav-plausi-sub,.sidenav.collapsed .nav-plausi-list{display:none;}
   .sidenav.collapsed .nav-plausi-head{justify-content:center;padding:8px;}
   @media(max-width:760px){
@@ -393,36 +395,36 @@
   .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px 26px;display:none;}
   .panel.active{display:block;animation:f .18s ease;}
   @keyframes f{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  h1{font-size:20px;margin:0 0 4px;display:flex;align-items:center;}
-  .sub{color:var(--muted);font-size:14px;margin:0 0 20px;}
-  .legal{font-size:12px;color:var(--primary);background:var(--soft);border-left:3px solid var(--primary);padding:8px 12px;border-radius:6px;margin:0 0 18px;}
+  h1{font-size:var(--fs-xl);margin:0 0 4px;display:flex;align-items:center;}
+  .sub{color:var(--muted);font-size:var(--fs-m);margin:0 0 14px;}
+  .legal{font-size:var(--fs-s);color:var(--primary);background:var(--soft);border-left:3px solid var(--primary);padding:8px 12px;border-radius:6px;margin:0 0 18px;}
   /* US-125: dezenter Copyright-Hinweis, kein optisches Gewicht (kompakte, ruhige UI). */
-  .app-footer{text-align:center;font-size:11px;color:var(--muted);padding:18px 0 22px;}
+  .app-footer{text-align:center;font-size:var(--fs-xs);color:var(--muted);padding:18px 0 22px;}
   .app-footer a{color:inherit;}
   /* US-137: Hinweis bei gesperrtem Speichern (anderer Tab, neuere Version, defekter Stand) */
-  .speicher-sperre{position:fixed;left:50%;transform:translateX(-50%);top:12px;z-index:9999;max-width:min(720px,calc(100vw - 32px));display:flex;gap:12px;align-items:center;background:#fff4e5;border:1px solid #f0b46b;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.15);font-size:13px;line-height:1.45;}
+  .speicher-sperre{position:fixed;left:50%;transform:translateX(-50%);top:12px;z-index:9999;max-width:min(720px,calc(100vw - 32px));display:flex;gap:12px;align-items:center;background:#fff4e5;border:1px solid #f0b46b;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.15);font-size:var(--fs-s);line-height:1.45;}
   .speicher-sperre .bh-save{white-space:nowrap;}
   /* US-80: Dokument-Anker (Info-Lasche je Schritt) – dezent abgesetzt, global einklappbar */
-  .dok-anker{display:flex;align-items:center;gap:9px;margin:0 0 16px;padding:9px 12px;background:#eef3f1;border:1px solid #d4e2dc;border-left:3px solid var(--accent);border-radius:8px;font-size:13px;color:var(--ink);}
-  .dok-anker .dok-ico{flex:0 0 auto;font-size:15px;line-height:1;color:var(--accent);}
+  .dok-anker{display:flex;align-items:center;gap:9px;margin:0 0 16px;padding:9px 12px;background:#eef3f1;border:1px solid #d4e2dc;border-left:3px solid var(--accent);border-radius:8px;font-size:var(--fs-s);color:var(--ink);}
+  .dok-anker .dok-ico{flex:0 0 auto;font-size:var(--fs-m);line-height:1;color:var(--accent);}
   .dok-anker .dok-text{flex:1;}
   .dok-anker .dok-text b{color:var(--primary-dark);}
   .dok-toggle{flex:0 0 auto;background:none;border:0;cursor:pointer;color:var(--muted);padding:3px 6px;border-radius:6px;display:inline-flex;align-items:center;line-height:1;}
   .dok-toggle:hover{background:rgba(42,157,143,.14);color:var(--primary-dark);}
-  .dok-chev{font-size:12px;}
+  .dok-chev{font-size:var(--fs-s);}
   /* eingeklappt (global gemerkt): volle Lasche verschwindet, kleiner Schalter in der Überschrift */
   /* Mini-Schalter sitzt rechtsbündig in der Überschrift; sein Pfeil liegt auf gleicher x-Position
      wie der Pfeil der aufgeklappten Lasche (Box-Padding 12 + Toggle-Padding 6 = 18px Einzug). */
-  .dok-mini{display:none;margin-left:auto;margin-right:12px;align-items:center;gap:6px;background:none;border:0;padding:0 6px 0 0;font-size:14px;line-height:1;font-weight:400;color:var(--muted);cursor:pointer;}
+  .dok-mini{display:none;margin-left:auto;margin-right:12px;align-items:center;gap:6px;background:none;border:0;padding:0 6px 0 0;font-size:var(--fs-m);line-height:1;font-weight:400;color:var(--muted);cursor:pointer;}
   .dok-mini .dok-i{color:var(--accent);}
   .dok-mini:hover{color:var(--primary-dark);}
   body.dok-zu .dok-anker{display:none;}
   body.dok-zu .dok-mini{display:inline-flex;}
   table{width:100%;border-collapse:collapse;margin:8px 0 4px;}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle;}
-  th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:600;}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:var(--fs-m);vertical-align:middle;}
+  th{font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:600;}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;}
-  input,select{font-family:var(--font);font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);width:100%;}
+  input,select{font-family:var(--font);font-size:var(--fs-m);padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);width:100%;}
   input:focus,select:focus{outline:2px solid var(--primary);outline-offset:0;border-color:var(--primary);}
   /* Zahlen-Stepper (↑↓ in type="number") nur bei Hover/Fokus zeigen, nicht dauerhaft – Safari zeigt
      sie sonst immer an, Chrome nur bei Hover. -webkit-Pseudoelemente funktionieren in beiden
@@ -432,21 +434,21 @@
   input[type=number]:focus::-webkit-inner-spin-button,input[type=number]:focus::-webkit-outer-spin-button{opacity:1;}
   input.short{max-width:160px;text-align:right;}  /* US-48: breit genug für z. B. 12.345,67 */
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:600;}
+  .field label{display:block;font-size:var(--fs-s);color:var(--muted);margin-bottom:4px;font-weight:600;}
   /* Ralf-Feedback 2026-07-08: #z_frist (Zahlungsfrist) hatte als einziges Textarea-Feld in diesem
      .field-Rastersystem keine eigene Regel (nur .hf textarea, ein anderes Rastersystem) – dadurch
      Browser-Default-Höhe/-Innenabstand statt der Optik von IBAN & Co. Höhe testweise wie <input>
      (empirisch per Headless-Chrome verglichen, wie schon bei --mv-M). */
-  .field textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;line-height:1.15;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);resize:vertical;min-height:32px;}
+  .field textarea{width:100%;box-sizing:border-box;font:inherit;font-size:var(--fs-m);line-height:1.15;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);resize:vertical;min-height:32px;}
   .nav{display:flex;justify-content:space-between;margin-top:22px;gap:10px;flex-wrap:wrap;}
   .export-actions{display:flex;gap:8px;flex-wrap:wrap;}
   /* US-76: Warnung vor lokalem Datenverlust nach PDF-Export */
   .backup-hinweis{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fbf4e6;border:1px solid #e6c878;border-radius:10px;padding:12px 16px;margin:14px 0;}
-  .backup-hinweis .bh-text{flex:1;min-width:240px;font-size:13px;color:#7a5a12;}
-  .backup-hinweis .bh-save{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;white-space:nowrap;}
+  .backup-hinweis .bh-text{flex:1;min-width:240px;font-size:var(--fs-s);color:#7a5a12;}
+  .backup-hinweis .bh-save{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:var(--fs-s);cursor:pointer;white-space:nowrap;}
   .backup-hinweis .bh-save:hover{background:var(--primary-dark);}
-  .backup-hinweis .bh-x{background:none;border:none;color:#7a5a12;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;}
-  button{font-family:var(--font);cursor:pointer;border-radius:8px;border:1px solid var(--primary);padding:10px 18px;font-size:14px;font-weight:600;}
+  .backup-hinweis .bh-x{background:none;border:none;color:#7a5a12;font-size:var(--fs-l);line-height:1;cursor:pointer;padding:0 4px;}
+  button{font-family:var(--font);cursor:pointer;border-radius:8px;border:1px solid var(--primary);padding:10px 18px;font-size:var(--fs-m);font-weight:600;}
   .btn-primary{background:var(--primary);color:#fff;}
   .btn-primary:hover{background:var(--primary-dark);}
   .btn-ghost{background:#fff;color:var(--primary);}
@@ -454,36 +456,36 @@
   .btn-ghost:disabled{opacity:.4;cursor:not-allowed;}
   .summary-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:6px 0 16px;}
   .scard{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px;}
-  .scard .lbl{font-size:12px;color:var(--muted);}
-  .scard .val{font-size:20px;font-weight:700;margin-top:3px;}
+  .scard .lbl{font-size:var(--fs-s);color:var(--muted);}
+  .scard .val{font-size:var(--fs-xl);font-weight:700;margin-top:3px;}
   .pos{color:var(--accent);} .neg{color:var(--nachzahlung);}
-  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:var(--soft);border:1px solid var(--line);color:var(--muted);}
+  .pill{display:inline-block;font-size:var(--fs-xs);padding:2px 8px;border-radius:20px;background:var(--soft);border:1px solid var(--line);color:var(--muted);}
   .doc{border:1px solid var(--line);border-radius:10px;padding:26px;background:#fff;}
-  .doc h2{font-size:17px;margin:0 0 2px;color:var(--primary-dark);}
-  .doc .meta{font-size:13px;color:var(--muted);margin-bottom:16px;}
+  .doc h2{font-size:var(--fs-l);margin:0 0 2px;color:var(--primary-dark);}
+  .doc .meta{font-size:var(--fs-s);color:var(--muted);margin-bottom:16px;}
   .doc .total-row td{font-weight:700;border-top:2px solid var(--ink);border-bottom:none;}
-  .saldo-box{margin-top:14px;padding:14px 16px;border-radius:10px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:700;}
-  .pay{margin-top:16px;font-size:13px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px 16px;}
-  .pay h3{margin:0 0 6px;font-size:13px;color:var(--primary-dark);}
-  .check{list-style:none;padding:0;margin:14px 0 0;font-size:12.5px;color:var(--muted);}
+  .saldo-box{margin-top:14px;padding:14px 16px;border-radius:10px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-m);font-weight:700;}
+  .pay{margin-top:16px;font-size:var(--fs-s);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px 16px;}
+  .pay h3{margin:0 0 6px;font-size:var(--fs-s);color:var(--primary-dark);}
+  .check{list-style:none;padding:0;margin:14px 0 0;font-size:var(--fs-s);color:var(--muted);}
   .check li{padding:3px 0 3px 24px;position:relative;}
   .check li:before{content:"\2713";position:absolute;left:0;color:var(--accent);font-weight:700;}
   .mieter-tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;}
-  .mtab{padding:7px 14px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13px;}
+  .mtab{padding:7px 14px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:var(--fs-m);}
   .mtab.active{background:var(--primary);color:#fff;border-color:var(--primary);}
   .addrow{margin-top:8px;background:#fff;color:var(--primary);border:1px dashed var(--primary);}
-  .hint{font-size:12px;color:var(--muted);margin-top:6px;}
+  .hint{font-size:var(--fs-s);color:var(--muted);margin-top:6px;}
   .schluessel-cell{display:flex;gap:6px;align-items:center;}
   .schluessel-cell select{flex:1;}
-  .reset-btn{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:50%;width:26px;height:26px;min-width:26px;padding:0;font-size:14px;line-height:1;cursor:pointer;}
+  .reset-btn{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:50%;width:26px;height:26px;min-width:26px;padding:0;font-size:var(--fs-m);line-height:1;cursor:pointer;}
   .reset-btn:hover{border-color:var(--primary);color:var(--primary);}
   .kosten-add{position:relative;margin-bottom:16px;}
-  .combo-field{display:flex;align-items:center;justify-content:space-between;gap:8px;width:230px;max-width:100%;height:38px;padding:0 12px;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:14px;font-weight:400;cursor:pointer;}
+  .combo-field{display:flex;align-items:center;justify-content:space-between;gap:8px;width:260px;max-width:100%;height:42px;padding:0 12px;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:var(--fs-m);font-weight:400;cursor:pointer;}
   .combo-field:hover{border-color:var(--primary);}
-  .combo-dd{position:absolute;top:44px;left:0;width:340px;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.10);}
+  .combo-dd{position:absolute;top:48px;left:0;width:340px;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.10);}
   #kosten_dd,#rubrik_dd{width:460px;max-width:90vw;} /* breiter als der Button (max-width:100% der .combo-dd würde sonst auf Buttonbreite kappen) */
   .picker-list{display:flex;flex-direction:column;gap:2px;max-height:240px;overflow:auto;}
-  .picker-list label{font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer;padding:5px 8px;border-radius:6px;}
+  .picker-list label{font-size:var(--fs-m);display:flex;align-items:center;gap:8px;cursor:pointer;padding:5px 8px;border-radius:6px;}
   .picker-list label:hover{background:var(--soft);}
   .picker-list label.used{opacity:.4;cursor:default;}
   .picker-list input[type=checkbox]{width:auto;}
@@ -492,31 +494,31 @@
   .dd-footer .sonstige-input{flex:1 1 100%;min-width:0;}
   .op-col{text-align:center;color:var(--muted);font-weight:600;padding:0 2px;width:1%;white-space:nowrap;}
   #tbl_voraus td:last-child{max-width:170px;}
-  #tbl_voraus textarea.notiz-cell{resize:vertical;width:100%;max-width:100%;min-width:90px;min-height:30px;height:30px;box-sizing:border-box;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;vertical-align:middle;}
+  #tbl_voraus textarea.notiz-cell{resize:vertical;width:100%;max-width:100%;min-width:90px;min-height:38px;height:38px;box-sizing:border-box;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;vertical-align:middle;}
   /* US-89/Aufräumen: Drag-Griff links in der Kostenzeile (× bleibt rechts, klar getrennt) */
   .bez-wrap{display:flex;align-items:center;gap:4px;}
   .bez-wrap .bez-cell{flex:1;}
   /* CO2-Checkbox kompakt und linksbündig direkt unter der Überschrift */
-  .co2-check{display:flex;align-items:center;gap:8px;margin:6px 0 12px;font-size:13px;font-weight:600;color:var(--ink,#1d2733);cursor:pointer;}
+  .co2-check{display:flex;align-items:center;gap:8px;margin:6px 0 12px;font-size:var(--fs-s);font-weight:600;color:var(--ink,#1d2733);cursor:pointer;}
   .co2-check input{width:auto;flex:0 0 auto;margin:0;}
   .co2-override{max-width:320px;}
   /* Grüne Aktions-Buttons im Abrechnung-Reiter einheitlich (Breite/Höhe), rechtsbündig gestapelt */
   .act-green{width:300px;max-width:100%;min-height:42px;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;white-space:normal;text-align:center;}
-  .heiz-zeit-toggle{background:none;border:none;color:var(--primary);font-size:12.5px;cursor:pointer;padding:4px 0;text-align:left;}
+  .heiz-zeit-toggle{background:none;border:none;color:var(--primary);font-size:var(--fs-s);cursor:pointer;padding:4px 0;text-align:left;}
   .heiz-zeit-toggle:hover{text-decoration:underline;}
-  .unit-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px;overflow-x:auto;font-size:14px;} /* Sicherheitsnetz auf sehr schmalen Fenstern: .mv-grid hat feste Breite (kein Umbruch möglich), scrollt dann statt zu brechen – gleiches Prinzip wie table{overflow-x:auto}. font-size:14px seit Wegfall von .detail-cell (Mieterhöhungen/Chronik jetzt direkt im Card-Grid statt in eigenem Tint-Wrapper) – ersetzt den dort verlorenen Reset fuer unbenannte Textknoten (z. B. .mh-titel), sonst Browser-Default 16px+ (Safari sichtbarer als Chrome). */
+  .unit-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px;overflow-x:auto;font-size:var(--fs-m);} /* Sicherheitsnetz auf sehr schmalen Fenstern: .mv-grid hat feste Breite (kein Umbruch möglich), scrollt dann statt zu brechen – gleiches Prinzip wie table{overflow-x:auto}. font-size:var(--fs-m) seit Wegfall von .detail-cell (Mieterhöhungen/Chronik jetzt direkt im Card-Grid statt in eigenem Tint-Wrapper) – ersetzt den dort verlorenen Reset fuer unbenannte Textknoten (z. B. .mh-titel), sonst Browser-Default 16px+ (Safari sichtbarer als Chrome). */
   .unit-head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:8px;}
   .unit-name{font-weight:600;max-width:200px;}
-  .unit-f{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;}
+  .unit-f{font-size:var(--fs-s);color:var(--muted);display:flex;align-items:center;gap:6px;}
   .unit-f .short{max-width:130px;}  /* US-48: Beträge in den Einheits-/Zahlungsfeldern vollständig sichtbar */
   /* .mv-table (echte <table>) entfaellt seit dem Grid-Umbau (2026-07-05) – ersetzt durch .mv-grid,
      siehe Block bei .hf-op weiter oben. */
-  .gewerbl{font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;height:var(--mv-FH);}
+  .gewerbl{font-size:var(--fs-s);display:flex;align-items:center;gap:4px;cursor:pointer;height:var(--mv-FH);}
   .gewerbl input{width:auto;}
   .zahl-soll{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:8px 0;}
-  .zahl-summe{font-size:13px;margin-left:auto;}
+  .zahl-summe{font-size:var(--fs-s);margin-left:auto;}
   .zahl-monate{display:flex;flex-direction:column;gap:6px;}
-  .zahl-monat{font-size:13px;border:1px solid var(--line);border-left-width:4px;border-radius:7px;padding:6px 10px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+  .zahl-monat{font-size:var(--fs-m);border:1px solid var(--line);border-left-width:4px;border-radius:7px;padding:6px 10px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
   /* US-97: anfangs/„zu prüfen" => grau, < Soll => rot, = Soll => grün, > Soll => blau */
   .zahl-monat.offen{border-left-color:#c2ccd6;background:#f6f8f9;}
   .zahl-monat.teilweise{border-left-color:var(--nachzahlung);background:#fcf3ef;}
@@ -537,60 +539,60 @@
   .cdd-opt:hover{background:var(--soft);}
   .cdd-opt.sel{background:#eef3f8;}
   /* US-103: Warnbox Kleinreparaturen/Direktkosten */
-  .warn-box{background:#fcf3ef;border:1px solid #e6a9a3;border-left:4px solid var(--nachzahlung);border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:13px;color:#1d2733;}
+  .warn-box{background:#fcf3ef;border:1px solid #e6a9a3;border-left:4px solid var(--nachzahlung);border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:var(--fs-s);color:#1d2733;}
   .warn-box ul{margin:6px 0;padding-left:20px;}
-  .warn-box .warn-note{display:block;margin-top:6px;font-size:12px;color:var(--muted);}
-  .zm-diff{font-size:11px;white-space:nowrap;font-weight:600;}
+  .warn-box .warn-note{display:block;margin-top:6px;font-size:var(--fs-s);color:var(--muted);}
+  .zm-diff{font-size:var(--fs-xs);white-space:nowrap;font-weight:600;}
   .zm-diff.neg{color:var(--nachzahlung);}
   .zm-diff.pos{color:var(--ueberzahlt);}
   /* US-83: Umschalter fällige Monate / ganzes Jahr */
   .zahl-view{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:0 0 12px;}
-  .zv-btn{background:#fff;border:0;border-right:1px solid var(--line);padding:5px 12px;font-size:12px;color:var(--muted);cursor:pointer;}
+  .zv-btn{background:#fff;border:0;border-right:1px solid var(--line);padding:5px 12px;font-size:var(--fs-s);color:var(--muted);cursor:pointer;}
   .zv-btn:last-child{border-right:0;}
   .zv-btn.active{background:var(--primary);color:#fff;}
-  .zm-erh{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;}
+  .zm-erh{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:var(--fs-s);}
   .zm-erh input{max-width:120px;}
   .zm-add{padding:2px 8px;}
   /* US-97: Status-Button klar als Button erkennbar (Default „zu prüfen"); aktiv = geprüft (grün) */
-  .zm-pruef{margin-left:auto;padding:5px 14px;border:1px solid #bcc6d0;border-radius:7px;background:#eef2f6;color:#41505f;cursor:pointer;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 1px 0 rgba(0,0,0,.05);}
+  .zm-pruef{margin-left:auto;padding:5px 14px;border:1px solid #bcc6d0;border-radius:7px;background:#eef2f6;color:#41505f;cursor:pointer;font-size:var(--fs-s);font-weight:600;white-space:nowrap;box-shadow:0 1px 0 rgba(0,0,0,.05);}
   .zm-pruef:hover{background:#e2e8ef;border-color:#9fb0bf;}
   .zm-pruef.aktiv{border-color:var(--accent);background:var(--accent);color:#fff;}
   .zm-pruef.aktiv:hover{background:var(--accent);filter:brightness(.96);}
-  .leer-hint{font-size:12px;color:var(--nachzahlung);display:flex;align-items:center;gap:6px;margin-top:8px;}
-  .chronik-titel{font-size:12px;color:var(--muted);font-weight:600;margin:10px 0 4px;}
+  .leer-hint{font-size:var(--fs-s);color:var(--nachzahlung);display:flex;align-items:center;gap:6px;margin-top:8px;}
+  .chronik-titel{font-size:var(--fs-s);color:var(--muted);font-weight:600;margin:10px 0 4px;}
   /* US-68: Indexmiete-Bereich. Ralf-Feedback 2026-07-07: aufgeklappter Inhalt braucht sichtbaren
      Kontrast (wie .detail-row in Kosten) – da die Einheiten-Karte hier selbst schon getönt ist
      (.einheit-card, alternierend), waere dieselbe var(--soft)-Tinte auf ungeraden Karten unsichtbar;
      ein weisses Panel hebt sich dagegen auf JEDER Kartenfarbe ab. */
   .index-block{margin-top:8px;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:8px;}
-  .index-block>label{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;}
-  .index-vorschau{font-size:13px;margin:6px 0;}
-  .index-hist{font-size:12px;color:var(--muted);margin:6px 0;}
+  .index-block>label{font-size:var(--fs-s);color:var(--muted);display:inline-flex;align-items:center;gap:6px;}
+  .index-vorschau{font-size:var(--fs-s);margin:6px 0;}
+  .index-hist{font-size:var(--fs-s);color:var(--muted);margin:6px 0;}
   .index-hist .ih-text{}
   .ih-actions{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin-top:2px;}
   .staffel-ank{display:inline-flex;align-items:center;gap:5px;}
-  .mh-formel{font-size:13px;margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .mh-formel{font-size:var(--fs-s);margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
   .index-naechste{display:block;border:1px solid var(--border,#d4d4d4);border-radius:6px;padding:10px;margin:8px 0;}
   .index-naechste.warn{border-color:var(--nachzahlung);}
-  .mh-aktuell{font-size:12px;color:var(--muted);margin:6px 0;}
+  .mh-aktuell{font-size:var(--fs-s);color:var(--muted);margin:6px 0;}
   .mh-titel{margin-bottom:2px;}
-  .mh-sub{font-size:12px;color:var(--muted);margin:3px 0;}
+  .mh-sub{font-size:var(--fs-s);color:var(--muted);margin:3px 0;}
   .mh-input-row{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-end;margin:8px 0;}
-  .mh-input-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);}
+  .mh-input-row label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-s);color:var(--muted);}
   .mh-input-row .addrow{align-self:flex-end;}
   .mh-monyear{display:flex;gap:6px;}
   .mh-month{min-width:120px;}
   .mh-year{width:84px;text-align:right;}
   .info{cursor:help;color:var(--accent,#0a7);font-weight:700;}
-  .staffel-ank{font-size:11px;color:var(--muted);}
-  .laeuft-lbl{font-size:11px;color:var(--muted);white-space:nowrap;}
+  .staffel-ank{font-size:var(--fs-xs);color:var(--muted);}
+  .laeuft-lbl{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;}
   .index-hist.staffel-warn .ih-text{color:var(--nachzahlung);}
   /* US-102-Schliff: Aktionen unter dem Chronik-Eintrag einer Index-Anpassung (PDF links, „verschickt" rechts) */
   .ust-col{white-space:nowrap;} /* US-99: „19 %" nicht umbrechen */
   /* US-106: €/m²-Marktvergleich – ungedockter Klappbereich */
   .eurqm{margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:#f7fafb;}
-  .eurqm>summary{cursor:pointer;font-weight:600;color:#41505f;font-size:13px;}
-  .eurqm-tab{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px;}
+  .eurqm>summary{cursor:pointer;font-weight:600;color:#41505f;font-size:var(--fs-s);}
+  .eurqm-tab{width:100%;border-collapse:collapse;margin-top:8px;font-size:var(--fs-s);}
   .eurqm-tab th,.eurqm-tab td{text-align:left;padding:4px 8px;border-bottom:1px solid #eef2f6;}
   .eurqm-tab td.num,.eurqm-tab th.num{text-align:right;font-variant-numeric:tabular-nums;}
   .eurqm-tab .eurqm-total td{font-weight:700;border-top:1px solid var(--line);}
@@ -603,13 +605,13 @@
   .termin-row.erledigt .chronik-notiz{text-decoration:line-through;}
   .termin-l2 input:disabled{background:#f3f5f7;color:#54606c;-webkit-text-fill-color:#54606c;opacity:1;cursor:default;}
   /* US-66: Chronik-Notiz als auto-wachsendes Textfeld mit Aufziehlasche */
-  .chronik-notiz{flex:1;min-height:34px;resize:vertical;overflow:hidden;font-family:var(--font);font-size:14px;line-height:1.4;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);}
+  .chronik-notiz{flex:1;min-height:34px;resize:vertical;overflow:hidden;font-family:var(--font);font-size:var(--fs-m);line-height:1.4;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);}
   .chronik-notiz:focus{outline:2px solid var(--primary);border-color:var(--primary);}
   .plausi{margin-top:14px;}
   .plausi-head{font-weight:600;padding:8px 12px;border-radius:8px;margin-bottom:8px;}
   .plausi-head.ok{background:#e6f4ee;color:var(--accent);}
   .plausi-head.warn{background:#fbeee6;color:var(--nachzahlung);}
-  .plausi-item{font-size:13px;padding:3px 0;}
+  .plausi-item{font-size:var(--fs-s);padding:3px 0;}
   .plausi-item.fehler{color:var(--nachzahlung);}
   .plausi-item.warn{color:#b07d1a;}
   .plausi-item.ok{color:var(--muted);}
@@ -617,7 +619,7 @@
   .bez-cell{display:flex;align-items:center;gap:4px;}
   .bez-cell input{flex:1;}
   .warn{color:var(--nachzahlung);cursor:help;display:inline-flex;align-items:center;}
-  .row-del{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:6px;padding:4px 9px;cursor:pointer;font-size:14px;line-height:1;}
+  .row-del{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:6px;padding:4px 9px;cursor:pointer;font-size:var(--fs-m);line-height:1;}
   .row-del:hover{border-color:var(--nachzahlung);color:var(--nachzahlung);}
   /* US-58: Einheiten im Reiter Objekt optisch trennen (blass + Akzentkante) */
   .einheit-card{background:var(--soft);border-left:4px solid var(--primary);}
@@ -629,9 +631,9 @@
   /* Ralf-Feedback 2026-07-31: Löschen-Kreuz der Position ist jetzt Spalte 1 (s. appendKostenRow) –
      Spaltenbreiten entsprechend um eine Position verschoben. */
   #tbl_kosten td:nth-child(1),#tbl_kosten th:nth-child(1){width:42px;}
-  #tbl_kosten td:nth-child(3),#tbl_kosten th:nth-child(3){width:120px;}
-  #tbl_kosten td:nth-child(4),#tbl_kosten th:nth-child(4){width:270px;}
-  #tbl_kosten td:nth-child(5),#tbl_kosten th:nth-child(5){width:64px;}
+  #tbl_kosten td:nth-child(3),#tbl_kosten th:nth-child(3){width:140px;}
+  #tbl_kosten td:nth-child(4),#tbl_kosten th:nth-child(4){width:320px;}
+  #tbl_kosten td:nth-child(5),#tbl_kosten th:nth-child(5){width:84px;}
   /* US-131-Feedback: gleicher Breiten-Rhythmus wie #tbl_kosten oben – Bezeichnung maximieren,
      übrige Spalten fest, Dienstleister ausreichend breit statt auf Default-Inputbreite gequetscht.
      .tabelle-scroll faengt auf, wenn die Summe der festen Breiten (bei 7 Spalten) den verfügbaren
@@ -640,7 +642,7 @@
   /* Ralf-Feedback 2026-07-30: unter table-layout:auto (Standard) konnte ein langer Beleg-Chip in
      einer anderen Zeile die Betrag-Spalte zusammendrücken, obwohl ihr eine feste Breite zugewiesen
      war – table-layout:fixed haelt die Spaltenbreiten unabhaengig vom Inhalt anderer Zellen ein. */
-  #tbl_ausgaben{min-width:900px;width:100%;table-layout:fixed;}
+  #tbl_ausgaben{min-width:1010px;width:100%;table-layout:fixed;}
   #tbl_ausgaben th{overflow-wrap:break-word;}
   /* Ralf-Feedback 2026-07-30: Betragsfeld war trotz Spaltenbreite zu kurz (kein width:100% auf dem
      Input selbst) – jetzt wie Bezeichnung/Dienstleister behandelt, Spalte zusätzlich verbreitert. */
@@ -650,50 +652,51 @@
   #tbl_ausgaben td:nth-child(1),#tbl_ausgaben th:nth-child(1){width:42px;}
   #tbl_ausgaben td:nth-child(2),#tbl_ausgaben th:nth-child(2){min-width:140px;}
   #tbl_ausgaben td:nth-child(3),#tbl_ausgaben th:nth-child(3){width:140px;}
-  #tbl_ausgaben td:nth-child(4),#tbl_ausgaben th:nth-child(4){width:130px;}
-  #tbl_ausgaben td:nth-child(5),#tbl_ausgaben th:nth-child(5){width:115px;}
-  #tbl_ausgaben td:nth-child(6),#tbl_ausgaben th:nth-child(6){width:70px;}
-  #tbl_ausgaben td:nth-child(7),#tbl_ausgaben th:nth-child(7){width:170px;}
+  #tbl_ausgaben td:nth-child(4),#tbl_ausgaben th:nth-child(4){width:220px;}
+  #tbl_ausgaben td:nth-child(5),#tbl_ausgaben th:nth-child(5){width:178px;}
+  #tbl_ausgaben .pos-feld{display:block;} #tbl_ausgaben .pos-feld input[type=date]{width:100%;}
+  #tbl_ausgaben td:nth-child(6),#tbl_ausgaben th:nth-child(6){width:86px;}
+  #tbl_ausgaben td:nth-child(7),#tbl_ausgaben th:nth-child(7){width:90px;}
   /* US-58: Rubriken-Gruppen + Zwischensummen */
   .heiz-ro td{color:var(--muted);background:var(--soft);font-style:italic;}
   .heiz-ro .pill{font-style:normal;cursor:help;}
-  .rubrik-head td{background:var(--primary);color:#fff;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.4px;padding:6px 10px;}
+  .rubrik-head td{background:var(--primary);color:#fff;font-weight:700;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;padding:6px 10px;}
   .rubrik-sum td{font-weight:700;background:var(--soft);border-top:1px solid var(--ink);}
-  .doc .rubrik-row td{background:var(--soft);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.3px;color:var(--primary-dark);}
+  .doc .rubrik-row td{background:var(--soft);font-weight:700;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.3px;color:var(--primary-dark);}
   .doc .rubrik-subtotal td{font-weight:700;border-top:1px solid var(--line);}
   /* US-62: prominenter Ergebnis-Betrag + §35a-Volltabellen */
   .headline-box{margin:14px 0;padding:10px 14px;border:1.5px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);max-width:420px;}
-  .headline-box .hl-row{display:flex;justify-content:space-between;gap:16px;font-size:14px;padding:2px 0;}
-  .headline-box .hl-result{font-size:15px;font-weight:700;border-top:1px solid var(--line);margin-top:5px;padding-top:6px;}
+  .headline-box .hl-row{display:flex;justify-content:space-between;gap:16px;font-size:var(--fs-m);padding:2px 0;}
+  .headline-box .hl-result{font-size:var(--fs-m);font-weight:700;border-top:1px solid var(--line);margin-top:5px;padding-top:6px;}
   .p35a-block{margin-top:16px;}
-  .p35a-h{font-size:13px;margin:14px 0 4px;color:var(--primary-dark);}
-  .p35a-tab th,.p35a-tab td{font-size:12.5px;padding:6px 8px;}
+  .p35a-h{font-size:var(--fs-s);margin:14px 0 4px;color:var(--primary-dark);}
+  .p35a-tab th,.p35a-tab td{font-size:var(--fs-s);padding:6px 8px;}
   @media(max-width:620px){.grid2,.summary-cards{grid-template-columns:1fr;} .tag{display:none}}
   @media print{.umg-streifen,header.app,.sidenav,.stepper,.nav,.mieter-tabs,.legal{display:none!important;} .wrap{display:block;} .panel{display:block!important;border:none;padding:0;} body{background:#fff;}}
   /* US-40: Freischaltungs-Banner (Bezahlschwelle fürs versandfertige PDF) */
   .freischalt-box{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fbf4e6;border:1px solid #e6c878;border-radius:10px;padding:12px 16px;margin:14px 0;}
-  .freischalt-box .fs-text{flex:1;min-width:240px;font-size:13px;color:#7a5a12;}
-  .freischalt-box .fs-btn{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;white-space:nowrap;}
+  .freischalt-box .fs-text{flex:1;min-width:240px;font-size:var(--fs-s);color:#7a5a12;}
+  .freischalt-box .fs-btn{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:var(--fs-s);cursor:pointer;white-space:nowrap;}
   .freischalt-box .fs-btn:hover{background:var(--primary-dark);}
   .freischalt-box.frei{background:#e3f4e9;border-color:#9fd6b3;}
   .freischalt-box.frei .fs-text{color:#1d7a3a;}
   .freischalt-box:empty{display:none;}
   /* US-89: Rubriken-Verwaltung im Kosten-Reiter */
   .rubrik-manage{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;padding:10px 12px;background:var(--soft);border:1px solid var(--line);border-radius:10px;}
-  .rubrik-manage .rm-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-right:2px;}
-  .rm-chip{display:inline-flex;align-items:center;gap:2px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:2px 4px 2px 6px;font-size:12.5px;}
+  .rubrik-manage .rm-title{font-size:var(--fs-xs);font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-right:2px;}
+  .rm-chip{display:inline-flex;align-items:center;gap:2px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:2px 4px 2px 6px;font-size:var(--fs-s);}
   .rm-chip .rm-name{padding:0 4px;color:var(--ink);}
-  .rm-chip button{border:none;background:none;cursor:pointer;color:var(--muted);font-size:12px;line-height:1;padding:2px 4px;border-radius:6px;}
+  .rm-chip button{border:none;background:none;cursor:pointer;color:var(--muted);font-size:var(--fs-s);line-height:1;padding:2px 4px;border-radius:6px;}
   .rm-chip button:hover:not(:disabled){background:#eef3f8;color:var(--primary);}
   .rm-chip button:disabled{opacity:.3;cursor:default;}
   .rm-chip .rm-del:hover{background:#fbe7e4;color:var(--nachzahlung);}
   .rm-add{display:inline-flex;align-items:center;gap:6px;margin-left:auto;}
-  .rm-add .rm-input{font-size:12.5px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;max-width:150px;}
-  .rm-add .rm-add-btn{background:var(--primary);color:#fff;border:none;border-radius:7px;padding:5px 10px;font-size:12.5px;cursor:pointer;white-space:nowrap;}
+  .rm-add .rm-input{font-size:var(--fs-s);padding:4px 8px;border:1px solid var(--line);border-radius:7px;max-width:150px;}
+  .rm-add .rm-add-btn{background:var(--primary);color:#fff;border:none;border-radius:7px;padding:5px 10px;font-size:var(--fs-s);cursor:pointer;white-space:nowrap;}
   .rm-add .rm-add-btn:hover{background:var(--primary-dark);}
   /* US-89 Phase 2: Drag-Griff der Kostenzeilen + Drop-Markierung */
   .act-col{white-space:nowrap;}
-  .drag-grip{cursor:grab;color:#9aa7b4;font-size:14px;padding:0 2px 0 6px;line-height:1;user-select:none;opacity:.6;}
+  .drag-grip{cursor:grab;color:#9aa7b4;font-size:var(--fs-m);padding:0 2px 0 6px;line-height:1;user-select:none;opacity:.6;}
   .drag-grip:hover{color:var(--primary);}
   .drag-grip:active{cursor:grabbing;}
   #tbl_kosten tr:hover .drag-grip{opacity:1;color:var(--primary);} /* Maus-Over: Griff beim Überfahren der Zeile hervorheben */
@@ -708,77 +711,105 @@
     .csv-import-btn{margin-left:0;align-self:stretch;}
   }
   /* US-135: reiterunabhängiger Aktionsstreifen (Kosten + Steuer & Belege teilen sich den CSV-Import) */
-  .beleg-aktionsstreifen{display:flex;justify-content:flex-end;margin-bottom:10px;}
+  .beleg-aktionsstreifen{display:flex;justify-content:flex-end;}
+  /* US-138: Beleg-Eingang (Aktionsstreifen-Knopf + Prüfliste) */
+  .beleg-aktionsstreifen{gap:8px;}
+  .beleg-aktionsstreifen[hidden]{display:none;} /* US-148: display:flex hebelte hidden aus, die Knöpfe standen auf jedem Reiter */
+  .eingang-dlg{width:min(1280px,96vw);}
+  .undo-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;border-radius:8px;padding:8px 14px;font-size:var(--fs-s);box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:min(640px,92vw);}
+  .ordner-hinweis{position:fixed;right:20px;bottom:20px;z-index:70;width:min(380px,calc(100vw - 40px));background:#fff4e5;color:var(--ink);border:1px solid #f0b46b;border-radius:10px;padding:12px 14px;font-size:var(--fs-s);line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.18);display:flex;gap:12px;align-items:flex-start;}
+  .ordner-hinweis[hidden]{display:none;}
+  .ordner-hinweis-zahl{color:var(--muted);font-size:var(--fs-s);}
+  .start-wahl{display:flex;flex-direction:column;gap:8px;margin:8px 18px 16px;}
+  .start-wahl[hidden],#willkommen_fuss[hidden]{display:none;}
+  .csv-ohne-beleg{color:#8a5a00;}
+  /* US-146: Kontrollkästchen im Import-Dialog nicht auf volle Feldbreite ziehen, Ziel-Auswahl lesbar halten. */
+  #csv_modal label.csv-filter,#csv_modal label.csv-autoprot{display:inline-flex;align-items:center;gap:6px;width:auto;margin:0 16px 0 0;white-space:nowrap;}
+  #csv_modal input[type=checkbox]{width:auto;flex:0 0 auto;margin:0;padding:0;}
+  #csv_modal .csv-table select.csv-ziel{width:220px;}
+  #csv_modal .csv-filterzeile{display:flex;justify-content:flex-start;}
+  .undo-toast .linklike{color:#fff;font-weight:600;margin-left:8px;}
+  .eingang-liste{margin:0 18px;max-height:60vh;overflow:auto;font-size:var(--fs-s);}
+  .eingang-kopf,.eingang-zeile{display:grid;grid-template-columns:minmax(160px,2fr) 146px minmax(110px,1.2fr) 92px 124px minmax(170px,1.6fr);gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);}
+  .eingang-kopf{font-size:var(--fs-xs);color:var(--muted);font-weight:600;}
+  .eingang-zeile input,.eingang-zeile select{width:100%;min-width:0;}
+  .eingang-feld{display:block;min-width:0;}
+  .eingang-feld.feld-wrap{display:block;}
+  .eingang-datei{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .eingang-zeile .eingang-text{grid-column:2 / -1;font-size:var(--fs-s);color:var(--muted);}
+  .eingang-info .eingang-text{grid-column:2 / -1;}
+  .eingang-abgeheftet .eingang-text{color:var(--accent);}
+  @media (max-width:720px){ .eingang-kopf{display:none;} .eingang-zeile{grid-template-columns:1fr 1fr;} .eingang-datei,.eingang-zeile .eingang-text{grid-column:1 / -1;} }
   .beleg-aktionsstreifen .csv-import-btn{margin-left:0;}
   .combo{position:relative;}
-  .picker-list .picker-item{display:block;width:100%;text-align:left;background:none;border:none;cursor:pointer;padding:5px 8px;border-radius:6px;font-size:13px;color:var(--ink);}
+  .picker-list .picker-item{display:block;width:100%;text-align:left;background:none;border:none;cursor:pointer;padding:5px 8px;border-radius:6px;font-size:var(--fs-m);color:var(--ink);}
   .picker-list .picker-item:hover{background:var(--soft);}
-  .pick-empty{font-size:12.5px;color:var(--muted);padding:6px 8px;}
+  .pick-empty{font-size:var(--fs-s);color:var(--muted);padding:6px 8px;}
   /* US-89-Schliff: Rubrik-Überschrift als Struktur-Fläche (ziehbar, ↑/↓/✎/×); leere Rubrik als Drop-Zone */
   .rubrik-head .rh-inner{display:flex;align-items:center;gap:8px;}
   .rh-grip{cursor:grab;opacity:.75;user-select:none;}
   .rh-grip:hover{opacity:1;} .rh-grip:active{cursor:grabbing;}
   .rh-name{flex:0 0 auto;}
   .rh-tools{margin-left:auto;display:inline-flex;gap:3px;text-transform:none;letter-spacing:0;}
-  .rh-btn{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;font-size:11px;line-height:1;padding:2px 6px;cursor:pointer;}
+  .rh-btn{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;font-size:var(--fs-xs);line-height:1;padding:2px 6px;cursor:pointer;}
   .rh-btn:hover:not(:disabled){background:rgba(255,255,255,.32);}
   .rh-btn:disabled{opacity:.35;cursor:default;}
   .rh-btn.rh-del:hover{background:var(--nachzahlung);border-color:var(--nachzahlung);}
-  .rubrik-empty td{background:#eef3f8;color:var(--muted);font-style:italic;font-size:12px;text-align:center;padding:9px 12px;}
-  .rm-hint{font-size:11.5px;color:var(--muted);flex-basis:100%;margin-top:4px;}
+  .rubrik-empty td{background:#eef3f8;color:var(--muted);font-style:italic;font-size:var(--fs-s);text-align:center;padding:9px 12px;}
+  .rm-hint{font-size:var(--fs-xs);color:var(--muted);flex-basis:100%;margin-top:4px;}
   /* US-85: Overlay für die CSV-Umsatz-Vorschau (Review-Liste, read-only) */
   .csv-overlay{position:fixed;inset:0;background:rgba(20,30,45,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:32px 16px;overflow:auto;}
-  .csv-modal{background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:100%;max-width:920px;padding:18px 20px;}
-  .csv-modal h2{font-size:16px;margin:0 0 4px;color:#1d2733;}
+  .csv-modal{background:#fff;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:100%;max-width:1360px;padding:18px 20px;}
+  .csv-modal h2{font-size:var(--fs-l);margin:0 0 4px;color:#1d2733;}
   .csv-modal .csv-meta{margin-bottom:12px;}
   /* Ralf-Feedback 2026-07-30: Datei-Meta- und Zugeordnet-Zeile als gleiches Spaltenraster
      (identisches grid-template-columns in beiden Zeilen -> Werte stehen optisch untereinander,
      statt als zwei frei fließende, unterschiedlich lange Textzeilen). */
-  .csv-statrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px;font-size:12.5px;color:#41505f;}
+  .csv-statrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(238px,1fr));gap:4px 14px;font-size:var(--fs-s);color:#41505f;}
   .csv-stat{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .csv-stat b{color:#1d2733;}
   .csv-modal .csv-stat.csv-offen,.csv-modal .csv-stat.csv-offen b{color:#b3392e;font-weight:600;}
-  .csv-modal .csv-err{background:#fdecea;border:1px solid #e6a9a3;color:#8a2e26;border-radius:8px;padding:10px 12px;font-size:13px;}
+  .csv-modal .csv-err{background:#fdecea;border:1px solid #e6a9a3;color:#8a2e26;border-radius:8px;padding:10px 12px;font-size:var(--fs-s);}
   .csv-tablewrap{max-height:52vh;overflow:auto;border:1px solid #e6ebf0;border-radius:8px;}
-  .csv-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .csv-table{width:100%;border-collapse:collapse;font-size:var(--fs-s);}
   .csv-table th,.csv-table td{text-align:left;padding:6px 9px;border-bottom:1px solid #eef2f6;white-space:nowrap;color:#1d2733;}
   .csv-table th{position:sticky;top:0;background:#f5f8fb;color:#41505f;font-weight:600;z-index:1;}
   .csv-table td.zweck{white-space:normal;max-width:360px;color:#41505f;}
   .csv-table td.betrag{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;}
   .csv-table td.betrag.pos{color:#1d7a3a;} .csv-table td.betrag.neg{color:#b3392e;}
-  .csv-badge{display:inline-block;font-size:11px;border-radius:10px;padding:1px 8px;}
+  .csv-badge{display:inline-block;font-size:var(--fs-xs);border-radius:10px;padding:1px 8px;}
   .csv-badge.eingang{background:#e3f4e9;color:#1d7a3a;} .csv-badge.kosten{background:#fbe7e4;color:#b3392e;} .csv-badge.ignor{background:#eef0f2;color:#6b7480;}
   /* Ralf-Feedback 2026-07-30: Hinweistext über die volle Breite, Buttons in eigener Zeile darunter
      statt einer gemeinsamen, dadurch zu schmal umbrechenden Zeile. */
   .csv-modal .csv-foot{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:14px;}
-  .csv-modal .csv-note{font-size:12px;color:#7a8593;}
+  .csv-modal .csv-note{font-size:var(--fs-s);color:#7a8593;}
   .csv-modal .csv-foot-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;}
-  .csv-modal .csv-close{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;cursor:pointer;}
+  .csv-modal .csv-close{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:var(--fs-s);cursor:pointer;}
   .csv-modal .csv-close:hover{background:var(--primary-dark);}
   .csv-modal .csv-summe{margin:0 0 4px;}
-  .csv-modal .csv-filterzeile{font-size:12.5px;color:#41505f;margin:0 0 10px;text-align:left;}
+  .csv-modal .csv-filterzeile{font-size:var(--fs-s);color:#41505f;margin:0 0 10px;text-align:left;}
   .csv-modal .csv-offen{color:#b3392e;font-weight:600;margin-left:6px;}
   /* US-107: Kontrollzeile im Import-Dialog */
-  .csv-modal .csv-kontrolle{font-size:12.5px;color:#1d2733;background:#f5f8fb;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 10px;}
+  .csv-modal .csv-kontrolle{font-size:var(--fs-s);color:#1d2733;background:#f5f8fb;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 10px;}
   .csv-modal .csv-ok{color:#1d7a3a;font-weight:600;margin-left:6px;}
   .csv-modal .csv-orange{color:#c77700;font-weight:600;margin-left:6px;}
-  .csv-modal .csv-hinweis{color:var(--muted);font-size:12px;}
-  .csv-modal .csv-autoprot{font-size:12.5px;color:#41505f;margin-right:auto;display:inline-flex;align-items:center;gap:5px;cursor:pointer;}
-  .csv-table select.csv-ziel{max-width:230px;font-size:12px;padding:2px 4px;}
+  .csv-modal .csv-hinweis{color:var(--muted);font-size:var(--fs-s);}
+  .csv-modal .csv-autoprot{font-size:var(--fs-s);color:#41505f;margin-right:auto;display:inline-flex;align-items:center;gap:5px;cursor:pointer;}
+  .csv-table select.csv-ziel{max-width:230px;font-size:var(--fs-s);padding:2px 4px;}
   /* US-111: Termine & Wartung */
-  .termin-banner{padding:8px 12px;border-radius:8px;margin:0 0 10px;font-size:13px;}
+  .termin-banner{padding:8px 12px;border-radius:8px;margin:0 0 10px;font-size:var(--fs-s);}
   .termin-banner.warn{background:#fdf3e6;border:1px solid #e9d8bd;color:#7a4a00;}
   .termin-banner.ok{background:#eef7f0;border:1px solid #cfe6d6;color:#1d5f33;}
   .termin-addbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;}
-  .termin-add{font-size:12px;font-weight:600;color:var(--primary);background:none;border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;}
+  .termin-add{font-size:var(--fs-s);font-weight:600;color:var(--primary);background:none;border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;}
   .termin-add:hover{border-color:var(--primary);}
-  .termin-ansicht{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:12.5px;flex-wrap:wrap;}
+  .termin-ansicht{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:var(--fs-s);flex-wrap:wrap;}
   .termin-ansicht-lbl{color:var(--muted);}
-  .termin-ansicht button{font-size:12px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;color:var(--ink);}
+  .termin-ansicht button{font-size:var(--fs-s);border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;color:var(--ink);}
   .termin-ansicht button.aktiv{background:var(--primary);color:#fff;border-color:var(--primary);}
   .termin-ics{margin-left:auto;}
   .termin-liste{border:1px solid var(--line);border-radius:8px;overflow:hidden;}
-  .termin-rubrik{font-weight:700;font-size:12.5px;color:#1d2733;background:var(--soft);padding:6px 10px;border-top:1px solid var(--line);}
+  .termin-rubrik{font-weight:700;font-size:var(--fs-s);color:#1d2733;background:var(--soft);padding:6px 10px;border-top:1px solid var(--line);}
   .termin-liste .termin-rubrik:first-child{border-top:none;}
   .termin-row{display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-top:1px solid var(--line);}
   .termin-l1{display:flex;align-items:center;gap:8px;}
@@ -788,31 +819,96 @@
   .termin-row.erledigt{opacity:.6;}
   .termin-row.erledigt .termin-bez-in{text-decoration:line-through;}
   /* Tage-Badge (Farbcode) */
-  .termin-tage{flex:none;width:72px;text-align:center;font-size:11.5px;font-weight:600;border-radius:6px;padding:2px 0;color:#fff;background:#9aa4af;}
+  .termin-tage{flex:none;width:86px;text-align:center;font-size:var(--fs-xs);font-weight:600;border-radius:6px;padding:2px 0;color:#fff;background:#9aa4af;}
   .termin-tage.rot{background:#b3392e;} .termin-tage.orange{background:#c77700;} .termin-tage.gruen{background:#1d7a3a;}
   .termin-tage.done{background:none;color:var(--muted);font-weight:500;}
-  .termin-datum{width:96px;color:#41505f;font-size:13px;flex:none;}
-  .termin-datum-in{width:128px;flex:none;font-size:12.5px;padding:2px 4px;}
-  .termin-zeit-in{width:76px;flex:none;font-size:12.5px;padding:2px 4px;}
+  .termin-datum{width:104px;color:#41505f;font-size:var(--fs-s);flex:none;}
+  .termin-datum-in{width:146px;flex:none;font-size:var(--fs-s);padding:2px 4px;}
+  .termin-zeit-in{width:96px;flex:none;font-size:var(--fs-s);padding:2px 4px;}
   .termin-bez{flex:1;min-width:120px;}
   /* Bezeichnung: füllt den Platz und ist per Ziehgriff (unten rechts) verbreiterbar */
-  .termin-bez-in{flex:1 1 auto;width:auto;min-width:180px;font-size:13px;padding:3px 6px;font-family:inherit;line-height:1.3;height:30px;resize:horizontal;white-space:nowrap;overflow-x:auto;}
+  .termin-bez-in{flex:1 1 auto;width:auto;min-width:180px;font-size:var(--fs-m);padding:3px 6px;font-family:inherit;line-height:1.3;height:30px;resize:horizontal;white-space:nowrap;overflow-x:auto;}
   /* feste, kompakte Breite (überschreibt die globale select{width:100%}-Regel), damit Zeile 2 einzeilig bleibt */
-  .termin-sel{width:142px;flex:none;font-size:12px;padding:2px 4px;}
-  .termin-meta,.termin-art{color:var(--muted);font-size:12px;}
-  .termin-verschickt{font-size:12px;color:#41505f;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;flex:none;}
+  .termin-sel{width:172px;flex:none;font-size:var(--fs-s);padding:2px 4px;}
+  .termin-meta,.termin-art{color:var(--muted);font-size:var(--fs-s);}
+  .termin-verschickt{font-size:var(--fs-s);color:#41505f;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;flex:none;}
   .termin-akt{margin-left:auto;display:flex;gap:10px;align-items:center;white-space:nowrap;}
   .csv-modal .csv-cancel{background:#7a8593;}
   .csv-modal .csv-cancel:hover{background:#69727d;}
   .csv-modal .csv-filter{white-space:nowrap;cursor:pointer;}
   .csv-modal .csv-filter input{vertical-align:middle;margin-right:3px;}
+  .csv-table tr.csv-bekannt td:not(:last-child){opacity:.55;} /* US-152 */
+  /* US-150: Jahresliste */
+  .st-kopf{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;margin:6px 0 10px;font-size:var(--fs-s);}
+  .st-werkzeug{display:flex;gap:14px;align-items:center;}
+  .st-werkzeug label{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-s);white-space:nowrap;}
+  .st-werkzeug input,.st-werkzeug select{width:auto;margin:0;}
+  .st-ok{color:#1d7a3a;font-weight:600;} .st-offen{color:#8a5a00;font-weight:600;}
+  .st-tab .beleg-drop{display:inline-block;margin-left:6px;padding:3px 8px;}
+  .st-tab .linklike{margin-left:6px;}
+  .st-tab td.zweck{min-width:150px;} .st-tab td.zweck b{color:var(--ink);}
+  .st-tab select.st-mehr{width:92px;font-size:var(--fs-s);padding:3px 4px;}
+  .st-ohne{margin-top:12px;} .st-ohne summary{cursor:pointer;font-weight:600;}
+  .st-ohne-zeile{display:flex;justify-content:space-between;gap:12px;padding:4px 6px;border-bottom:1px solid var(--line);font-size:var(--fs-s);}
+  /* US-149: Aufgabenliste */
+  .sidenav>*{flex-shrink:0;} /* lange Liste: scrollen statt stauchen */
+  .nav-aufgaben:not(:empty){margin-top:8px;border-top:1px solid var(--line);padding-top:6px;}
+  .nav-plausi-head.offen{color:#8a5a00;font-weight:600;}
+  .aufg-zahl{min-width:22px;height:22px;padding:0 6px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;font-size:var(--fs-xs);font-weight:700;background:#f2b705;color:var(--ink);flex:0 0 auto;}
+  .nav-plausi-head.ok .aufg-zahl{background:var(--accent);color:#fff;}
+  .aufgabe{display:flex;align-items:flex-start;gap:8px;padding:4px 2px;}
+  .aufgabe input{width:auto;flex:0 0 auto;margin:4px 0 0;}
+  .aufgabe-auto{flex:0 0 13px;text-align:center;color:var(--muted);line-height:1.4;}
+  .aufgabe button{background:none;border:0;padding:0;text-align:left;font-size:var(--fs-s);font-weight:400;line-height:1.4;color:var(--ink);}
+  .aufgabe button:hover{color:var(--primary);text-decoration:underline;}
+  .aufgabe.erledigt button{color:var(--muted);text-decoration:line-through;}
+  .nav-aufgaben .linklike{text-align:left;margin:4px 0 2px;}
+  @keyframes aufgabeZiel{0%,60%{outline-color:#f2b705;}100%{outline-color:transparent;}}
+  .aufgabe-ziel{outline:3px solid transparent;outline-offset:2px;animation:aufgabeZiel 2.4s ease-out;}
+  /* US-148: Lesbarkeit und Platznutzung */
+  @media(min-width:761px){
+    .stepper{gap:2px;} .step{padding:6px 11px;} .nav-group{margin-top:8px;} .nav-plausi{margin-top:6px;padding-top:6px;}
+    .sidenav{max-height:calc(100vh - 36px);overflow-y:auto;scrollbar-width:thin;} /* niedrige Fenster: Leiste für sich scrollbar */
+    html.umg-test .sidenav,html.umg-lokal .sidenav{max-height:calc(100vh - 70px);}
+  }
+  .bk-block textarea,.bk-block input{font-family:var(--font);font-size:var(--fs-m);line-height:1.4;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);}
+  .app-version .ver-datum{display:none;}
+  @media(min-width:1440px){.app-version .ver-datum{display:inline;}}
+  .sub,.panel>.hint,.rechts-info>div{max-width:95ch;}
+  .panel h1{min-height:42px;}
+  .panel>.beleg-aktionsstreifen{float:right;}
+  .panel>.beleg-aktionsstreifen button{padding:8px 14px;}
+  .panel>.beleg-aktionsstreifen.nur-konto #eingang_btn{display:none;}
+  .panel .dok-anker{clear:both;}
+  .rechts-info{margin:0 0 16px;font-size:var(--fs-s);color:var(--primary);}
+  .rechts-info>summary{cursor:pointer;font-weight:600;list-style:none;display:inline-flex;align-items:center;gap:6px;}
+  .rechts-info>summary::-webkit-details-marker{display:none;}
+  .rechts-info>summary:after{content:"▸";}
+  .rechts-info[open]>summary:after{content:"▾";}
+  .rechts-info>div{margin-top:6px;background:var(--soft);border-left:3px solid var(--primary);border-radius:6px;padding:8px 12px;}
+  .rechts-info p{margin:0 0 6px;} .rechts-info p:last-child{margin:0;}
+  .leer-hint.neutral{color:var(--muted);margin:0;padding:12px;}
+  .schnellstart-banner{margin:0 0 14px;}
+  .schnellstart-banner details{flex:1;min-width:0;}
+  .schnellstart-banner summary{cursor:pointer;font-weight:600;}
+  .schnellstart-banner ol{margin:6px 0;padding-left:24px;}
+  .schnellstart-banner li{padding:1px 0;}
+  @media(max-width:1380px){
+    :root{--mv-ANR:95px;--mv-M2:116px;--mv-M:146px;--mv-S:76px;--mv-XS:44px;}
+    .wrap{gap:18px;padding-left:18px;padding-right:18px;} .panel{padding:20px 20px;}
+  }
+  @media(max-width:760px){.panel>.beleg-aktionsstreifen{float:none;margin-bottom:10px;}}
+  @media print{.rechts-info,.beleg-aktionsstreifen,.schnellstart-banner{display:none!important;}}
 </style>
 </head>
 <body>
 <div id="umgebung_streifen" class="umg-streifen" role="note" hidden></div>
 <header class="app">
-  <div class="logo">NeKo<span>Fix</span></div>
-  <span class="local-badge" title="Alles, was du eingibst, wird ausschließlich in diesem Browser verarbeitet und gespeichert – nichts wird an einen Server übertragen.">100 % lokal · deine Daten verlassen nie deinen Rechner</span>
+  <div class="marke">
+    <div class="logo">NeKo<span>Fix</span></div>
+    <div class="app-version" id="app_version" title="Programmversion"></div>
+  </div>
+  <span class="local-badge" title="Alles, was du eingibst, wird ausschließlich in diesem Browser verarbeitet und gespeichert – nichts wird an einen Server übertragen.">Alle Daten bleiben<br>auf deinem Rechner</span>
   <select class="obj-title-select" id="obj_title_select" title="Objekt wechseln (zuletzt verwendete)" onchange="onObjTitelChange(this)"></select>
   <select class="obj-jahr-select" id="obj_jahr_select" title="Anderen Jahrgang dieses Objekts öffnen" onchange="onObjJahrChange(this)"></select>
   <div class="undo-bar" role="group" aria-label="Rückgängig / Wiederherstellen">
@@ -850,10 +946,9 @@
       <button id="btn_techem_import" hidden onclick="techemImportStarten();toggleDateiMenu(true)" title="Kostenarten aus einer Techem-Heizkostenabrechnung (PDF) übernehmen – experimentell, Namens-/Einheiten-Erkennung unzuverlässig">Techem-Abrechnung importieren… (Debug)</button>
       <button onclick="exportExcel();toggleDateiMenu(true)" title="Objektdaten als Excel exportieren – Verteilung als prüfbare Formeln">Nach Excel exportieren (.xlsx)</button>
       <div class="menu-sep"></div>
-      <!-- Ralf-Vorgabe 2026-07-08: expliziter Menüpunkt statt nur beiläufigem Angebot beim ersten
-           "Datei anfügen" – der Ordner ist global (nicht je Objekt), daher hier statt in Mieter &
-           Vertrag. -->
-      <button onclick="dokBasisWaehlen();toggleDateiMenu(true)" title="Ordner für Belege, Fotos und Verträge festlegen oder wechseln">Dokumentenordner wählen…</button>
+      <!-- US-141: ein Ordner je Objekt. „Verknüpfen" wählt einen BESTEHENDEN Ordner direkt als
+           Objektordner (z. B. nach gelöschtem Browser-Speicher oder auf einem anderen Rechner). -->
+      <button onclick="toggleDateiMenu(true);dokObjektOrdnerVerknuepfen()" title="Einen bestehenden Ordner als Objektordner dieses Objekts verwenden (Objektdatei, Belege, Eingang)">Objektordner verknüpfen…</button>
       <button onclick="dokOrdnerUmziehen();toggleDateiMenu(true)" title="Alle bisherigen Dateien in einen neuen Ordner verschieben">Objektordner umziehen…</button>
       <div class="menu-sep"></div>
       <button onclick="toggleVorjahr();toggleDateiMenu(true)">Vorjahr ein-/ausblenden<span class="menu-kbd">Alt+v</span></button>
@@ -914,14 +1009,14 @@
             <th style="padding:4px 8px;" class="num">Gesamtkosten</th>
             <th style="padding:4px 8px;" class="num">Gesamteinheiten</th>
             <th style="padding:4px 8px;" class="num">Preis/Einh.</th>
-            <th style="padding:4px 8px;" class="num">Ihre Einheiten</th>
-            <th style="padding:4px 8px;" class="num">Ihre Kosten (PDF)</th>
+            <th style="padding:4px 8px;" class="num">Deine Einheiten</th>
+            <th style="padding:4px 8px;" class="num">Deine Kosten (PDF)</th>
             <th style="padding:4px 8px;">Status</th>
           </tr></thead>
           <tbody id="techem_positionen"></tbody>
         </table>
       </div>
-      <p class="hint" style="margin:6px 18px 0;font-size:12px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Ihre Einheiten = Ihre Kosten (Rechenweg lt. Techem-Abrechnung).</p>
+      <p class="hint" style="margin:6px 18px 0;font-size:12px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Deine Einheiten = Deine Kosten (Rechenweg lt. Techem-Abrechnung).</p>
       <div class="dlg-foot">
         <button class="btn-ghost" onclick="techemReviewSchliessen()">Abbrechen</button>
         <button class="btn-primary" onclick="techemUebernehmen()">Übernehmen</button>
@@ -949,6 +1044,19 @@
        (z. B. Browser-Neustart) verlorengehen (queryPermission() nicht mehr "granted"). Dieses Dialog
        fordert die Freigabe gezielt aus einem frischen Klick heraus erneut an (statt einer reinen
        Fehlermeldung) und wiederholt bei Erfolg automatisch den Beleg-Upload, der ausgelöst hat. -->
+  <!-- US-138: Prüfliste des Beleg-Eingangs (Inhalt: renderEingangDialog in docs.js). -->
+  <div class="overlay-obj" id="eingangdlg_overlay" hidden onclick="if(event.target===this)closeEingangDialog()">
+    <div class="dialog-obj eingang-dlg">
+      <h2>Beleg-Eingang</h2>
+      <p class="hint" id="eingangdlg_info" style="margin:0 18px 12px;"></p>
+      <div id="eingangdlg_liste" class="eingang-liste"></div>
+      <div class="dlg-foot">
+        <button class="btn-ghost" onclick="closeEingangDialog()">Schließen</button>
+        <button class="btn-ghost" id="eingangdlg_alle" hidden onclick="eingangAlleVorschlaegeOk()" title="Alle aus den Belegen erkannten Werte als geprüft übernehmen">Alle Vorschläge übernehmen</button>
+        <button class="btn-primary" id="eingangdlg_ok" onclick="eingangAbheften()">Abheften</button>
+      </div>
+    </div>
+  </div>
   <div class="overlay-obj" id="dokzugriffdlg_overlay" hidden onclick="if(event.target===this)closeDokZugriffDialog()">
     <div class="dialog-obj" style="width:min(440px,94vw)">
       <h2>Zugriff auf Ordner erneuern</h2>
@@ -976,8 +1084,8 @@
        (freigeschalteten) PDF eines Objekts/Jahres – einmalig, kein Konfetti (s. zeigeFertigMoment). -->
   <div class="overlay-obj" id="fertigdlg_overlay" hidden onclick="if(event.target===this)closeFertigDialog()">
     <div class="dialog-obj fertig-dlg" style="width:min(460px,94vw)">
-      <h2>Ihre Abrechnung ist fertig</h2>
-      <p id="fertigdlg_text" style="margin:0 18px 8px;font-size:14px;line-height:1.5;color:var(--ink);"></p>
+      <h2>Deine Abrechnung ist fertig</h2>
+      <p id="fertigdlg_text" style="margin:0 18px 8px;font-size:var(--fs-m);line-height:1.5;color:var(--ink);"></p>
       <p class="hint" style="margin:0 18px 16px;">Damit ist der aufwendigste Teil geschafft. Die PDFs werden ohne Wasserzeichen erzeugt und können verschickt werden.</p>
       <div class="dlg-foot">
         <span></span>
@@ -990,10 +1098,15 @@
   <div class="overlay-obj" id="willkommen_overlay" hidden>
     <div class="dialog-obj" style="width:min(480px,94vw)">
       <h2>Willkommen bei NeKoFix</h2>
-      <p id="willkommen_text" style="margin:0 18px 8px;font-size:14px;line-height:1.5;color:var(--ink);"></p>
-      <p class="hint" style="margin:0 18px 8px;">Erzeugte PDFs tragen deshalb ein Wasserzeichen, bis das Objekt für das jeweilige Jahr freigeschaltet wird (Hinweis dazu im Reiter „Fertige Abrechnung").</p>
+      <p id="willkommen_text" style="margin:0 18px 8px;font-size:var(--fs-m);line-height:1.5;color:var(--ink);"></p>
+      <div id="willkommen_wahl" class="start-wahl" hidden>
+        <button class="btn-primary" onclick="startwahl('leer')">Eigenes Objekt anlegen</button>
+        <button class="btn-ghost" onclick="startwahl('demo')">Beispieldaten laden</button>
+        <button class="btn-ghost" onclick="startwahl('datei')">Vorhandene Objektdatei öffnen…</button>
+      </div>
+      <p class="hint" style="margin:0 18px 8px;">Diese Version dient zum Testen. Erzeugte PDFs tragen deshalb ein Wasserzeichen, bis das Objekt für das jeweilige Jahr freigeschaltet wird (Hinweis dazu im Reiter „Fertige Abrechnung").</p>
       <p class="hint" style="margin:0 18px 16px;">Wichtig: Alle Daten werden ausschließlich lokal in diesem Browser gespeichert – es gibt keinen Server und keine Cloud. Sichere die Daten daher also regelmäßig und lege anfangs über „Datei → Speichern…" einen Objektordner an und nenne ihn am besten nach der Adresse des Objekts z.B. „Musterstr. 10".</p>
-      <div class="dlg-foot">
+      <div class="dlg-foot" id="willkommen_fuss">
         <span></span>
         <button class="btn-primary" onclick="closeWillkommen()">Verstanden</button>
       </div>
@@ -1008,7 +1121,6 @@
       <option value="abgeschlossen">abgeschlossen</option>
     </select>
   </label>
-  <span id="app_version" class="app-version"></span>
   <button id="btn_testdaten" class="reset-data" onclick="resetState()" title="Nur Debug: Eingaben verwerfen und Testdaten laden" hidden>Testdaten laden</button>
 </header>
 
@@ -1016,6 +1128,7 @@
   <aside class="sidenav" id="sidenav">
     <button class="nav-toggle" onclick="toggleNav()" title="Navigation ein-/ausklappen" aria-label="Navigation ein-/ausklappen">«</button>
     <div class="stepper" id="stepper"></div>
+    <div class="nav-aufgaben" id="nav_aufgaben"></div>
     <div class="nav-plausi" id="nav_plausi"></div>
   </aside>
   <div class="content">
@@ -1028,7 +1141,12 @@
   <!-- US-135: reiterunabhängiger Aktionsstreifen – die Übernahme betrifft Kostenarten, Sonstige
        Ausgaben UND Mieter-Zahlungen gleichermaßen, gehört also keinem der beiden Reiter allein.
        Sichtbarkeit wird in go() (view-shell.js) an "Kosten" (3) und "Steuer & Belege" (11) geknüpft. -->
+  <!-- US-139: Hinweis mit „Rückgängig" nach dem Löschen (zeigeRueckgaengig, docs.js) -->
+  <div id="ordner_hinweis" class="ordner-hinweis" hidden role="status"><div id="ordner_hinweis_text"></div><button type="button" class="linklike" onclick="this.parentNode.hidden=true">Schließen</button></div>
+  <div id="undo_toast" class="undo-toast" hidden role="status"><span id="undo_toast_text"></span> <button type="button" id="undo_toast_btn" class="linklike" onclick="rueckgaengigAusfuehren()">Rückgängig</button></div>
   <div id="beleg_aktionsstreifen" class="beleg-aktionsstreifen" hidden>
+    <!-- US-138: Beleg-Eingang – Text/Zähler setzt eingangStatusAktualisieren() (docs.js). -->
+    <button id="eingang_btn" class="btn-ghost" hidden onclick="eingangEinlesen()">Eingang einlesen</button>
     <button class="btn-ghost csv-import-btn" onclick="document.getElementById('csv_import').click()" title="Kosten, Zahlungseingänge und Sonstige Ausgaben aus dem Bank-CSV übernehmen">Kontoauszug (.csv) importieren</button>
   </div>
 
@@ -1042,7 +1160,7 @@
          statt erst in der fertigen Abrechnung. Als Ovale (.pill) wie bei "Mieter & Vertrag"
          (dort m²/Pers./€ pro m² je Einheit) statt Fließtext. -->
     <div id="einh_summary" style="display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 10px;"></div>
-    <div class="legal">Recht: Für die Betriebskostenverteilung zählt die <b>tatsächliche</b> Wohnfläche, nicht die im Mietvertrag vereinbarte.</div>
+    <details class="rechts-info"><summary>ⓘ Rechtlicher Hinweis</summary><div><p>Recht: Für die Betriebskostenverteilung zählt die <b>tatsächliche</b> Wohnfläche, nicht die im Mietvertrag vereinbarte.</p></div></details>
     <!-- US-121 Phase 3: .hf-raster/.hf-Nu statt .grid2. Adresse (Ralf-Feedback 2026-07-06) jetzt in
          Straße/PLZ/Ort getrennt statt einem Freitextfeld – Speicherformat bleibt eine kombinierte
          Zeile (obj_addr existiert nicht mehr als sichtbares Feld, state.objekt.addr wird aus den
@@ -1051,8 +1169,6 @@
       <div class="field hf-3u"><label>Straße &amp; Hausnummer</label><input id="obj_strasse"></div>
       <div class="field hf-1u"><label>PLZ</label><input id="obj_plz" inputmode="numeric"></div>
       <div class="field hf-2u"><label>Ort</label><input id="obj_ort"></div>
-    </div>
-    <div class="hf-raster">
       <div class="field hf-3u"><label>Abrechnungszeitraum</label>
         <div style="display:flex;gap:8px;align-items:center;"><input id="obj_von" type="date"><span>–</span><input id="obj_bis" type="date"></div>
       </div>
@@ -1121,8 +1237,7 @@
   <section class="panel" data-step="1">
     <h1>Vorauszahlungen (Soll)<span id="vjt_voraus" class="vj-titel"></span></h1>
     <p class="sub">Monatliches Soll je Mieter: Grundmiete und Stellplätze stammen aus dem Vertrag, die NK-Vorauszahlung (Nebenkosten) erfasst du hier. Am Ende mit dem Anteil saldiert.</p>
-    <div class="legal">Soll-Basis: Saldiert wird mit den <b>vereinbarten</b> Vorauszahlungen. Tatsächliche Zahlungseingänge und Rückstände führst du getrennt im Reiter „Zahlungseingänge (Ist)".</div>
-    <div class="legal">Recht (§ 556 BGB): Die Saldierung der Vorauszahlungen ist eine formelle Pflichtangabe der Abrechnung.</div>
+    <details class="rechts-info"><summary>ⓘ Rechtlicher Hinweis</summary><div><p>Soll-Basis: Saldiert wird mit den <b>vereinbarten</b> Vorauszahlungen. Tatsächliche Zahlungseingänge und Rückstände führst du getrennt im Reiter „Zahlungseingänge (Ist)".</p><p>Recht (§ 556 BGB): Die Saldierung der Vorauszahlungen ist eine formelle Pflichtangabe der Abrechnung.</p></div></details>
     <table id="tbl_voraus">
       <thead id="voraus_head"></thead>
       <tbody></tbody>
@@ -1135,7 +1250,7 @@
     <h1><span id="kosten_titel_base">Kosten erfassen</span><span id="kosten_titel_vj"></span><button class="dok-mini" onclick="toggleDokAnker()" aria-label="Benötigte Unterlagen einblenden" title="Benötigte Unterlagen einblenden"><span class="dok-i" aria-hidden="true">ⓘ</span><span class="dok-chev" aria-hidden="true">▸</span></button></h1>
     <div class="dok-anker"><span class="dok-ico" aria-hidden="true">ⓘ</span><span class="dok-text">Das brauchst du jetzt: <b>Rechnungen der Dienstleister</b> (Grundsteuer, Versicherung, Hauswart, Müll …)</span><button class="dok-toggle" onclick="toggleDokAnker()" aria-label="Unterlagen-Hinweis ausblenden" title="Unterlagen-Hinweis ausblenden"><span class="dok-chev" aria-hidden="true">▾</span></button></div>
     <p class="sub">Umlagefähige Betriebskosten und die Heizkostensumme vom Messdienst.</p>
-    <div class="legal">Recht: Positionen orientieren sich am BetrKV-Katalog. Kabel-/Fernsehsignal ist seit 01.07.2024 nicht mehr umlagefähig. Heizkosten werden als Summe vom Messdienst übernommen.</div>
+    <details class="rechts-info"><summary>ⓘ Rechtlicher Hinweis</summary><div><p>Recht: Positionen orientieren sich am BetrKV-Katalog. Kabel-/Fernsehsignal ist seit 01.07.2024 nicht mehr umlagefähig. Heizkosten werden als Summe vom Messdienst übernommen.</p></div></details>
     <div class="add-row">
       <div class="combo" id="rubrik_add">
         <button class="combo-field" onclick="toggleRubrikDropdown(event)"><span>Rubrik hinzufügen …</span><span aria-hidden="true">▾</span></button>
@@ -1191,6 +1306,12 @@
            onclick="belegAuswaehlenNeu()">Beleg hierher ziehen, um eine neue Ausgabe anzulegen</div>
     </div>
 
+    <!-- US-150: Jahresliste aller Ausgaben laut Kontoauszug mit Beleg-Status (view-steuer.js) -->
+    <details class="zahlungs-box" id="jahresliste_box" open>
+      <summary class="zahlungs-titel" style="cursor:pointer;">Ausgaben laut Kontoauszug <span id="jahresliste_jahr"></span></summary>
+      <div id="jahresliste_inhalt"></div>
+    </details>
+
     <!-- US-130: eigener Bereich, bewusst getrennt von der Kosten-Liste im Reiter „Kosten" – diese
          Positionen fließen NICHT in die Nebenkostenabrechnung ein. -->
     <details class="zahlungs-box" id="ausgaben_box" open>
@@ -1221,6 +1342,11 @@
       <p class="hint">Kostenarten werden im Reiter „Kosten" gepflegt – hier siehst du den Gesamtstand über beide Reiter hinweg. Klick auf eine Kostenart springt dorthin.</p>
       <div id="beleg_uebersicht_inhalt"></div>
     </details>
+    <!-- US-139: Papierkorb des Jahrgangs (renderPapierkorb, view-kosten.js) -->
+    <details class="zahlungs-box" id="papierkorb_box">
+      <summary class="zahlungs-titel" style="cursor:pointer;">Papierkorb<span id="papierkorb_zahl"></span></summary>
+      <div id="papierkorb_inhalt"></div>
+    </details>
   </section>
 
   <!-- Step 4: Heizung (US-05) -->
@@ -1228,7 +1354,7 @@
     <h1>Heizung<span id="vjt_heiz" class="vj-titel"></span><button class="dok-mini" onclick="toggleDokAnker()" aria-label="Benötigte Unterlagen einblenden" title="Benötigte Unterlagen einblenden"><span class="dok-i" aria-hidden="true">ⓘ</span><span class="dok-chev" aria-hidden="true">▸</span></button></h1>
     <div class="dok-anker"><span class="dok-ico" aria-hidden="true">ⓘ</span><span class="dok-text">Das brauchst du jetzt: <b>Abrechnung des Messdienstes</b> (Techem/Kalo/Brunata)</span><button class="dok-toggle" onclick="toggleDokAnker()" aria-label="Unterlagen-Hinweis ausblenden" title="Unterlagen-Hinweis ausblenden"><span class="dok-chev" aria-hidden="true">▾</span></button></div>
     <p class="sub">Heizkosten aus Verbrauch und Preis erfassen – das Ergebnis wird wie eine Kostenposition verteilt.</p>
-    <div class="legal">Erfasst wird die Gebäude-Heizkostensumme (Menge × Preis bzw. kWh × Preis), verteilt nach gewähltem Schlüssel. Bei Heizungswechsel mehrere Blöcke mit „aktiv von/bis" anlegen – jeder Block wird über seine Periode auf die anwesenden Mieter verteilt. Ist eine Blockperiode nicht voll durch Mietverhältnisse gedeckt, trägt die Differenz der Vermieter. Eine verbrauchsgenaue Verteilung je Wohnung über Einzelzähler (Messdienst) ist nicht enthalten.</div>
+    <details class="rechts-info"><summary>ⓘ So wird gerechnet</summary><div><p>Erfasst wird die Gebäude-Heizkostensumme (Menge × Preis bzw. kWh × Preis), verteilt nach gewähltem Schlüssel. Bei Heizungswechsel mehrere Blöcke mit „aktiv von/bis" anlegen – jeder Block wird über seine Periode auf die anwesenden Mieter verteilt. Ist eine Blockperiode nicht voll durch Mietverhältnisse gedeckt, trägt die Differenz der Vermieter. Eine verbrauchsgenaue Verteilung je Wohnung über Einzelzähler (Messdienst) ist nicht enthalten.</p></div></details>
     <div id="heizung_box"></div>
     <button class="addrow" onclick="addHeizblock()">+ Heizblock hinzufügen</button>
     <div class="zahlungs-box" id="co2_box">
@@ -1321,11 +1447,10 @@
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script>
-/* US-56: lokale Skripte mit Versionskennung laden (Cache-Busting). `v` wird beim Deploy
-   automatisch auf den Commit-Hash gesetzt (siehe .github/workflows/pages.yml); lokal bleibt "0.4".
-   Lokal (v unverändert "0.4") wird je Aufruf ein frischer Wert genutzt, damit beim lokalen Testen
-   nie eine veraltete Datei aus dem Browser-Cache geladen wird. */
-(function(){ var v="0.4"; var bust=(v==="0.4")?String(Date.now()):v; var files=["calc.js","core.js","view-shell.js","view-mieter.js","view-kosten.js","view-heizung.js","view-abrechnung.js","view-csv.js","view-termine.js","view-init.js","pdf.js","excel.js","docs.js","techem.js"];
+/* US-56: Skripte mit Versionskennung laden (Cache-Busting). Solange `v` auf "0.4" steht, wird je
+   Aufruf ein frischer Wert genutzt, damit nie eine veraltete Datei aus dem Browser-Cache kommt.
+   Seit dem Abschalten von GitHub Pages (2026-12-25) setzt kein Deploy `v` mehr auf den Commit-Hash. */
+(function(){ var v="0.4"; var bust=(v==="0.4")?String(Date.now()):v; var files=["calc.js","core.js","view-shell.js","view-mieter.js","view-kosten.js","view-steuer.js","view-heizung.js","view-abrechnung.js","view-csv.js","view-termine.js","view-init.js","pdf.js","excel.js","docs.js","techem.js"];
   if(document.readyState==="loading"){ /* normaler Parse (Browser/Pages): schnellster Weg */
     files.forEach(function(f){ document.write('<script src="'+f+'?v='+encodeURIComponent(bust)+'"><\/script>'); });
   } else { /* Fallback (eingebettete Webview/nach dem Parsen): geordnetes Nachladen */

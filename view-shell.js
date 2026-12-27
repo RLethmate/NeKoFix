@@ -161,7 +161,40 @@ function dokZu(){ try{ return localStorage.getItem(DOK_KEY)==="1"; }catch(e){ re
 function applyDokAnker(){ document.body.classList.toggle('dok-zu', dokZu()); }
 function toggleDokAnker(){ const v=!dokZu(); try{ localStorage.setItem(DOK_KEY, v?"1":"0"); }catch(e){} applyDokAnker(); }
 /* US-54: dauerhaft sichtbare Versand-/Plausi-Ampel; bereit = keine blockierenden Fehler. */
+/* US-149: Aufgabenliste über der Plausibilitätsprüfung – hält fest, was nach einem Import noch zu tun ist. */
+function renderNavAufgaben(){
+  const box=document.getElementById('nav_aufgaben'); if(!box) return;
+  const alle=nkAufgaben(state); if(!alle.length){ box.innerHTML=''; return; }
+  const offen=alle.filter(a=>!a.erledigt), fertig=alle.filter(a=>a.erledigt), auf=ui.navAufgabenOpen;
+  const zeile=a=>'<div class="aufgabe'+(a.erledigt?' erledigt':'')+'">'+
+    (a.auto ? '<span class="aufgabe-auto" title="Erledigt sich von selbst, sobald der Wert erfasst oder bestätigt ist">'+(a.erledigt?'✓':'•')+'</span>'
+            : '<input type="checkbox"'+(a.erledigt?' checked':'')+' aria-label="Aufgabe erledigt" onchange="aufgabeHaken('+esc(JSON.stringify(a.id))+',this.checked)">')+
+    '<button type="button" onclick="aufgabeOeffnen('+esc(JSON.stringify(a.id))+')" title="Zum Reiter „'+STEPS[a.step]+'“">'+esc(a.text)+'</button></div>';
+  box.innerHTML='<button class="nav-plausi-head nav-aufg-head'+(auf?' open':'')+' '+(offen.length?'offen':'ok')+'" onclick="toggleNavAufgaben()" title="Aufgaben – klicken für die Liste">'+
+    '<span class="aufg-zahl">'+(offen.length||'✓')+'</span><span class="np-label">'+(offen.length?(offen.length===1?'Aufgabe offen':'Aufgaben offen'):'Aufgaben erledigt')+'</span><span class="np-caret">'+(auf?'▴':'▾')+'</span></button>'+
+    (auf?'<div class="nav-plausi-list">'+offen.concat(fertig).map(zeile).join('')+(fertig.length?'<button type="button" class="linklike" onclick="aufgabenAufraeumen()">Erledigte entfernen</button>':'')+'</div>':'');
+}
+function toggleNavAufgaben(){
+  const s=document.getElementById('sidenav');
+  if(s && s.classList.contains('collapsed')){ s.classList.remove('collapsed'); try{ localStorage.setItem(NAV_KEY,'0'); }catch(e){} ui.navAufgabenOpen=false; }
+  ui.navAufgabenOpen=!ui.navAufgabenOpen; renderNavAufgaben();
+}
+function aufgabeHaken(id,val){ store.setAufgabeErledigt(id,val); renderNavPlausi(); }
+function aufgabenAufraeumen(){ store.removeErledigteAufgaben(nkAufgaben(state).filter(a=>a.erledigt).map(a=>a.id)); renderNavPlausi(); }
+/* Zum betroffenen Reiter springen und die Stelle kurz hervorheben. */
+function aufgabeOeffnen(id){
+  const a=nkAufgaben(state).find(x=>x.id===id); if(!a) return; go(a.step);
+  const z=a.ziel||{}; let el=null;
+  if(z.art==='einheit') el=document.getElementById('einh-flaeche-wrap-'+state.einheiten.findIndex(e=>e.id===z.id));
+  if(z.art==='zahlung') el=document.getElementById(z.id==='anschrift'?'z_strasse_wrap':'z_'+z.id+'_wrap');
+  if(z.art==='mieter') state.einheiten.forEach((e,ei)=>(e.mv||[]).forEach((m,mi)=>{ if(m.id===z.id) el=document.getElementById('mvname-wrap-'+ei+'-'+mi); }));
+  if(z.art==='ausgabe') el=document.getElementById('arow-'+state.ausgaben.findIndex(a=>a.id===z.id));
+  if(z.art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===z.id); el=document.getElementById(a.step===2?'heiz-energieart-wrap-'+i:'krow-'+i); }
+  if(!el) return;
+  setTimeout(()=>{ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.remove('aufgabe-ziel'); void el.offsetWidth; el.classList.add('aufgabe-ziel'); },60);
+}
 function renderNavPlausi(){
+  renderNavAufgaben();
   const box=document.getElementById('nav_plausi'); if(!box) return;
   const r=nkPlausibilitaet(state);
   const fehler=r.punkte.filter(p=>p.level==='fehler').length;
@@ -259,7 +292,11 @@ function go(i){
   /* US-135: der CSV-Import-Aktionsstreifen ist reiterunabhängig (dieselbe Übernahme betrifft
      Kostenarten, Sonstige Ausgaben UND Mieter-Zahlungen), aber nur sinnvoll sichtbar, solange
      einer der beiden Reiter aktiv ist, die ihn tatsächlich nutzen. */
-  const streifen=document.getElementById('beleg_aktionsstreifen'); if(streifen) streifen.hidden = !(i===3 || i===11);
+  const streifen=document.getElementById('beleg_aktionsstreifen'); 
+  /* US-148: Knöpfe stehen rechts neben der Überschrift des Reiters, der sie braucht (Kosten, Steuer & Belege, Zahlungen). */
+  if(streifen){ const da=(i===3 || i===11 || i===6); streifen.hidden=!da; streifen.classList.toggle('nur-konto', i===6);
+    const panel=document.querySelector('.panel[data-step="'+i+'"]'); if(da && panel) panel.insertBefore(streifen, panel.firstChild); }
+  if((i===3 || i===11) && typeof eingangStatusAktualisieren==='function') eingangStatusAktualisieren(); /* US-138: Zähler des Beleg-Eingangs */
   const r=RENDERERS[i]; if(r) r();
   renderStepper();
   renderSchnellstart(); /* UX-Review 2026-07-15 (Kano): Sichtbarkeits-Bedingung (frisches Objekt) bei jedem Reiterwechsel neu prüfen */
@@ -446,17 +483,11 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* PDF-Export (US-18) ausgelagert nach pdf.js (US-33). */
 
 /* ---------- Version / Header (US-30) ---------- */
-/* Bei jedem Release pflegen: APP_VERSION hochzählen, BUILD_DATE auf das Deploy-Datum setzen. */
-/* Versionsschema v-x.y.z: nur x (Release) wird manuell gepflegt – bei Erstauslieferung APP_MAJOR
-   auf "1" setzen. y = Gesamtzahl der Commits (vom Deploy automatisch gesetzt), z = 0.
-   APP_VERSION und BUILD_DATE werden beim Deploy automatisch gestempelt (siehe pages.yml). */
+/* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
+   mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-/* Lokaler Test-Stempel: pages.yml überschreibt beides beim Deploy (sed-Ersetzung), lokal (file://)
-   läuft dieser Schritt nie. Damit sich beim lokalen Testen sofort erkennen lässt, welcher Branch/
-   Stand gerade offen ist (statt eines immer gleichen Platzhalters), hier den Branch-/Story-Namen
-   + heutiges Datum eintragen, sobald ein Stand zum lokalen Testen ansteht. */
-const APP_VERSION="v-0.0.0 (lokal: us-135-steuer-belege-reiter)";
-const BUILD_DATE="2026-07-31";
+const APP_VERSION="v-0.186.0";
+const BUILD_DATE="2026-12-27";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 
@@ -472,7 +503,7 @@ function updateSaveStatus(){
   if(istGespeichert()){ el.textContent='✓ Gespeichert'; el.classList.remove('dirty'); el.title='Der aktuelle Stand ist gespeichert.'; }
   else { el.textContent='● Ungespeicherte Änderungen'; el.classList.add('dirty'); el.title='Es gibt ungespeicherte Änderungen. Speichern mit Strg/Cmd+S oder über „Datei → Speichern". Der Arbeitsstand ist im Browser zwischengespeichert (Absturzschutz).'; }
 }
-onStateChange(updateSaveStatus);
+onStateChange(function(){ updateSaveStatus(); renderNavAufgaben(); }); /* US-149: Aufgaben folgen jeder Änderung */
 onPersist(function(ok){ if(!ok){ setSaveStatus('⚠ nicht gespeichert'); speicherFehlerMelden(); } else { updateSaveStatus(); } });
 /* US-137: Speicherfehler (z. B. voller Browser-Speicher) einmal pro Sitzung verständlich melden;
    eine aktive Sperre hat ihren eigenen Hinweis. */
@@ -484,25 +515,34 @@ function speicherFehlerMelden(){
   setTimeout(()=>alert((voll?'Der Speicher dieses Browsers ist voll – deine letzten Änderungen konnten nicht gespeichert werden.':'Deine letzten Änderungen konnten im Browser nicht gespeichert werden ('+name+').')
     +'\n\nBitte sichere jetzt alle Objekte als Datei (Datei → Alle Objekte sichern…).'+(voll?' Platz schaffen kannst du, indem du nicht mehr benötigte Objekte löschst oder ein kleineres Logo verwendest.':'')),0);
 }
-/* US-84: expliziter Speicherbefehl – setzt den gespeicherten Stand (Dokument). „Speichern unter…"
-   schreibt zusätzlich die Datei. (Phase 2: „Speichern" schreibt in Chromium direkt in die Datei.) */
-function speichern(){ markGespeichert(); nkSpeicherDauerhaftAnfragen(); }
+/* US-84: expliziter Speicherbefehl – setzt den gespeicherten Stand (Dokument).
+   US-141: ist ein Objektordner verknüpft, schreibt „Speichern" die Objektdatei zusätzlich dorthin
+   (die Datei auf dem eigenen Rechner ist die primäre Ablage, der Browser-Speicher Zwischenablage). */
+function speichern(){
+  markGespeichert(); nkSpeicherDauerhaftAnfragen();
+  if(typeof dokJsonAutoSpeichern!=='function') return;
+  if(ordnerFehlt('Gespeichert – aber nur in diesem Browser. Eine Datei im Objektordner entsteht hier nicht.')) return;
+  dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx).then(function(r){
+    if(r.ok){ updateSaveStatus(); return; }
+    if(r.grund==='kein-zugriff') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" wurde nicht aktualisiert, weil der Zugriff auf den Ordner nicht erteilt ist.');
+    else if(r.grund==='fehler') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" konnte nicht geschrieben werden: '+r.fehler);
+  });
+}
 /* Speicher: „Speichern unter…" wie im Office – legt aus dem AKTUELLEN (ggf. geänderten) Stand ein
    NEUES Dokument an und schaltet darauf um. Das Ausgangsobjekt wird auf seinen zuletzt
    gespeicherten Stand zurückgesetzt (Änderungen dort verworfen). So bleiben Quelle und Kopie
    getrennt (z. B. Folgejahr aus einem bestehenden Jahr ableiten). */
 async function speichernUnter(){
-  /* Ralf-Vorgabe 2026-07-08 (Datenablage v2): bei Objekten mit eigenem Stammordner (dokAblageVersion
-     2) landet die JSON als Kind DIESES Ordners statt an einem beliebigen, unabhängigen Ort – dafür
-     wird hier (statt im freien Speichern-Dialog) explizit nach dem Namen gefragt, der zugleich den
-     Ordnernamen bestimmt (nur beim allerersten Mal je Objekt, danach wiederverwendet). Ältere/
-     importierte Objekte ohne dieses Feld bleiben beim bisherigen freien Speicherort.
+  /* Ralf-Vorgabe 2026-07-08, seit US-141 für alle Objekte (Chromium): die JSON landet als Kind des
+     Objektordners statt an einem beliebigen, unabhängigen Ort – dafür wird hier (statt im freien
+     Speichern-Dialog) explizit nach dem Namen gefragt, der zugleich den Ordnernamen bestimmt.
+     Firefox/Safari: freier Speicherort (kein Ordnerzugriff).
      Namensabfrage läuft über den seitenintegrierten Dialog (nicht mehr prompt()) - siehe
      openNamensDialog weiter oben: dessen "Speichern"-Klick ruft dokJsonSpeichern()/
      showDirectoryPicker() direkt auf, ohne dass ein blockierender nativer Dialog vorher die
      Aktivierung verstreichen lässt. */
-  const istV2 = (+state.objekt.dokAblageVersion||0)>=2 && typeof dokVerfuegbar==='function' && dokVerfuegbar();
-  if(istV2){
+  const mitOrdner = typeof dokVerfuegbar==='function' && dokVerfuegbar(); /* US-141: in Chromium immer der Objektordner */
+  if(mitOrdner){
     const vorschlag = state.objekt.name || state.objekt.addr || '';
     openNamensDialog('Speichern unter…', 'Name für dieses Objekt (bestimmt auch den Ordnernamen). Legt aus dem aktuellen Stand ein neues, eigenständiges Objekt an.', vorschlag, 'Speichern', _speichernUnterMitName);
     return;
@@ -697,6 +737,7 @@ async function neuesObjekt(){
   saveState();
   const frisch = makeFreshDaten();
   objekte.push(frisch); aktivIdx=objekte.length-1; ladeDaten(frisch); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+  ordnerFehlt('Objekt angelegt – aber ohne Objektordner.'); /* US-145 */
 }
 async function _neuesObjektMitName(name){
   const erg = await _dokOrdnerFuerNamenAnlegen(name); /* Picker + Unterordner, ohne Id-Cache (die Objekt-ID entsteht erst unten) */
@@ -727,13 +768,10 @@ async function _neuesObjektMitName(name){
 async function objektLoeschen(){
   if(!objekte.length) return;
   const name = objektLabel(objekte[aktivIdx], aktivIdx);
-  const istV2 = (+state.objekt.dokAblageVersion||0)>=2;
   let ordnerHinweis = '';
-  if(istV2 && state.objekt.id && typeof dokObjektOrdnerName==='function'){
+  if(state.objekt.id && typeof dokObjektOrdnerName==='function'){
     const on = await dokObjektOrdnerName(state.objekt.id);
-    if(on) ordnerHinweis = '\n\nHinweis: der verknüpfte Dokumentenordner „'+on+'" bleibt davon unberührt auf der Festplatte erhalten – bei Bedarf dort manuell aufräumen.';
-  } else if(typeof dokBasisName==='function' && dokBasisName()){
-    ordnerHinweis = '\n\nHinweis: eventuell abgelegte Dokumente liegen im gemeinsamen Ordner „'+dokBasisName()+'" und bleiben davon unberührt.';
+    if(on) ordnerHinweis = '\n\nHinweis: der verknüpfte Objektordner „'+on+'" bleibt davon unberührt auf der Festplatte erhalten – bei Bedarf dort manuell aufräumen.';
   }
   const msg = (objekte.length<=1
     ? 'Dies ist das einzige Objekt. „Löschen" leert es und lädt ein neues, leeres Objekt.\n\nFortfahren?'
@@ -804,7 +842,7 @@ function neuesJahrAusVorjahr(){
 /* US-90: Einmalige Erklärung des Vorbeleg-/Übernehmen-Musters (beim ersten Jahreswechsel). */
 function vorjahrHinweisEinmal(){
   try{ if(localStorage.getItem('nk_vorjahr_hint')) return; localStorage.setItem('nk_vorjahr_hint','1'); }catch(e){}
-  alert('So funktioniert der Jahreswechsel:\n\n• Die Kostenbeträge sind mit den Vorjahreswerten vorbelegt und mit einem blauen Dreieck ▲ (oben rechts im Feld) markiert.\n• Prüfen Sie jeden Wert und übernehmen Sie ihn: Klick auf das ▲ oder den Wert anpassen.\n• Solange noch Werte offen sind, lässt sich kein PDF erstellen.\n\nMit „Alle übernehmen" oben bestätigen Sie alle Werte auf einmal.');
+  alert('So funktioniert der Jahreswechsel:\n\n• Die Kostenbeträge sind mit den Vorjahreswerten vorbelegt und mit einem blauen Dreieck ▲ (oben rechts im Feld) markiert.\n• Prüfe jeden Wert und übernimm ihn: Klick auf das ▲ oder den Wert anpassen.\n• Solange noch Werte offen sind, lässt sich kein PDF erstellen.\n\nMit „Alle übernehmen" oben bestätigst du alle Werte auf einmal.');
 }
 function renderVorjahrBanner(){
   const box=document.getElementById('vorjahr_banner'); if(!box) return;
@@ -832,13 +870,14 @@ function renderSchnellstart(){
   const zeigen=!schnellstartWeg() && !(state.objekt&&state.objekt.freigeschaltet) && (frisch || ui.ersterStart);
   if(!zeigen){ box.innerHTML=''; return; }
   const step=(i,txt)=>'<button type="button" class="ss-step" onclick="go('+i+')">'+txt+'</button>';
-  box.innerHTML='<div class="schnellstart-banner"><div class="ss-text"><b>Schnellstart – so entsteht die erste Abrechnung:</b> '+
-    (ui.ersterStart&&!frisch?'<span class="ss-demo">Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legen Sie über „Datei → Neu…" an.</span><br>':'')+
-    '1. '+step(0,'Gebäude & Einheiten')+' (Adresse, Zeitraum, Flächen) · '+
-    '2. '+step(7,'Mieter & Vertrag')+' (Mieter, Vorauszahlung) · '+
-    '3. '+step(2,'Heizung')+' und '+step(3,'Kosten')+' erfassen · '+
-    '4. '+step(5,'Fertige Abrechnung')+' prüfen und als PDF erzeugen. '+
-    'Die Reihenfolge ist nur eine Empfehlung – alle Bereiche sind jederzeit frei erreichbar.</div>'+
+  /* US-148: je Schritt eine Zeile; auf „Gebäude & Einheiten" offen, auf den übrigen Reitern eingeklappt. */
+  box.innerHTML='<div class="schnellstart-banner"><details class="ss-text"'+(ui.current===0?' open':'')+'><summary>Schnellstart – so entsteht die erste Abrechnung</summary>'+
+    (ui.ersterStart&&!frisch?'<div class="ss-demo">Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neues Objekt …" an.</div>':'')+
+    '<ol><li>'+step(0,'Gebäude & Einheiten')+' erfassen (Adresse, Zeitraum, Flächen)</li>'+
+    '<li>'+step(7,'Mieter & Vertrag')+' erfassen (Mieter, Vorauszahlung)</li>'+
+    '<li>'+step(2,'Heizung')+' und '+step(3,'Kosten')+' erfassen</li>'+
+    '<li>'+step(5,'Fertige Abrechnung')+' prüfen und als PDF erzeugen</li></ol>'+
+    '<div class="ss-demo">Die Reihenfolge ist nur eine Empfehlung – alle Bereiche sind jederzeit frei erreichbar.</div></details>'+
     '<button class="ss-x" onclick="dismissSchnellstart()" title="Hinweis dauerhaft ausblenden" aria-label="Hinweis dauerhaft ausblenden">×</button></div>';
 }
 /* UX-Review 2026-07-15 (Kano): ruhiger "Fertig!"-Moment – einmal je Objekt+Jahr (gleicher Schlüssel
@@ -859,18 +898,29 @@ function zeigeFertigMoment(){
   const ov=document.getElementById('fertigdlg_overlay'); if(ov) ov.hidden=false;
 }
 function closeFertigDialog(){ const ov=document.getElementById('fertigdlg_overlay'); if(ov) ov.hidden=true; }
-/* Willkommens-Splash: wird bei JEDEM Start gezeigt (Ralf-Vorgabe 2026-08-06, s. view-init.js) –
-   bewusst kein localStorage-Merker fürs Wegdrücken, unabhängig von ui.ersterStart (das bleibt nur
-   für den Schnellstart-Banner relevant, s. renderSchnellstart weiter unten). */
+/* US-147: Willkommensfenster beim ersten Start. Ohne Vorgabe aus der Adresse fragt es, womit es
+   losgehen soll, und lässt sich nur über eine der Antworten verlassen. */
 function zeigeWillkommen(){
-  const frisch=!(state.kosten||[]).length;
+  const fragen=startwahlOffen(), frisch=!(state.kosten||[]).length;
   const t=document.getElementById('willkommen_text');
-  if(t) t.textContent = (frisch
-    ? 'Du startest mit einem leeren Objekt – du kannst sofort deine eigenen Daten erfassen (Gebäude & Einheiten, Mieter, Kosten). '
-    : 'Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neu…" an. ')
-    + 'Diese Version dient zum Testen.';
+  if(t) t.textContent = fragen ? 'Möchtest du dir NeKoFix zuerst mit Beispieldaten ansehen oder gleich mit deinem eigenen Objekt beginnen?'
+    : (frisch ? 'Du startest mit einem leeren Objekt – du kannst sofort deine eigenen Daten erfassen (Gebäude & Einheiten, Mieter, Kosten).'
+              : 'Zum Ausprobieren sind Beispieldaten geladen; ein eigenes Objekt legst du über „Datei → Neues Objekt …" an.');
+  const w=document.getElementById('willkommen_wahl'), f=document.getElementById('willkommen_fuss');
+  if(w) w.hidden=!fragen; if(f) f.hidden=fragen;
   const ov=document.getElementById('willkommen_overlay'); if(ov) ov.hidden=false;
 }
+function startwahl(art){
+  if(!startwahlOffen()) return;
+  if(art==='datei'){ document.getElementById('obj_import').click(); return; } /* Fenster bleibt offen, bis der Import gelingt */
+  startwahlAbschliessen(true);
+  ladeDaten(art==='demo' ? nkClone(_beispielDaten) : makeFreshDaten());
+  if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||'';
+  ensureIds(); objekte=[snapshot()]; aktivIdx=0; savedSigs=objekte.map(d=>nkSig(d)); savedData=objekte.map(d=>nkClone(d));
+  closeWillkommen(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+}
+/* US-147: Import während der Startfrage ersetzt den leeren Platzhalter. */
+function startwahlDurchImport(){ if(!startwahlOffen()) return; startwahlAbschliessen(true); closeWillkommen(); }
 function closeWillkommen(){ const ov=document.getElementById('willkommen_overlay'); if(ov) ov.hidden=true; }
 /* US-144: Live-Dateien kommen nicht in die Testinstanz; Testdateien nur nach Rückfrage ins Live-System. */
 function importHerkunftErlaubt(herkunft){
@@ -895,7 +945,7 @@ function importObjekt(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ 
       if(objekte.some(x=>JSON.stringify(x)===sig) && !confirm('Dieses Objekt ist bereits vorhanden (identische Daten). Trotzdem importieren?')) return;
       const nameAusDatei=nkNameAusDateiname(dateiname); /* Speicher: Header-Name aus Dateiname (ohne .json/NeKoFix-/-JJJJ) */
       if(nameAusDatei){ d.objekt=d.objekt||{}; d.objekt.name=nameAusDatei; }
-      saveState(); objekte.push(d); aktivIdx=objekte.length-1; ladeDaten(d); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+      saveState(); startwahlDurchImport(); objekte.push(d); aktivIdx=objekte.length-1; ladeDaten(d); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
     }catch(e){ alert('Datei konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
   r.readAsText(f); }
 /* US-137: Sicherungsdatei einlesen – jedes noch nicht (identisch) vorhandene Objekt wird ergänzt;
@@ -906,7 +956,7 @@ function importSicherung(liste){
   const doppelt=liste.length-neu.length;
   if(!neu.length){ alert('Alle '+liste.length+' Objekte der Sicherung sind bereits vorhanden – nichts zu tun.'); return; }
   if(!confirm('Sicherungsdatei mit '+liste.length+' Objekt'+(liste.length===1?'':'en')+'.\n\n'+neu.length+' werden ergänzt'+(doppelt?', '+doppelt+' sind bereits identisch vorhanden und werden übersprungen':'')+'. Bestehende Objekte bleiben unverändert.\n\nFortfahren?')) return;
-  saveState();
+  saveState(); startwahlDurchImport();
   neu.forEach(d=>{ objekte.push(nkClone(d)); savedSigs.push(nkSig(d)); savedData.push(nkClone(d)); });
   aktivIdx=objekte.length-1; ladeDaten(objekte[aktivIdx]); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   alert(neu.length+' Objekt'+(neu.length===1?'':'e')+' wiederhergestellt.');
@@ -957,15 +1007,15 @@ function toggleVorjahr(){
   renderAll(); /* alle Reiter (Einheiten, Vorauszahlung, Kosten …) + Titel mitziehen */
 }
 
-/* US-59: Kosten-Titel im Vorjahr-Modus ergänzen: "4 · Kosten" schwarz, " aus Vorjahr JJJJ (Alt+V)"
+/* US-59: Kosten-Titel im Vorjahr-Modus ergänzen: "Kosten" schwarz, " aus Vorjahr JJJJ (Alt+V)"
    blau kursiv. Kein eigenes Element/keine Extra-Zeile -> kein Layout-Sprung. */
 function renderKostenTitel(){
   const base=document.getElementById('kosten_titel_base'), vjs=document.getElementById('kosten_titel_vj');
   if(!base||!vjs) return;
   if(vjs.classList.contains('vj-titel-hint')) return; /* laufenden „kein Vorjahr"-Hinweis nicht überschreiben */
   const vj = ui.zeigeVorjahr ? nkFindVorjahr(objekte, aktivIdx) : null;
-  if(ui.zeigeVorjahr && vj){ base.textContent='4 · Kosten'; vjs.textContent=' aus Vorjahr '+(nkObjektJahr(vj)||'')+' (Alt+v)'; }
-  else { base.textContent='4 · Kosten erfassen'; vjs.textContent=''; }
+  if(ui.zeigeVorjahr && vj){ base.textContent='Kosten'; vjs.textContent=' aus Vorjahr '+(nkObjektJahr(vj)||'')+' (Alt+v)'; }
+  else { base.textContent='Kosten erfassen'; vjs.textContent=''; }
 }
 
 /* US-59: kurzer Hinweis im Titel, wenn es kein Vorjahr-Objekt gibt (2,5 s, dann zurück). */

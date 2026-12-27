@@ -73,6 +73,13 @@ const store = {
   setZahlungVorschlagFeld(field,val){ if(!state.zahlung) state.zahlung={}; if(!state.zahlung.vorschlag) state.zahlung.vorschlag={}; state.zahlung.vorschlag[field]=val; commit(); },
   setAbrechnungStatus(val){ state.abrechnungStatus=val; commit(); },
   // Einheiten
+  /* US-150: Buchung der Jahresliste ändern (null entfernt das Feld) bzw. Beleg von Hand zuordnen. */
+  setUmsatzFeld(id,field,val){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u) return; if(val===null) delete u[field]; else u[field]=val; commit(); },
+  linkUmsatzBeleg(id,key){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u||!key) return; delete u.ohneBeleg; if(!u.belege) u.belege=[]; if(!u.belege.includes(key)) u.belege.push(key); commit(); },
+  /* US-149: Aufgabenliste am Objekt (reist mit der Objektdatei mit, Rückgängig inklusive). */
+  addAufgaben(neue){ if(!neue.length) return; state.objekt.aufgaben=nkAufgabenErgaenzen(state.objekt.aufgaben,neue); commit(); },
+  setAufgabeErledigt(id,val){ const a=(state.objekt.aufgaben||[]).find(x=>x.id===id); if(a){ a.erledigt=!!val; commit(); } },
+  removeErledigteAufgaben(ids){ state.objekt.aufgaben=(state.objekt.aufgaben||[]).filter(a=>!ids.includes(a.id)); if(!state.objekt.aufgaben.length) delete state.objekt.aufgaben; commit(); },
   addEinheit(){ const name=nkNaechsteEinheitName(state.einheiten.map(e=>e.name)); const id=state.einheiten.reduce((m,e)=>Math.max(m,e.id||0),0)+1; state.einheiten.push({ id, name, flaeche:0, personen:1, mv:[neuesMv()] }); commit(); },
   removeEinheit(ei){ if(state.einheiten.length>1){ state.einheiten.splice(ei,1); commit(); } },
   /* nkParseBetrag statt (+val): flaeche/unbeheizt zeigen seit US-121-Nachschliff die Einheit (z.B.
@@ -140,8 +147,24 @@ const store = {
   setAusgabeBetrag(idx,val){ state.ausgaben[idx].betrag=+val||0; commit(); },
   // Belege (US-131): art='kosten'|'ausgabe' – dieselbe kleine API für beide Positionsarten.
   _belegListe(art,idx){ const pos=art==='kosten'?state.kosten[idx]:state.ausgaben[idx]; if(!pos) return null; if(!pos.belege) pos.belege=[]; return pos; },
-  addBeleg(art,idx,beleg){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.push(beleg); commit(); },
-  removeBeleg(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.splice(belegIdx,1); commit(); },
+  addBeleg(art,idx,beleg){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.push(beleg); this._betragNachBelegen(pos); commit(); },
+  removeBeleg(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos) return; pos.belege.splice(belegIdx,1); this._betragNachBelegen(pos); commit(); },
+  /* US-151: Betrag, der aus den Belegen stammt, folgt ihrer Summe – bis er von Hand oder per Kontoauszug gesetzt wird. */
+  _betragNachBelegen(pos){ if(!pos.betragAusBeleg) return; pos.betrag=nkBelegSumme(pos.belege); if(!pos.belege.length && pos.vorschlag) delete pos.vorschlag.betrag; },
+  /* US-151: aus dem Beleg gelesene Werte setzen; unbestätigt = blaue Ecke. */
+  setBelegWerte(art,idx,werte,bestaetigt){ const pos=this._belegListe(art,idx); if(!pos) return;
+    Object.keys(werte).forEach(f=>{ pos[f]=werte[f]; if(!bestaetigt){ if(!pos.vorschlag) pos.vorschlag={}; pos.vorschlag[f]=true; } });
+    if('betrag' in werte){ pos.betragAusBeleg=true; if(pos.vorjahr) pos.vorjahr=false; } commit(); },
+  /* Eingabe von Hand: Vorschlag ist erledigt; beim einzigen Beleg der Position die Angabe gleich mitkorrigieren. */
+  bestaetigePosWert(art,idx,feld,val){ const pos=this._belegListe(art,idx); if(!pos) return;
+    if(pos.vorschlag){ delete pos.vorschlag[feld]; if(!Object.keys(pos.vorschlag).length) delete pos.vorschlag; }
+    if(val!==undefined){ if(feld==='betrag') delete pos.betragAusBeleg;
+      const bf={betrag:'betrag',datum:'belegdatum',dienstleister:'lieferant'}[feld], b=pos.belege.length===1?pos.belege[0]:null; if(bf && b && b[bf]!==undefined) b[bf]=val; }
+    commit(); },
+  // US-139: Papierkorb-Einträge (gelöschte Belege/Mieterdokumente) je Jahrgang.
+  addPapierkorb(e){ if(!state.papierkorb) state.papierkorb=[]; state.papierkorb.push(e); commit(); },
+  removePapierkorb(id){ state.papierkorb=(state.papierkorb||[]).filter(e=>e.id!==id); commit(); },
+  leerePapierkorb(){ state.papierkorb=[]; commit(); },
   toggleSchlussrechnung(art,idx,belegIdx){ const pos=this._belegListe(art,idx); if(!pos||!pos.belege[belegIdx]) return; pos.belege[belegIdx].schlussrechnung=!pos.belege[belegIdx].schlussrechnung; commit(); }
 };
 /* US-89: beim ersten Rubriken-Eingriff materialisieren – die effektive Liste am Objekt festschreiben
@@ -161,6 +184,8 @@ function ensureIds(){
   state.einheiten.forEach(e=>{bump(e);(e.mv||[]).forEach(bump);}); state.kosten.forEach(bump); (state.ausgaben||[]).forEach(bump);
   const set=o=>{ if(!o.id) o.id=++max; };
   state.einheiten.forEach(e=>{set(e);(e.mv||[]).forEach(set);}); state.kosten.forEach(set); (state.ausgaben||[]).forEach(set);
+  /* US-148: Vorsteuersatz schon beim Laden ergänzen – bisher tat das erst renderKosten(), wodurch ohne Eingabe „Ungespeicherte Änderungen" erschien. */
+  state.kosten.forEach(k=>{ if(k.typ!=='heizung' && k.vorsteuer===undefined) k.vorsteuer=nkVorschlagVorsteuer(k.bez); });
   ensureObjektId();
 }
 /* Ralf-Vorgabe 2026-07-08 (Datenablage v2): stabile, GLOBAL (über alle objekte[] hinweg) eindeutige
@@ -181,8 +206,8 @@ function naechsteObjektId(){
   return max+1;
 }
 /* aktives Objekt als reine Daten herausziehen / in `state` laden */
-function snapshot(){ return { objekt:state.objekt, einheiten:state.einheiten, kosten:state.kosten, ausgaben:state.ausgaben||[], zahlung:state.zahlung, abrechnungStatus:state.abrechnungStatus, vorjahr:!!state.vorjahr }; }
-function ladeDaten(d){ state.objekt=d.objekt; state.einheiten=d.einheiten||[]; state.kosten=d.kosten||[]; state.ausgaben=d.ausgaben||[]; state.zahlung=d.zahlung||{}; state.abrechnungStatus=d.abrechnungStatus||"inArbeit"; state.vorjahr=!!d.vorjahr; if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||""; /* US-65: Objektname aus Adresse vorbelegen, danach stabil */ migriereAnkuendigungen(); }
+function snapshot(){ return { objekt:state.objekt, einheiten:state.einheiten, kosten:state.kosten, ausgaben:state.ausgaben||[], papierkorb:state.papierkorb||[], zahlung:state.zahlung, abrechnungStatus:state.abrechnungStatus, vorjahr:!!state.vorjahr }; }
+function ladeDaten(d){ state.objekt=d.objekt; state.einheiten=d.einheiten||[]; state.kosten=d.kosten||[]; state.ausgaben=d.ausgaben||[]; state.papierkorb=d.papierkorb||[]; /* US-139 */ state.zahlung=d.zahlung||{}; state.abrechnungStatus=d.abrechnungStatus||"inArbeit"; state.vorjahr=!!d.vorjahr; if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||""; /* US-65: Objektname aus Adresse vorbelegen, danach stabil */ migriereAnkuendigungen(); }
 /* US-118 AC-2b: beim Laden die drei Alt-Speicher (mhAngekuendigt, stafAngekuendigt,
    idxAnpassungen[].angekuendigt/ankSnapshot) in die vereinte per-MV-Map `ankuendigungen` falten
    und die Alt-Felder entfernen. Idempotent (nkMigrateAnkuendigungen), verlustfrei. */
@@ -191,13 +216,10 @@ function migriereAnkuendigungen(){ state.einheiten.forEach(e=>(e.mv||[]).forEach
   delete m.mhAngekuendigt; delete m.stafAngekuendigt;
   (m.idxAnpassungen||[]).forEach(a=>{ if(a){ delete a.angekuendigt; delete a.ankSnapshot; } });
 })); }
-/* Ralf-Vorgabe 2026-07-08: dokAblageVersion markiert das neue, per-Objekt-Stammordner-Schema
-   (docs.js) – nur neu angelegte Objekte bekommen es; ältere/importierte Objekte ohne dieses Feld
-   bleiben beim bisherigen, global geteilten Dokumentenordner (Bestandsschutz, niemand hat noch
-   reale Daten in der neuen Struktur). Kann sich laut Ralf nach weiterem Feedback noch ändern,
-   daher als Versionsnummer statt eines simplen Flags. */
+/* Neues, leeres Objekt. Seit US-141 hat jedes Objekt seinen eigenen Objektordner (docs.js); das
+   frühere Kennzeichen dokAblageVersion entfiel. */
 function makeFreshDaten(){ const von="2025-01-01", bis="2025-12-31"; return {
-  objekt:{ addr:"Neues Objekt", name:"Neues Objekt", von, bis, dokAblageVersion:2 },
+  objekt:{ addr:"Neues Objekt", name:"Neues Objekt", von, bis },
   einheiten:[{ id:1, name:"EG", flaeche:0, personen:1, mv:[{ mieter:"Mieter 1", von, bis, vmonat:0, vmonate:12, vjahr:0, einmal:0, voraus:0, grundmiete:0, stellAnzahl:0, stellPreis:0, bezahlt:{} }] }],
   kosten:[],
   ausgaben:[],
@@ -267,7 +289,15 @@ function sperreSpeichern(grund){ if(!_speicherSperre) _speicherSperre=grund; }
 function speicherSperre(){ return _speicherSperre; }
 function ladeProblem(){ return _ladeProblem; }
 function letzterSpeicherFehler(){ return _letzterSpeicherFehler; }
-function saveState(){ let ok=true;
+/* US-147: Solange die Frage beim ersten Start offen ist, wird nichts gespeichert – sonst gälte der
+   Platzhalter nach einem Neuladen als vorhandenes Objekt und die Frage käme nie wieder. */
+let _startwahlOffen=false, _letztesObjektUnklar=false;
+function startwahlOffen(){ return _startwahlOffen; }
+function startwahlBeginnen(){ _startwahlOffen=true; }
+function startwahlAbschliessen(platzhalterVerwerfen){ _startwahlOffen=false;
+  if(platzhalterVerwerfen){ objekte=[]; savedSigs=[]; savedData=[]; dateiSigs=[]; aktivIdx=0; } }
+function letztesObjektUnklar(){ return _letztesObjektUnklar; }
+function saveState(){ if(_startwahlOffen) return; let ok=true;
   if(_speicherSperre){ if(_persistListener) _persistListener(false); return false; }
   try{ if(objekte.length) objekte[aktivIdx]=snapshot(); localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema:NK_SCHEMA_VERSION, objekte, aktivIdx, savedSigs, savedData, mru })); _letzterSpeicherFehler=null; }
   catch(e){ ok=false; _letzterSpeicherFehler=(e&&e.name)||'Fehler'; }
@@ -282,7 +312,7 @@ function _sichereDefektenStand(raw, grund){
 function loadState(){ let raw=null; try{ raw=localStorage.getItem(STORAGE_KEY); if(!raw) return false; const o=JSON.parse(raw);
     if(o && typeof o.schema==='number' && o.schema>NK_SCHEMA_VERSION){ /* US-137: neuerer Stand – nicht anfassen */
       _ladeProblem={ art:'neuereVersion', schema:o.schema }; sperreSpeichern('neuereVersion'); return false; }
-    if(o && Array.isArray(o.objekte) && o.objekte.length){ objekte=nkDedupeObjekte(o.objekte); aktivIdx=Math.max(0,Math.min(o.aktivIdx||0, objekte.length-1));
+    if(o && Array.isArray(o.objekte) && o.objekte.length){ _letztesObjektUnklar=!(Number.isInteger(o.aktivIdx) && o.aktivIdx>=0 && o.aktivIdx<o.objekte.length); objekte=nkDedupeObjekte(o.objekte); aktivIdx=Math.max(0,Math.min(o.aktivIdx||0, objekte.length-1));
       savedSigs = (Array.isArray(o.savedSigs) && o.savedSigs.length===objekte.length) ? o.savedSigs : []; /* US-84: vorhandene Speicherpunkte behalten (dirty übersteht Reload); sonst Baseline im Init */
       savedData = (Array.isArray(o.savedData) && o.savedData.length===objekte.length) ? o.savedData : []; /* Speicher: gespeicherte Daten je Objekt fürs Verwerfen; sonst Baseline im Init */
       mru = Array.isArray(o.mru) ? o.mru : []; /* US-91: Zuletzt verwendet */

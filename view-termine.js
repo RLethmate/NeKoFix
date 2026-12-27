@@ -115,7 +115,7 @@ function renderTermine(){
     '<button type="button" class="'+(ui.termineAnsicht==='rubrik'?'aktiv':'')+'" onclick="setTermineAnsicht(\'rubrik\')">Nach Rubrik</button>'+
     '<button type="button" class="termin-ics" onclick="exportTermineIcs()" title="Alle Termine als Kalenderdatei (.ics). Stabile UID: Re-Import aktualisiert statt zu duplizieren.">Kalender (.ics) exportieren</button></div>';
   let body;
-  if(!liste.length){ body='<div class="leer-hint">Noch keine Termine. Lege oben eine Wartung an – anstehende Mieterhöhungen erscheinen hier automatisch.</div>'; }
+  if(!liste.length){ body='<div class="leer-hint neutral">Noch keine Termine. Lege oben eine Wartung an – anstehende Mieterhöhungen erscheinen hier automatisch.</div>'; }
   else if(ui.termineAnsicht==='rubrik'){
     body=Object.keys(NK_TERMIN_ARTEN_ALLE).map(art=>{ const items=liste.filter(t=>t.art===art); if(!items.length) return '';
       return '<div class="termin-rubrik">'+esc(NK_TERMIN_ARTEN_ALLE[art])+' ('+items.length+')</div>'+items.map(terminZeile).join(''); }).join('');

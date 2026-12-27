@@ -167,7 +167,7 @@ function mvZeilen(e, ei){
             const dateien=c.dateien||[];
             const chips=dateien.map(nm=>'<span class="dok-chip">'+esc(nm)+' <button type="button" class="linklike" onclick="dokOeffnen('+ei+','+mi+',\''+jsArg(encodeURIComponent(nm))+'\')">öffnen</button></span>').join('');
             l2+='<button type="button" class="linklike" title="Datei anfügen" onclick="dokChronikAnhang('+ei+','+mi+','+ci+')">Datei'+(dateien.length?' ('+dateien.length+')':'')+'</button>'+chips;
-          }
+          } else l2+='<button type="button" class="linklike" title="In diesem Browser nicht möglich" onclick="dokChronikAnhang('+ei+','+mi+','+ci+')">Datei</button>';
           l2+='<button type="button" class="linklike" title="Status umschalten (offen/erledigt) – löscht nicht" onclick="toggleChronikErledigtUi('+ei+','+mi+','+ci+')">'+(c.erledigt?'offen':'erledigt')+'</button>'+
             '<button type="button" class="row-del" title="Eintrag löschen" onclick="'+delCall+'">×</button>'+
           '</span>';
@@ -578,7 +578,7 @@ function mhAutomatikSection(m,ei,mi){
       '<div class="mh-titel" style="grid-column:c0 / c5;color:'+(info.faellig?'var(--nachzahlung)':'inherit')+';">Nächste Erhöhung zum <b>'+fmtDatum(info.datum)+'</b>'+
       (info.faellig?' <span style="color:var(--nachzahlung);">'+WARN_ICON+' fällig</span>':(info.bald?' <span>'+WARN_ICON+' bald fällig</span>':''))+
       '</div>'+
-      '<div class="mv-vcenter" style="grid-column:c5"><label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);"><input type="checkbox" '+(info.checked?'checked':'')+' onchange="'+info.onToggle+'"> angekündigt</label></div>'+
+      '<div class="mv-vcenter" style="grid-column:c5"><label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-s);color:var(--muted);"><input type="checkbox" '+(info.checked?'checked':'')+' onchange="'+info.onToggle+'"> angekündigt</label></div>'+
     '</div>';
   }
   return out;

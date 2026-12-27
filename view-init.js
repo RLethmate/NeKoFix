@@ -5,14 +5,15 @@
 zeigeUmgebung(); /* US-144: zuerst, damit die Kennzeichnung auch bei Ladeproblemen steht */
 const _geladen=loadState();
 loadBriefkopf(); /* US-136: Logo/Textvorlagen – global, unabhängig vom objektbezogenen Stand */
-/* Website-Einstieg (Hero-Buttons "Kostenlos ausprobieren"/"Demodaten laden"): ?start=leer liefert
-   beim ECHTEN Erststart (kein gespeicherter Stand) ein leeres Objekt statt der Demodaten; ohne
-   Parameter oder ?start=demo bleibt das bisherige Verhalten (Demodaten) unverändert. Wirkt nur,
-   solange noch nichts gespeichert ist – bestehende Daten eines wiederkehrenden Besuchs bleiben
-   unberührt, egal welcher Parameter dabei ist. */
+/* US-147: Erster Start – fragen statt ungefragt Beispieldaten zu laden. Die Website-Knöpfe geben die
+   Antwort über ?start=demo bzw. ?start=leer schon mit. Wirkt nur ohne gespeicherten Stand; sonst
+   erscheint direkt das zuletzt geöffnete Objekt. */
+const _beispielDaten=nkClone(snapshot());
+const _startModus=nkStartModus(_geladen, ladeProblem(), new URLSearchParams(location.search).get('start'));
 if(!objekte.length){
-  if(new URLSearchParams(location.search).get('start')==='leer'){ ladeDaten(makeFreshDaten()); }
-  objekte=[snapshot()]; aktivIdx=0; /* Erststart: Demodaten (Default) oder frisches Objekt als erstes Objekt */
+  if(_startModus==='leer' || _startModus==='fragen'){ ladeDaten(makeFreshDaten()); }
+  if(_startModus==='fragen') startwahlBeginnen();
+  objekte=[snapshot()]; aktivIdx=0;
 }
 ui.ersterStart=!_geladen; /* UX-Review 2026-07-15 (Kano): allererster Start (Beispieldaten) → Schnellstart-Hinweis zeigen */
 if(state.objekt && !state.objekt.name) state.objekt.name=state.objekt.addr||""; /* US-65: Objektname (Header) aus Adresse vorbelegen, danach stabil */
@@ -23,7 +24,7 @@ ensureIds();
 if(savedSigs.length!==objekte.length){ objekte[aktivIdx]=snapshot(); savedSigs=objekte.map(d=>nkSig(d)); }
 if(savedData.length!==objekte.length){ savedData=objekte.map(d=>nkClone(d)); } /* Speicher: gespeicherte Daten je Objekt baseline (fürs Verwerfen) */
 renderObjTitle();
-(function(){ const v=document.getElementById('app_version'); if(v) v.textContent=APP_VERSION+' · '+BUILD_DATE; })();
+(function(){ const v=document.getElementById('app_version'); if(v){ v.innerHTML=esc(APP_VERSION)+'<span class="ver-datum"> · '+esc(BUILD_DATE)+'</span>'; v.title='Programmversion '+APP_VERSION+' vom '+BUILD_DATE; } })();
 (function(){ const j=document.getElementById('copyright_jahr'); if(j) j.textContent=new Date().getFullYear(); })(); /* US-125 */
 (function(){ if(new URLSearchParams(location.search).has('debug')){ const b=document.getElementById('btn_testdaten'); if(b) b.hidden=false;
   const t=document.getElementById('btn_techem_import'); if(t) t.hidden=false; /* Ralf-Vorgabe 2026-07-10: experimentell, s. index.html */ } })();
@@ -36,7 +37,8 @@ initNav(); /* US-54: gespeicherten Klapp-Zustand der Lasche anwenden */
 applyDokAnker(); /* US-80: gespeicherten Einklapp-Zustand der Dokument-Anker anwenden */
 renderEinheiten(); renderVoraus(); renderKosten(); renderStepper(); go(0);
 renderSchnellstart(); /* UX-Review 2026-07-15 (Kano): läuft auch in go(0), hier explizit fürs Erststart-Flag */
-zeigeWillkommen(); /* Willkommens-Splash: bei jedem Start zeigen (Ralf-Vorgabe 2026-08-06), nicht mehr an ui.ersterStart gekoppelt */
+if(!_geladen) zeigeWillkommen(); /* US-147: nur beim ersten Start; danach direkt weiterarbeiten */
+else if(objekte.length>1 && letztesObjektUnklar()) openObjektDialog(); /* US-147: zuletzt geöffnetes Objekt nicht feststellbar */
 neuerVerlauf(); /* US-82: Verlauf-Baseline auf den geladenen Anfangszustand setzen */
 saveState();
 zeigeSpeicherHinweise(); /* US-137: Ladeprobleme, Speicher-Sperre, fällige Sicherung */
