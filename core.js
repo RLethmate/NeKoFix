@@ -75,7 +75,6 @@ const store = {
   // Einheiten
   /* US-150: Buchung der Jahresliste ändern (null entfernt das Feld) bzw. Beleg von Hand zuordnen. */
   setUmsatzFeld(id,field,val){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u) return; if(val===null) delete u[field]; else u[field]=val; commit(); },
-  linkUmsatzBeleg(id,key){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u||!key) return; delete u.ohneBeleg; if(!u.belege) u.belege=[]; if(!u.belege.includes(key)) u.belege.push(key); commit(); },
   /* US-149: Aufgabenliste am Objekt (reist mit der Objektdatei mit, Rückgängig inklusive). */
   addAufgaben(neue){ if(!neue.length) return; state.objekt.aufgaben=nkAufgabenErgaenzen(state.objekt.aufgaben,neue); commit(); },
   setAufgabeErledigt(id,val){ const a=(state.objekt.aufgaben||[]).find(x=>x.id===id); if(a){ a.erledigt=!!val; commit(); } },
@@ -173,8 +172,6 @@ const store = {
   /* US-151: Betrag, der aus den Belegen stammt, folgt ihrer Summe – bis er von Hand oder per Kontoauszug gesetzt wird. */
   _betragNachBelegen(pos){ if(!pos.betragAusBeleg) return; nkBetragSetzen(pos, nkBelegSumme(pos.belege), 'beleg'); if(!pos.belege.length && pos.vorschlag) delete pos.vorschlag.betrag; },
   /* US-151: aus dem Beleg gelesene Werte setzen; unbestätigt = blaue Ecke. */
-  setBelegWerte(art,idx,werte,bestaetigt){ const pos=this._belegListe(art,idx); if(!pos) return;
-    nkBelegWerteAnwenden(pos, werte, bestaetigt); commit(); },
   /* Eingabe von Hand: Vorschlag ist erledigt; beim einzigen Beleg der Position die Angabe gleich mitkorrigieren. */
   bestaetigePosWert(art,idx,feld,val){ const pos=this._belegListe(art,idx); if(!pos) return;
     if(pos.vorschlag){ delete pos.vorschlag[feld]; if(!Object.keys(pos.vorschlag).length) delete pos.vorschlag; }
