@@ -224,7 +224,7 @@ async function steuerBelegDateien(key, files){
   if(neu.length && z){
     const pos=z.pos&&z.pos.j===z.j?z.pos:null, u=z.art==='umsatz'?((z.j===aktivIdx?state:objekte[z.j]).objekt.umsaetze||[]).find(x=>x.id===z.id):undefined;
     if(!pos){ openBelegZielDialog(neu, u, z.j); return; }
-    for(const f of neu){ if(z.j===aktivIdx) await belegHochladen(pos.art, _posIdx(pos.art,pos.id), f, u); else await belegInJahrgangAblegen(z.j, u?u.id:null, f, pos.art, pos.id); }
+    await belegeAblegen({ j:z.j, files:neu, art:pos.art, posId:pos.id, umsatzId:u?u.id:null });
   }
   renderAll();
 }

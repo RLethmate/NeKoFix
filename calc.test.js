@@ -3177,3 +3177,15 @@ test("US-172: niemand schreibt Kostenbeträge am gemeinsamen Schreibweg vorbei",
     fs.readFileSync(path.join(__dirname, f), "utf8").split("\n").forEach((zeile, i) => { if (verboten.some(r => r.test(zeile))) verstoesse.push(f + ":" + (i + 1) + " " + zeile.trim().slice(0, 120)); }));
   assert.deepEqual(verstoesse, []);
 });
+
+test("US-172: Beleg eintragen – neue Position, Summe, Buchung verknüpft", () => {
+  const d = { objekt: { umsaetze: [{ id: 4, betrag: -70, ohneBeleg: true }] }, kosten: [{ id: 1, bez: "V", betrag: 0 }] };
+  assert.equal(calc.nkBelegEintragen(d, { art: "kosten", posId: 1, werte: { betrag: 70 }, beleg: { betrag: 70 }, umsatzId: 4, key: "h", posSetzen: true }), 1);
+  calc.nkBelegEintragen(d, { art: "kosten", posId: 1, werte: {}, beleg: {}, umsatzId: 4, key: "h" });
+  assert.deepEqual([d.kosten[0].betrag, d.kosten[0].belege.length, d.kosten[0].verfuegbar], [70, 2, "vorhanden"]);
+  assert.deepEqual(d.objekt.umsaetze[0], { id: 4, betrag: -70, pos: { art: "kosten", id: 1 }, belege: ["h"] });
+  const neu = { id: 9, bez: "Dach", betrag: 5 };
+  assert.equal(calc.nkBelegEintragen(d, { art: "ausgabe", posId: 9, neu, beleg: { betrag: 5 } }), 9);
+  assert.deepEqual([d.ausgaben.length, d.ausgaben[0].belege.length, neu.belege], [1, 1, undefined]);
+  assert.equal(calc.nkBelegEintragen(d, { art: "kosten", posId: 77, beleg: {} }), null);
+});

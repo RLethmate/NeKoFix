@@ -2182,6 +2182,24 @@ function nkBelegWerteAnwenden(pos, werte, bestaetigt) {
   });
   return pos;
 }
+/* US-172: geprüften Beleg in einen Datenstand eintragen – für den aktiven und jeden anderen Jahrgang gleich.
+   e = { art, posId, neu (neue Position mit ID), werte (nkBelegWerte), bestaetigt, beleg, umsatzId, key, posSetzen } */
+function nkBelegEintragen(d, e) {
+  const feld = e.art === "kosten" ? "kosten" : "ausgaben", liste = d[feld] || (d[feld] = []);
+  let pos = liste.find(p => p.id === e.posId);
+  if (!pos) { if (!e.neu) return null; pos = JSON.parse(JSON.stringify(e.neu)); liste.push(pos); }
+  nkBelegWerteAnwenden(pos, e.werte || {}, e.bestaetigt);
+  (pos.belege || (pos.belege = [])).push(JSON.parse(JSON.stringify(e.beleg)));
+  if (pos.betragAusBeleg) nkBetragSetzen(pos, nkBelegSumme(pos.belege), "beleg");
+  pos.verfuegbar = "vorhanden";
+  const u = e.umsatzId != null && ((d.objekt || {}).umsaetze || []).find(x => x.id === e.umsatzId);
+  if (u) {
+    if (e.neu || e.posSetzen) u.pos = { art: e.art, id: pos.id };
+    delete u.ohneBeleg;
+    if (!(u.belege || (u.belege = [])).includes(e.key)) u.belege.push(e.key);
+  }
+  return pos.id;
+}
 /* ===== US-171: Buchungsnachweis =====
    objekt.gebucht hält fest, welche Buchung in welchen Betrag eingeflossen ist:
    { fp, art:"kosten"|"mieter"|"ausgabe", id, monat?, bez?, betrag, datum, name, zweck, ohneBetrag? }.
@@ -3566,6 +3584,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkBetragSetzen,
     nkBetragBestaetigen,
     nkBelegWerteAnwenden,
+    nkBelegEintragen,
     NK_TECHEM_HEIZUNG,
     nkTechemThema,
     nkTechemTeileParsen,

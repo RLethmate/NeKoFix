@@ -256,55 +256,72 @@ async function _ausgabeZwillingFragen(ausgaben, x, name){
     [{wert:'zuordnen',text:'Beleg dieser Ausgabe zuordnen',haupt:true},{wert:'neu',text:'Neue Ausgabe anlegen'},{wert:'abbruch',text:'Nicht ablegen'}], 'abbruch');
   return w==='abbruch'?null:w==='neu'?'neu':a.id;
 }
-async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchung der Jahresliste, zu der der Beleg gehört */
-  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
-  ensureIds(); /* Sicherheit: Objekt-/Positions-ID müssen gesetzt sein, bevor sie in Ordner-/Dateinamen einfließen */
-  /* Ralf-Vorgabe 2026-07-30: Belege liegen IMMER im Objekt-Stammordner (bei Bedarf selbstständig
-     angelegt). */
-  const basis=await dokObjektRootSicherstellen(state.objekt); if(!basis) return;
-  /* Ralf-Vorgabe 2026-08-06: Schreibzugriff SOFORT nach der Nutzeraktion (Drop/Datei-Auswahl) prüfen,
-     VOR der Hash-Berechnung/Duplikat-Prüfung unten – sonst kann die dafür nötige "User Activation"
-     bis zur eigentlichen Schreib-Operation verstreichen (dieselbe Fehlerklasse wie der
-     showDirectoryPicker()-Fund weiter oben). Bei fehlendem Zugriff ein Dialog zeigen, das die
-     Freigabe aus einem frischen Klick heraus erneut anfordert und den Upload danach automatisch
-     wiederholt, statt nur eine Fehlermeldung auszugeben. */
-  if(!(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, {basis:basis, art:art, idx:idx, file:file, umsatz:umsatz}); return; }
-  const pos = art==='kosten' ? store.kosten(idx) : store.ausgabe(idx); if(!pos) return;
-  /* Ralf-Feedback 2026-07-30: Kostenarten bekommen jetzt ebenfalls ein Dienstleister-Feld (view-
-     kosten.js appendKostenRow), damit auch dort abgelegte Belege ein aussagekräftiges Kürzel
-     bekommen statt nur "<Jahr>-<Nummer>.pdf" ohne jeden Hinweis auf den Aussteller. */
-  /* Ralf-Feedback 2026-07-30: inhaltsgleiche Datei erkennen, BEVOR sie erneut abgelegt wird. */
-  const hash = await nkDateiHash(file);
-  const dup = nkBelegDuplikat(state.kosten, state.ausgaben, hash);
-  if(dup && !confirm('Diese Datei ist inhaltsgleich bereits als „'+dup.dateiname+'" bei „'+dup.bez+'" hinterlegt.\n\nTrotzdem zusätzlich ablegen?')) return;
-  /* US-138: neues Namensschema "<Datum> <Lieferant> <Bezeichnung> <Betrag>" (schema 2); das
-     Belegdatum kommt – solange es nicht anders erfasst ist – aus dem Dateinamen.
-     US-151: Betrag, Datum und Lieferant werden aus PDF-Text bzw. XRechnung gelesen und als Vorschlag
-     (blaue Ecke) in die leeren Felder der Position übernommen. Scans ohne Text bleiben leer. */
-  let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
-  const gelesen=Object.assign({}, erkannt||{});
-  if(!dup){ const w=await _belegZwillingFragen(state.kosten, state.ausgaben, gelesen, file.name); if(!w) return; if(w==='kopie'){ delete gelesen.betrag; umsatz=umsatz&&Object.assign({}, umsatz, { betrag:0 }); } }
-  if(umsatz){ gelesen.lieferant=umsatz.name||gelesen.lieferant||''; if((gelesen.betrag==null || gelesen.betrag==='') && !(umsatz.belege||[]).length) gelesen.betrag=Math.abs(+umsatz.betrag||0); /* weiterer Beleg ohne lesbaren Betrag: offen lassen statt doppelt zählen (US-157) */ }
-  const objJahr=objektJahr(snapshot()), werte=nkBelegWerte(art, pos, gelesen, objJahr);
-  const jahr = art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
-  const beleg = { dateiname:'', jahr:jahr, angehaengtAm:new Date().toISOString().slice(0,10), schlussrechnung:false, hash:hash, originalName:file.name,
-    schema:2, quelle:'ablage', belegdatum:gelesen.datum||nkDatumAusDateiname(file.name) };
+/* ===== US-172: eine Belegablage für alle Wege (Position, anderer Jahrgang, Eingang) =====
+   belegeAblegen: Dateien des Nutzers. a = { j (Index in objekte), files, art, posId | neu (Vorlage einer neuen Ausgabe),
+   umsatzId (US-150: Buchung der Jahresliste), posSetzen (Buchung an die Position binden) }.
+   Rückgabe: { art, posId } der Position; posId fehlt, wenn nichts abgelegt wurde. */
+const _belegDaten=j=>j===aktivIdx?snapshot():objekte[j];
+async function belegeAblegen(a){
+  const leer={ art:a.art, posId:a.posId };
+  if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return leer;
+  if(a.j===aktivIdx) ensureIds(); /* IDs müssen gesetzt sein, bevor sie in Ordner-/Dateinamen einfließen */
+  else if(!objekte[a.j].objekt.id){ ensureObjektId(); _jahrgangAendern(a.j, x=>{ x.objekt.id=state.objekt.id; }); }
+  /* Ralf-Vorgabe 2026-07-30: Belege liegen IMMER im Objekt-Stammordner (bei Bedarf selbstständig angelegt). */
+  const basis=await dokObjektRootSicherstellen(_belegDaten(a.j).objekt); if(!basis) return leer;
+  /* Ralf-Vorgabe 2026-08-06: Schreibzugriff SOFORT nach der Nutzeraktion prüfen, VOR Hash und Erkennung – sonst
+     verstreicht die nötige "User Activation". Fehlt er, holt ein Dialog die Freigabe nach und wiederholt alles. */
+  if(!(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, { basis:basis, fn:async()=>{ await belegeAblegen(a); renderAll(); } }); return leer; }
+  let ziel={ art:a.art, posId:a.posId, neu:a.neu };
+  for(const file of a.files){
+    /* US-151: Werte aus PDF-Text bzw. XRechnung; Scans ohne Text bleiben leer. */
+    let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
+    const g=erkannt||{};
+    const r=await _belegAblegen(Object.assign({}, a, ziel, { basis:basis, name:file.name, hash:await nkDateiHash(file), gelesen:g, datum:g.datum||nkDatumAusDateiname(file.name), quelle:'ablage',
+      speichern:(dir,name)=>_dokSchreibeFrei(dir, name, file) }));
+    if(r.status==='fehler') alert('Konnte „'+file.name+'" nicht speichern: '+r.grund);
+    if(r.status!=='abgelegt') continue;
+    if(ziel.neu) ziel={ art:r.art, posId:r.posId }; /* weitere Dateien gehören zur selben neuen Ausgabe */
+    if(!g.datum && !g.lieferant && (g.betrag==null||g.betrag==='')) zeigeRueckgaengig('„'+file.name+'“: keine Werte lesbar (z. B. Scan). Bitte Betrag und Datum bei Bedarf eintragen.', null);
+  }
+  return { art:ziel.art, posId:ziel.posId };
+}
+/* Gemeinsamer Kern: prüfen, ablegen, eintragen. Zusätzlich zu oben: gelesen { betrag, datum, lieferant }, datum (Belegdatum),
+   bestaetigt (Werte vom Nutzer geprüft), speichern(dir, wunschName) -> Dateiname. Vor dem Speichern wird nichts verändert. */
+async function _belegAblegen(a){
+  let { art, posId, neu }=a, kopie=false;
+  const d=_belegDaten(a.j), objJahr=objektJahr(d), umsaetze=d.objekt.umsaetze||[], u=a.umsatzId!=null ? umsaetze.find(x=>x.id===a.umsatzId) : null;
+  const gelesen=Object.assign({}, a.gelesen), abbruch={ status:'abbruch' };
+  const dup=nkBelegDuplikat(d.kosten||[], d.ausgaben||[], a.hash);
+  if(dup && !confirm('Diese Datei ist inhaltsgleich bereits als „'+dup.dateiname+'" bei „'+dup.bez+'" hinterlegt.\n\nTrotzdem zusätzlich ablegen?')) return abbruch;
+  if(!dup){
+    const w=await _belegZwillingFragen(d.kosten, d.ausgaben, gelesen, a.name); if(!w) return abbruch;
+    kopie=w==='kopie';
+    if(kopie){ if(neu){ const z=nkBelegZwilling(d.kosten, d.ausgaben, gelesen); art=z.art; posId=z.id; neu=null; } delete gelesen.betrag; } /* Kopie gehört zur schon erfassten Rechnung */
+  }
+  if(neu){ /* gibt es die Ausgabe schon, z. B. über den Kontoauszug oder von Hand? */
+    const frei=(d.ausgaben||[]).filter(p=>!umsaetze.some(q=>u && q!==u && q.pos && q.pos.art==='ausgabe' && q.pos.id===p.id));
+    const w=await _ausgabeZwillingFragen(frei, u ? { betrag:Math.abs(u.betrag), datum:u.datum, lieferant:u.name } : gelesen, a.name); if(!w) return abbruch;
+    if(w!=='neu'){ posId=w; neu=null; }
+  }
+  if(u){ gelesen.lieferant=u.name||gelesen.lieferant||''; if((gelesen.betrag==null||gelesen.betrag==='') && !(u.belege||[]).length && !kopie) gelesen.betrag=Math.abs(+u.betrag||0); /* weiterer Beleg ohne lesbaren Betrag: offen lassen statt doppelt zählen (US-157) */ }
+  if(neu) neu=Object.assign({}, neu, { id:_naechstePosId(d) });
+  const pos=neu || ((art==='kosten'?d.kosten:d.ausgaben)||[]).find(p=>p.id===posId); if(!pos) return { status:'fehler', grund:'Position nicht mehr vorhanden' };
+  const werte=nkBelegWerte(art, pos, gelesen, objJahr), jahr=art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
+  const beleg={ dateiname:'', jahr:jahr, angehaengtAm:heute(), schlussrechnung:false, hash:a.hash, originalName:a.name, schema:2, quelle:a.quelle, belegdatum:a.datum||'' };
   if(gelesen.lieferant) beleg.lieferant=gelesen.lieferant;
   if(gelesen.betrag!=null && gelesen.betrag!=='') beleg.betrag=+gelesen.betrag;
-  try{
-    const dir=await _dokOrdner(basis, nkBelegPfad(jahr), true);
-    beleg.dateiname = await _dokSchreibeFrei(dir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, jahr), file);
-    store.setBelegWerte(art, idx, werte); store.addBeleg(art, idx, beleg);
-    if(art==='kosten' && werte.betrag!==undefined){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
-    if(!erkannt || (!erkannt.datum && !erkannt.lieferant && (erkannt.betrag==null||erkannt.betrag===''))) zeigeRueckgaengig('„'+file.name+'“: keine Werte lesbar (z. B. Scan). Bitte Betrag und Datum bei Bedarf eintragen.', null);
-    if(umsatz) store.linkUmsatzBeleg(umsatz.id, hash||beleg.dateiname);
-    /* Ralf-Feedback 2026-07-30: bestehenden "Beleg"-Status (US-58, VERFUEGBAR) konsistent mitziehen,
-       statt zwei getrennte, unsynchronisierte Beleg-Anzeigen zu haben – gilt jetzt für Kostenarten
-       UND Sonstige Ausgaben (die Ampel wurde für Ausgaben nachgerüstet, s. renderAusgaben). */
-    if(art==='kosten') store.setKostenFeld(idx,'verfuegbar','vorhanden');
-    else store.setAusgabeFeld(idx,'verfuegbar','vorhanden');
-    if(umsatz) await umsatzGleicheAnbieten('umsatz:'+aktivIdx+':'+umsatz.id, hash||beleg.dateiname);
-  }catch(e){ alert('Konnte „'+file.name+'" nicht speichern: '+((e&&e.message)||e)); }
+  try{ beleg.dateiname=await a.speichern(await _dokOrdner(a.basis, nkBelegPfad(jahr), true), _belegWunschName(art, pos, beleg, (pos.belege||[]).length, jahr)); }
+  catch(e){ return { status:'fehler', grund:(e&&e.message)||String(e) }; }
+  const key=a.hash||beleg.dateiname, eintrag={ art:art, posId:pos.id, neu:neu, werte:werte, bestaetigt:a.bestaetigt, beleg:beleg, umsatzId:u?u.id:null, key:key, posSetzen:a.posSetzen };
+  if(a.j===aktivIdx){ nkBelegEintragen(state, eintrag); commit(); if(art==='kosten' && 'betrag' in werte){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); } }
+  else { _jahrgangAendern(a.j, x=>nkBelegEintragen(x, eintrag)); saveState(); }
+  if(u) await umsatzGleicheAnbieten('umsatz:'+a.j+':'+u.id, key);
+  return { status:'abgelegt', art:art, posId:pos.id, bez:pos.bez||'', dateiname:beleg.dateiname };
+}
+/* Kurzform für eine Position des aktiven Jahrgangs; dateien = eine Datei oder mehrere. */
+async function belegHochladen(art, idx, dateien, umsatz){
+  ensureIds(); const pos=art==='kosten' ? store.kosten(idx) : store.ausgabe(idx); if(!pos) return;
+  return belegeAblegen({ j:aktivIdx, files:[].concat(dateien), art:art, posId:pos.id, umsatzId:umsatz?umsatz.id:null });
 }
 /* Ralf-Vorgabe 2026-08-06: Zugriffs-Dialog – zeigt den konkreten Ordnernamen und fordert die
    Freigabe aus einem frischen Klick auf "Zugriff erteilen" heraus erneut an (gültige User
@@ -327,54 +344,13 @@ async function dokZugriffErteilen(){
     return; /* Dialog offen lassen, damit der Hinweis sichtbar bleibt */
   }
   closeDokZugriffDialog();
-  if(typeof retry.fn==='function'){ await retry.fn(); return; } /* US-138: generischer Wiederholungs-Schritt (z. B. Eingang einlesen) */
-  await belegHochladen(retry.art, retry.idx, retry.file, retry.umsatz);
-  if(retry.art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
-  if(retry.art==='kosten' && typeof renderKosten==='function') renderKosten();
-}
-/* US-160: Beleg in einem nicht aktiven Jahrgang ablegen, ohne dorthin zu wechseln. Gleiche Regeln wie belegHochladen;
-   posId=null legt eine neue Sonstige Ausgabe aus der Buchung an. Rückgabe: ID der Position. */
-async function belegInJahrgangAblegen(j, umsatzId, file, art, posId){
-  const d=objekte[j]; if(!d) return posId;
-  if(!d.objekt.id){ ensureObjektId(); _jahrgangAendern(j, x=>{ x.objekt.id=state.objekt.id; }); }
-  const basis=await dokObjektRootSicherstellen(d.objekt); if(!basis) return posId;
-  if(!(await _dokPerm(basis))){ zeigeDokZugriffDialog(basis, { basis:basis, fn:async()=>{ await belegInJahrgangAblegen(j, umsatzId, file, art, posId); renderAll(); } }); return posId; }
-  const u=umsatzId!=null ? (d.objekt.umsaetze||[]).find(x=>x.id===umsatzId) : null, objJahr=objektJahr(d);
-  let neu=null, pos=posId!=null ? ((art==='kosten'?d.kosten:d.ausgaben)||[]).find(p=>p.id===posId) : null;
-  if(!pos){ if(art!=='ausgabe') return posId;
-    pos=neu=Object.assign(nkAusgabeNeu(objJahr), { id:_naechstePosId(d), herkunft:'beleg' }, u ? { bez:u.zweck||u.name||'', dienstleister:u.name||'', datum:u.datum||'', betrag:Math.abs(u.betrag), zurechnungsjahr:u.jahr||objJahr } : {}); }
-  const hash=await nkDateiHash(file), dup=nkBelegDuplikat(d.kosten||[], d.ausgaben||[], hash);
-  if(dup && !confirm('Diese Datei ist inhaltsgleich bereits als „'+dup.dateiname+'" bei „'+dup.bez+'" hinterlegt.\n\nTrotzdem zusätzlich ablegen?')) return posId;
-  let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
-  const gelesen=Object.assign({}, erkannt||{}); let kopie=false;
-  if(!dup){ const w=await _belegZwillingFragen(d.kosten, d.ausgaben, gelesen, file.name); if(!w) return posId; kopie=w==='kopie'; if(kopie) delete gelesen.betrag; }
-  if(u){ gelesen.lieferant=u.name||gelesen.lieferant||''; if((gelesen.betrag==null||gelesen.betrag==='') && !(u.belege||[]).length && !kopie) gelesen.betrag=Math.abs(+u.betrag||0); }
-  const werte=nkBelegWerte(art, pos, gelesen, objJahr), jahr=art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
-  const beleg={ dateiname:'', jahr:jahr, angehaengtAm:heute(), schlussrechnung:false, hash:hash, originalName:file.name, schema:2, quelle:'ablage', belegdatum:gelesen.datum||nkDatumAusDateiname(file.name) };
-  if(gelesen.lieferant) beleg.lieferant=gelesen.lieferant;
-  if(gelesen.betrag!=null && gelesen.betrag!=='') beleg.betrag=+gelesen.betrag;
-  try{
-    const dir=await _dokOrdner(basis, nkBelegPfad(jahr), true);
-    beleg.dateiname=await _dokSchreibeFrei(dir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, jahr), file);
-  }catch(e){ alert('Konnte „'+file.name+'" nicht speichern: '+((e&&e.message)||e)); return posId; }
-  const id=pos.id, key=hash||beleg.dateiname;
-  _jahrgangAendern(j, x=>{
-    const l=art==='kosten' ? (x.kosten||(x.kosten=[])) : (x.ausgaben||(x.ausgaben=[])); let p=l.find(q=>q.id===id);
-    if(!p){ if(!neu) return; p=nkClone(neu); l.push(p); }
-    nkBelegWerteAnwenden(p, werte);
-    if(!p.belege) p.belege=[]; p.belege.push(nkClone(beleg)); p.verfuegbar='vorhanden';
-    const b=u&&(x.objekt.umsaetze||[]).find(q=>q.id===umsatzId);
-    if(b){ if(neu) b.pos={ art:art, id:id }; delete b.ohneBeleg; if(!b.belege) b.belege=[]; if(!b.belege.includes(key)) b.belege.push(key); }
-  });
-  saveState();
-  if(u) await umsatzGleicheAnbieten('umsatz:'+j+':'+umsatzId, key);
-  return id;
+  await retry.fn(); /* wiederholt den unterbrochenen Schritt */
 }
 /* Klick-Auswahl als Fallback zu Drag & Drop – eine oder mehrere Dateien auf einmal. */
 function belegAuswaehlen(art, idx){
   if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   const inp=document.createElement('input'); inp.type='file'; inp.multiple=true;
-  inp.onchange=async function(){ for(const f of [...inp.files]){ await belegHochladen(art, idx, f); }
+  inp.onchange=async function(){ await belegHochladen(art, idx, [...inp.files]);
     if(art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
     if(art==='kosten' && typeof renderKosten==='function') renderKosten(); };
   inp.click();
@@ -384,7 +360,7 @@ async function belegDrop(art, idx, ev){
   ev.preventDefault(); if(ev.currentTarget&&ev.currentTarget.classList) ev.currentTarget.classList.remove('drag-over');
   if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   const files=(ev.dataTransfer&&ev.dataTransfer.files)?[...ev.dataTransfer.files]:[];
-  for(const f of files){ await belegHochladen(art, idx, f); }
+  await belegHochladen(art, idx, [...files]);
   if(art==='ausgabe' && typeof renderAusgaben==='function') renderAusgaben();
   if(art==='kosten' && typeof renderKosten==='function') renderKosten();
 }
@@ -416,42 +392,23 @@ function _belegZielDialogAuswahlGeaendert(){
 async function _belegZielDialogWeiter(){
   const files=_belegZielPendingFiles; if(!files || !files.length){ closeBelegZielDialog(); return; }
   const sel=document.getElementById('belegzieldlg_select'); const val=sel?sel.value:'ausgabe';
-  const umsatz=_belegZielUmsatz; let art, idx;
   if(!val){ alert('Bitte wählen, wohin der Beleg gehört.'); return; }
-  if(_belegZielJahrgang!==null){
-    const j=_belegZielJahrgang; closeBelegZielDialog(); let id=val==='ausgabe'?null:+val.slice(7);
-    for(const f of files) id=await belegInJahrgangAblegen(j, umsatz?umsatz.id:null, f, val==='ausgabe'?'ausgabe':'kosten', id);
-    renderAll(); return;
-  }
+  const umsatz=_belegZielUmsatz, j=_belegZielJahrgang!==null?_belegZielJahrgang:aktivIdx, objJahr=objektJahr(_belegDaten(j));
+  const a={ j:j, files:[...files], art:'kosten', umsatzId:umsatz?umsatz.id:null, posSetzen:true };
   if(val==='ausgabe'){
-    const objJahr=objektJahr(snapshot());
-    if(!umsatz){ let g=null; try{ g=await _belegInhaltErkennen(files[0]); }catch(e){ g=null; }
-      const w=await _ausgabeZwillingFragen(state.ausgaben, g||{}, files[0].name); if(!w){ closeBelegZielDialog(); return; }
-      if(w!=='neu'){ art='ausgabe'; idx=state.ausgaben.findIndex(a=>a.id===w); } }
-    if(idx===undefined){
-    const neu=Object.assign(nkAusgabeNeu(objJahr), { herkunft:'beleg' }, nkDateiVorschlagAusName(files[0].name, objJahr),
-      nkDatumAusDateiname(files[0].name)&&!umsatz ? { vorschlag:{ datum:true } } : {},
-      umsatz ? { bez:umsatz.zweck||umsatz.name||'', dienstleister:umsatz.name||'', datum:umsatz.datum||'', betrag:Math.abs(umsatz.betrag), zurechnungsjahr:umsatz.jahr||objJahr } : {});
-    store.addAusgabePos(neu);
-    art='ausgabe'; idx=state.ausgaben.length-1;
-    }
+    a.art='ausgabe'; a.neu=Object.assign(nkAusgabeNeu(objJahr), { herkunft:'beleg' }, umsatz
+      ? { bez:umsatz.zweck||umsatz.name||'', dienstleister:umsatz.name||'', datum:umsatz.datum||'', betrag:Math.abs(umsatz.betrag), zurechnungsjahr:umsatz.jahr||objJahr }
+      : Object.assign(nkDateiVorschlagAusName(files[0].name, objJahr), nkDatumAusDateiname(files[0].name) ? { vorschlag:{ datum:true } } : {}));
   } else if(val==='kosten_neu'){
     const name=((document.getElementById('belegzieldlg_neu_name')||{}).value||'').trim();
     if(!name){ alert('Bitte einen Namen für die neue Kostenart eingeben.'); return; }
-    store.addKostenOben(name);
-    art='kosten'; idx=state.kosten.findIndex(k=>k.bez===name);
-    if(idx<0){ closeBelegZielDialog(); return; }
-  } else if(val.indexOf('kosten:')===0){
-    const zielId=+val.slice(7);
-    idx=state.kosten.findIndex(k=>k.id===zielId);
-    if(idx<0){ closeBelegZielDialog(); return; }
-    art='kosten';
-  } else { closeBelegZielDialog(); return; }
+    store.addKostenOben(name); ensureIds();
+    a.posId=(state.kosten.find(k=>k.bez===name)||{}).id;
+  } else a.posId=+val.slice(7);
   closeBelegZielDialog();
-  if(umsatz){ ensureIds(); store.setUmsatzFeld(umsatz.id,'pos',{ art:art, id:(art==='kosten'?state.kosten:state.ausgaben)[idx].id }); }
-  for(const f of files){ await belegHochladen(art, idx, f, umsatz); }
-  if(umsatz){ renderAll(); return; }
-  belegZeileAufblinken(art, idx);
+  const r=await belegeAblegen(a);
+  if(umsatz || j!==aktivIdx){ renderAll(); return; }
+  const idx=(r.art==='kosten'?state.kosten:state.ausgaben).findIndex(p=>p.id===r.posId); if(idx>=0) belegZeileAufblinken(r.art, idx);
 }
 /* Ralf-Feedback 2026-07-30: Aufblinken + Hinscrollen zur Zielzeile, damit sichtbar wird, wohin ein
    über die allgemeine Ablagefläche zugeordneter Beleg gelandet ist. Bei Kostenarten wird die
@@ -837,7 +794,8 @@ async function eingangOeffnen(i){
 }
 /* Nächste freie Positions-ID eines (nicht aktiven) Jahrgangs – gleiche Logik wie ensureIds(). */
 function _naechstePosId(d){ let max=0; const b=o=>{ if(o&&o.id>max) max=o.id; };
-  (d.einheiten||[]).forEach(e=>{ b(e); (e.mv||[]).forEach(b); }); (d.kosten||[]).forEach(b); (d.ausgaben||[]).forEach(b); return max+1; }
+  (d.einheiten||[]).forEach(e=>{ b(e); (e.mv||[]).forEach(b); }); (d.kosten||[]).forEach(b); (d.ausgaben||[]).forEach(b);
+  (d.einheiten||[]).forEach(e=>{ const w=e.wechsel||{}; [w.altId,w.neuId,...Object.keys((e.protokoll&&e.protokoll.ueb)||{})].forEach(id=>b({id:Math.round(+id)||0})); }); /* wie ensureIds: IDs ausgezogener Mieter nie neu vergeben */ return max+1; }
 /* Änderung an einem NICHT aktiven Jahrgang: auf den Arbeitsstand UND den gespeicherten Stand
    anwenden, damit ein späteres „Verwerfen" beim Wechsel in dieses Jahr die Zuordnung der bereits
    verschobenen Datei nicht verliert. War der Jahrgang sauber gespeichert, bleibt er es. */
@@ -853,50 +811,18 @@ async function eingangAbheften(){
   let eingangDir; try{ eingangDir=await _eingangDir(root,false); }catch(e){ alert('Ordner „Eingang" nicht gefunden.'); return; }
   objekte[aktivIdx]=snapshot();
   const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
-  const heute=new Date().toISOString().slice(0,10);
   for(const e of _eingang.eintraege){
     if(e.status!=='neu' || e.ergebnis) continue;
     if(!e.ziel){ e.grund='kein Ziel gewählt – bleibt im Eingang'; continue; }
     if(_eingangOffeneVorschlaege(e).length){ e.grund='erkannte Werte noch nicht bestätigt – bleibt im Eingang'; continue; } /* US-140: nichts ungeprüft übernehmen */
     const j=jahrgaenge[e.jahr];
     if(j===undefined){ e.grund='Abrechnungsjahr '+(e.jahr||'?')+' noch nicht angelegt – bleibt im Eingang'; continue; }
-    const aktiv = j===aktivIdx;
-    const d = aktiv ? snapshot() : objekte[j];
-    const betrag = String(e.betrag||'').trim() ? nkParseBetrag(e.betrag) : '';
-    const w0=await _belegZwillingFragen(d.kosten, d.ausgaben, { betrag:betrag, datum:e.datum, lieferant:e.lieferant }, e.name); if(!w0){ e.grund='bleibt im Eingang'; continue; }
-    const kopie=w0==='kopie'; let zuAusgabe=null;
-    if(e.ziel==='ausgabe' && !kopie){ const w1=await _ausgabeZwillingFragen(d.ausgaben, { betrag:betrag, datum:e.datum, lieferant:e.lieferant }, e.name); if(!w1){ e.grund='bleibt im Eingang'; continue; } if(w1!=='neu') zuAusgabe=w1; }
-    if(e.ziel==='ausgabe' && kopie){ const z=nkBelegZwilling(d.kosten, d.ausgaben, { betrag:betrag, datum:e.datum, lieferant:e.lieferant }); if(z.art==='ausgabe') zuAusgabe=z.id; else e.ziel='kosten:'+z.id; } /* Kopie gehört zur schon erfassten Rechnung */
-    const beleg = { dateiname:'', jahr:e.jahr, angehaengtAm:heute, schlussrechnung:false, hash:e.hash, originalName:e.name,
-      schema:2, quelle:'eingang', belegdatum:e.datum||'', lieferant:String(e.lieferant||'').trim(), betrag:kopie?'':betrag };
-    let art, pos, kIdx=-1, neueAusgabe=null;
-    if(e.ziel==='ausgabe'){
-      art='ausgabe';
-      neueAusgabe=Object.assign(nkAusgabeNeu(e.jahr), { herkunft:'beleg', bez:nkDateiVorschlagAusName(e.name, e.jahr).bez, datum:e.datum||'', dienstleister:beleg.lieferant, betrag:betrag===''?0:betrag, zurechnungsjahr:e.jahr });
-      pos=neueAusgabe; if(zuAusgabe!=null) pos=d.ausgaben.find(a=>a.id===zuAusgabe);
-    } else {
-      art='kosten';
-      const kid=+String(e.ziel).slice(7);
-      kIdx=(d.kosten||[]).findIndex(k=>k.id===kid); pos=d.kosten[kIdx];
-      if(!pos){ e.grund='Kostenart nicht mehr vorhanden – bleibt im Eingang'; continue; }
-    }
-    try{
-      const zielDir=await _dokOrdner(root, nkBelegPfad(e.jahr), true);
-      e.zielName=await _dokVerschieben(eingangDir, e.name, zielDir, _belegWunschName(art, pos, beleg, (pos.belege||[]).length, e.jahr), e.hash);
-    }catch(err){ e.grund='konnte nicht verschoben werden: '+((err&&err.message)||err)+' – bleibt im Eingang'; continue; }
-    beleg.dateiname=e.zielName;
-    e.zielText=(art==='ausgabe'?'Sonstige Ausgabe':(pos.bez||'Kostenart'))+', '+e.jahr;
-    if(aktiv){
-      if(art==='ausgabe'){ if(zuAusgabe==null){ store.addAusgabePos(neueAusgabe); ensureIds(); } const idx=zuAusgabe==null?state.ausgaben.length-1:state.ausgaben.findIndex(a=>a.id===zuAusgabe); store.addBeleg('ausgabe', idx, beleg); store.setAusgabeFeld(idx,'verfuegbar','vorhanden'); }
-      else { store.setBelegWerte('kosten', kIdx, nkBelegWerte('kosten', pos, beleg, e.jahr), true); store.addBeleg('kosten', kIdx, beleg); store.setKostenFeld(kIdx,'verfuegbar','vorhanden'); }
-    } else {
-      const neueId = art==='ausgabe' ? _naechstePosId(objekte[j]) : null;
-      _jahrgangAendern(j, function(dd){
-        if(art==='ausgabe' && zuAusgabe!=null){ const a=(dd.ausgaben||[]).find(x=>x.id===zuAusgabe); if(a){ if(!a.belege) a.belege=[]; a.belege.push(nkClone(beleg)); a.verfuegbar='vorhanden'; } }
-        else if(art==='ausgabe'){ if(!dd.ausgaben) dd.ausgaben=[]; dd.ausgaben.push(Object.assign(nkClone(neueAusgabe), { id:neueId, belege:[nkClone(beleg)], verfuegbar:'vorhanden' })); }
-        else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ nkBelegWerteAnwenden(k, nkBelegWerte('kosten', k, beleg, e.jahr), true); if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
-      });
-    }
+    const angaben={ betrag:String(e.betrag||'').trim() ? nkParseBetrag(e.betrag) : '', datum:e.datum||'', lieferant:String(e.lieferant||'').trim() }, alsAusgabe=e.ziel==='ausgabe';
+    const r=await _belegAblegen({ j:j, basis:root, name:e.name, hash:e.hash, gelesen:angaben, datum:angaben.datum, quelle:'eingang', bestaetigt:true, art:alsAusgabe?'ausgabe':'kosten', posId:alsAusgabe?undefined:+String(e.ziel).slice(7),
+      neu:alsAusgabe ? Object.assign(nkAusgabeNeu(e.jahr), { herkunft:'beleg', bez:nkDateiVorschlagAusName(e.name, e.jahr).bez, datum:angaben.datum, dienstleister:angaben.lieferant, betrag:+angaben.betrag||0, zurechnungsjahr:e.jahr }) : null,
+      speichern:(dir,name)=>_dokVerschieben(eingangDir, e.name, dir, name, e.hash) });
+    if(r.status!=='abgelegt'){ e.grund=(r.status==='fehler'?r.grund+' – ':'')+'bleibt im Eingang'; continue; }
+    e.zielName=r.dateiname; e.zielText=(r.art==='ausgabe'?'Sonstige Ausgabe':(r.bez||'Kostenart'))+', '+e.jahr;
     e.ergebnis='abgeheftet';
   }
   _eingang.fertig=true;
