@@ -120,6 +120,20 @@ async function uebernehmeUmsaetze(){
     if(wahl==='abbruch' || !ui.csvImport) return;
     if(wahl==='umbenannt') plan=nkImportPlan(fuerKosten, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
   }
+  /* US-170: Zahlungen für Kosten, die schon in der Techem-Abrechnung stecken, nicht ein zweites Mal als Kostenart anlegen. */
+  const getrennt=new Set(), neuDoppelt=nkTechemDoppelte(plan.kosten.filter(k=>!state.kosten.some(x=>String(x.bez||'').trim()===k.bez)).map(k=>({bez:k.bez,betrag:k.summe})), state.objekt.techem);
+  if(neuDoppelt.length){
+    const wahl=await frageAuswahl('Schon in der Techem-Abrechnung enthalten?', neuDoppelt.map(d=>'„'+d.bez+'“ ('+eur(d.betrag)+') → vermutlich in „'+d.zielBez+'“').join('\n')+'\n\nEnthaltene Zahlungen werden dieser Kostenart zugeordnet, ihr Betrag bleibt aber der aus der Abrechnung.',
+      [{wert:'enthalten',text:'Ja, enthalten: nicht noch einmal zählen',haupt:true},{wert:'getrennt',text:'Nein, das sind zusätzliche Kosten'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
+    if(wahl==='abbruch' || !ui.csvImport) return;
+    if(wahl==='getrennt') neuDoppelt.forEach(d=>getrennt.add(d.bez));
+    else {
+      let r=state.objekt.importRegeln||[];
+      neuDoppelt.forEach(d=>{ const z=state.kosten[nkTechemPositionIndex(state.kosten, d.key)]; if(z) r=nkRegelKostenartUmbenennen(r, d.bez, String(z.bez||'').trim()); });
+      store.setObjektFeld('importRegeln', r);
+      plan=nkImportPlan(fuerKosten, r, { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
+    }
+  }
   const merken=()=>nkUmsaetzeErgaenzen(state.objekt.umsaetze, ui.csvImport.buchungen, state.objekt.importRegeln||[], state.kosten, state.ausgaben, b=>nurListe.has(b));
   const vorab=merken();
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !vorab.neu && !vorab.entfernt){
@@ -128,11 +142,13 @@ async function uebernehmeUmsaetze(){
   const teile=[];
   if(plan.kosten.length) teile.push(plan.kosten.length+' Kostenart(en)'+(plan.neueKosten.length?(' ('+plan.neueKosten.length+' neu)'):''));
   if(plan.zahlungen.length) teile.push(plan.zahlungen.length+' Zahlungseingang/-gänge');
-  let markiert=0; const abweichend=[];
+  let markiert=0; const abweichend=[], inTechem=[];
   plan.kosten.forEach(k=>{
     let idx=state.kosten.findIndex(x=>String(x.bez||'').trim()===k.bez);
     if(idx<0){ store.addKosten(k.bez); idx=state.kosten.findIndex(x=>String(x.bez||'').trim()===k.bez); if(idx>=0) store.setKostenFeld(idx,'herkunft','csv'); /* US-131: Herkunfts-Badge nur für neu angelegte, nicht bei Aufaddieren auf eine manuell angelegte Position */ }
     if(idx>=0){ const alt=+state.kosten[idx].betrag||0;
+      if(state.objekt.techem && state.kosten[idx].techem){ inTechem.push(k.bez); return; } /* US-170: der Betrag der Abrechnung gilt, Zahlungen kommen nicht obendrauf */
+      if(getrennt.has(k.bez)) store.setKostenFeld(idx,'techemGetrennt',true);
       if(state.kosten[idx].betragAusBeleg){ /* US-151: Betrag stammte aus den Belegen – die Zahlungen ersetzen ihn, statt ihn zu verdoppeln */
         store.setKostenBetrag(idx, k.summe); store.setKostenFeld(idx,'betragAusBeleg',undefined); store.setKostenVorschlagFeld(idx,'betrag', Math.abs(alt-k.summe)>0.005); if(Math.abs(alt-k.summe)>0.005) abweichend.push(k.bez); return; }
       store.setKostenBetrag(idx, alt+k.summe);
@@ -173,6 +189,7 @@ async function uebernehmeUmsaetze(){
     +(plan.erstattungen.length?('\n\n'+(plan.erstattungen.length===1?'Eine Erstattung':plan.erstattungen.length+' Erstattungen')+' erkannt. Die erfassten Kosten bleiben unverändert; was zu prüfen ist, steht links unter „Aufgaben“.'):'')
     +(plan.offen?(' '+plan.offen+' nicht zugeordnete Buchung(en) wurden NICHT übernommen.'):'')
     +(markiert?('\n\n'+markiert+' Feld(er) hatten bereits einen Wert – dort wurde aufaddiert und mit einem blauen Dreieck ▲ markiert: bitte prüfen, dann ▲ anklicken (oder den Wert anpassen).'):'')
+    +(inTechem.length?('\n\nBei '+inTechem.join(', ')+' bleibt der Betrag aus der Techem-Abrechnung. Die Zahlungen wurden zugeordnet, aber nicht addiert.'):'')
     +(abweichend.length?('\n\nBei '+abweichend.join(', ')+' weicht die Summe der Zahlungen von der Summe der Belege ab. Übernommen wurden die Zahlungen, markiert mit ▲.'):'')
     +(plan.kosten.length?'\n\nKosten ggf. im Reiter „Kosten" benennen und einer Rubrik zuordnen.':''));
 }

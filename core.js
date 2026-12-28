@@ -120,6 +120,16 @@ const store = {
     state.kosten.unshift({ id:id, bez:bez, betrag:0, schluessel:nkVorschlagSchluessel(bez), rubrik:'Betriebskosten' }); commit(); },
   addKostenPos(pos){ state.kosten.push(pos); commit(); }, /* US-05: vollständige Position (z. B. Heizblock) */
   removeKosten(idx){ state.kosten.splice(idx,1); commit(); },
+  /* US-170: Position in eine andere überführen: Belege, Bankregeln und Buchungen ziehen mit, der Betrag des Ziels bleibt. */
+  kostenZusammenfuehren(von,ziel){ const a=state.kosten[von], z=state.kosten[ziel], o=state.objekt; if(!a||!z||a===z) return;
+    if((a.belege||[]).length){ z.belege=(z.belege||[]).concat(a.belege); z.verfuegbar='vorhanden'; }
+    if(a.notiz) z.notiz=z.notiz?(z.notiz+' · '+a.notiz):a.notiz;
+    const alt=String(a.bez||'').trim(), neu=String(z.bez||'').trim();
+    if(alt && neu && alt!==neu){ if(o.importRegeln) o.importRegeln=nkRegelKostenartUmbenennen(o.importRegeln, alt, neu); }
+    (o.umsaetze||[]).forEach(u=>{ if(u.pos&&u.pos.art==='kosten'&&u.pos.id===a.id) u.pos={art:'kosten',id:z.id}; });
+    (o.erstattungen||[]).forEach(e=>{ if(e.kostenId===a.id) e.kostenId=z.id; });
+    (o.aufgaben||[]).forEach(t=>{ if(t.ziel&&t.ziel.art==='kosten'&&t.ziel.id===a.id) t.ziel={art:'kosten',id:z.id}; });
+    state.kosten.splice(von,1); commit(); },
   setKostenFeld(idx,field,val){ state.kosten[idx][field]=val; commit(); },
   setKostenBetrag(idx,val){ state.kosten[idx].betrag=+val; commit(); },
   setKostenVerbrauch(idx,einheitId,val){ const k=state.kosten[idx]; if(!k.verbrauch) k.verbrauch={}; k.verbrauch[einheitId]=+val||0; commit(); }, /* US-57 */

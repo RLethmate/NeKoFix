@@ -1033,8 +1033,9 @@
        erkannten Kostenpositionen und lässt die Ziel-Einheit bestätigen/korrigieren, bevor
        irgendetwas in state.kosten geschrieben wird. -->
   <div class="overlay-obj" id="techem_overlay" hidden onclick="if(event.target===this)techemReviewSchliessen()">
-    <div class="dialog-obj" style="width:min(980px,96vw)">
+    <div class="dialog-obj" style="width:min(1240px,96vw)">
       <h2>Techem-Abrechnung importieren</h2>
+      <div id="techem_status_hinweis"></div>
       <div id="techem_gebaeude_hinweis"></div>
       <p class="hint" id="techem_hinweis" style="margin:0 18px 8px;"></p>
       <div style="margin:0 18px 4px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -1044,7 +1045,8 @@
         <span style="font-size:13px;color:var(--muted);">Abrechnungszeitraum<br><b id="techem_zeitraum">–</b></span>
       </div>
       <p class="hint" id="techem_flaeche_hinweis" style="margin:0 18px 8px;"></p>
-      <div class="dlg-list">
+      <div id="techem_doppelt"></div>
+      <div class="dlg-list" style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <thead><tr style="text-align:left;color:var(--muted);">
             <th style="padding:4px 8px;">Rubrik</th><th style="padding:4px 8px;">Bezeichnung</th>
@@ -1061,7 +1063,7 @@
       <p class="hint" style="margin:6px 18px 0;font-size:12px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Deine Einheiten = Deine Kosten (Rechenweg lt. Techem-Abrechnung).</p>
       <div class="dlg-foot">
         <button class="btn-ghost" onclick="techemReviewSchliessen()">Abbrechen</button>
-        <button class="btn-primary" onclick="techemUebernehmen()">Übernehmen</button>
+        <button class="btn-primary" id="techem_uebernehmen" onclick="techemUebernehmen()">Übernehmen</button>
       </div>
     </div>
   </div>
