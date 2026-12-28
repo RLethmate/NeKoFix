@@ -12,13 +12,15 @@ function nkFmtBetrag(n) {
   return (Number(n) || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function nkParseBetrag(s) {
-  let t = String(s == null ? "" : s).trim();
-  if (t === "") return 0;
-  // dt. Schreibweise: Punkt ist IMMER Tausendertrennzeichen (nie Dezimal), Komma IMMER Dezimal –
-  // wichtig für nkFmtZahl-Werte ohne Komma (z. B. "12.345"), die sonst als 12,345 fehlinterpretiert
-  // würden (gefunden 2026-07-06 beim Rundtrip-Test von nkFmtZahl).
-  t = t.replace(/\./g, "");
-  if (t.indexOf(",") >= 0) t = t.replace(",", ".");
+  /* US-171: Komma ist Dezimalzeichen. Ein einzelner Punkt ist nur dann eines, wenn dahinter nicht genau drei
+     Ziffern stehen ("1234.56"); "12.345" bleibt zwölftausend (so schreibt es nkFmtZahl). Stehen Punkt und Komma
+     im Text, trennt das letzte Zeichen die Nachkommastellen. Minus auch nachgestellt ("600,00-"). */
+  let t = String(s == null ? "" : s).replace(/[\s\u00a0\u202f€]|EUR/gi, "").replace(/[\u2212\u2013]/g, "-");
+  if (/^[^-].*-$/.test(t)) t = "-" + t.slice(0, -1);
+  const p = t.lastIndexOf("."), k = t.lastIndexOf(",");
+  if (p >= 0 && k >= 0) t = k > p ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else if (k >= 0) t = t.indexOf(",") === k ? t.replace(",", ".") : t.replace(/,/g, "");
+  else if (p >= 0 && (t.indexOf(".") !== p || (/^[-+]?[1-9]\d{0,2}\.\d{3}$/.test(t)))) t = t.replace(/\./g, "");
   const n = parseFloat(t);
   return isNaN(n) ? 0 : n;
 }
@@ -865,6 +867,8 @@ function nkAufgaben(s) {
     const l = K.filter(k => offen(k.vorschlag) && (k.typ === "heizung") === g[0]);
     if (l.length) out.push({ id: "v-kosten-" + g[1], text: g[2] + ": importierte Werte bestätigen (" + namen(l.map(k => k.bez)) + ")", step: g[1], ziel: { art: "kosten", id: l[0].id }, auto: true, erledigt: false });
   });
+  /* US-171: Altlast früherer Importe – Betrag genau doppelt so hoch wie die Zahlungen */
+  K.forEach(k => { const h = nkBetragHerkunft(k, O, K); if (h.quelle === "bank" && !k.sockel && !k.doppeltOk && h.bank > 0 && nkCent(h.betrag) === 2 * nkCent(h.bank)) out.push({ id: "t-betrag-" + k.id, text: "„" + k.bez + "“: Der Betrag ist genau doppelt so hoch wie die Zahlungen im Kontoauszug. Bitte prüfen", step: k.typ === "heizung" ? 2 : 3, ziel: { art: "kosten", id: k.id }, auto: true, erledigt: false }); });
   nkTechemDoppelte(K, O.techem).forEach(d => out.push({ id: "t-doppelt-" + d.id, text: "„" + d.bez + "“ steckt " + (d.sicher ? "" : "vermutlich ") + "schon in der Techem-Abrechnung („" + d.zielBez + "“): zusammenführen oder behalten", step: K[d.idx].typ === "heizung" ? 2 : 3, ziel: { art: "kosten", id: d.id }, auto: true, erledigt: false })); // US-170
   (s.ausgaben || []).forEach(a => { if (offen(a.vorschlag)) out.push({ id: "v-ausgabe-" + a.id, text: "Ausgabe „" + (a.bez || "ohne Bezeichnung") + "“: aus dem Beleg gelesene Werte bestätigen", step: 11, ziel: { art: "ausgabe", id: a.id }, auto: true, erledigt: false }); });
   let zahl = 0; E.forEach(e => (e.mv || []).forEach(m => { zahl += Object.keys(m.erhaltenVorschlag || {}).length; }));
@@ -1343,6 +1347,8 @@ function nkVorjahrUebernehmen(src) {
   const objekt = Object.assign({}, o, { von: nkPlusJahr(o.von), bis: nkPlusJahr(o.bis), freigeschaltet: false }); /* US-40: Folgejahr ist eine eigene Abrechnung -> nicht mitfreigeschaltet */
   delete objekt.umsaetze; /* US-150: Buchungen gehören zu ihrem Jahr */
   delete objekt.erstattungen; /* US-154 */
+  /* US-171: Nachweis nur für Mieten mitnehmen, die schon ins neue Jahr gehören */
+  if (objekt.gebucht) objekt.gebucht = objekt.gebucht.filter(e => e.art === "mieter" && e.monat >= String(objekt.von).slice(0, 7) && e.monat <= String(objekt.bis).slice(0, 7));
   delete objekt.techem; /* US-170: eingelesene Abrechnungen gehören zu ihrem Jahr; k.techem/e.techem bleiben zum Wiedererkennen */
   delete objekt.aufgaben; /* US-149: Aufgaben gehören zur Abrechnung, in der sie entstanden sind */
   const einheiten = (s.einheiten || []).map(e => {
@@ -1368,7 +1374,7 @@ function nkVorjahrUebernehmen(src) {
   /* US-138/US-139: Belege gehören zu ihrem Jahr (Datei in Belege/<Jahr>/) – nicht ins Folgejahr
      kopieren, sonst zeigte das Folgejahr die Vorjahresbelege, und Löschen dort verschöbe die
      Vorjahresdatei. Die Beleg-Ampel beginnt im neuen Jahr wieder bei „fehlt" (Standard). */
-  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; delete n.betragAusBeleg; return n; });
+  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; delete n.betragAusBeleg; delete n.sockel; delete n.doppeltOk; return n; });
   return { objekt, einheiten, kosten, zahlung: Object.assign({}, s.zahlung), abrechnungStatus: "inArbeit", vorjahr: true };
 }
 
@@ -1953,17 +1959,27 @@ function nkParseDatumDE(s) {
    parst deutsche Beträge/Daten. Trennzeichen ';', kein Quoting im Zielformat. UTF-8-Eingabe.
    Rückgabe: { konto:{iban,bic,bez}, buchungen:[{datum, buchungstag, name, iban, bic,
    buchungstext, zweck, betrag:Number, waehrung}], fehler:String|null }. Reine Funktion. */
+/* US-171: eine CSV-Zeile zerlegen. Anführungszeichen gelten nur, wenn sie ein ganzes Feld umschließen. */
+function nkCsvZellen(zeile) {
+  const out = []; let r = String(zeile);
+  for (;;) {
+    const q = r.match(/^\s*"((?:[^"]|"")*)"\s*(;|$)/);
+    if (q) { out.push(q[1].replace(/""/g, '"')); if (!q[2]) return out; r = r.slice(q[0].length); continue; }
+    const i = r.indexOf(";"); if (i < 0) { out.push(r); return out; }
+    out.push(r.slice(0, i)); r = r.slice(i + 1);
+  }
+}
 function nkParseUmsatzCsv(text) {
-  const res = { konto: { iban: "", bic: "", bez: "" }, buchungen: [], fehler: null };
+  const res = { konto: { iban: "", bic: "", bez: "" }, buchungen: [], fehler: null, unlesbar: [] };
   const raw = String(text == null ? "" : text).replace(/^\uFEFF/, "");
   const lines = raw.split(/\r\n|\r|\n/);
   let hi = -1;
   for (let i = 0; i < lines.length; i++) {
-    if (/(^|;)\s*Bezeichnung Auftragskonto\s*(;|$)/i.test(lines[i]) ||
+    if (/(^|;)\s*"?Bezeichnung Auftragskonto"?\s*(;|$)/i.test(lines[i]) ||
         (/Buchungstag/i.test(lines[i]) && /Betrag/i.test(lines[i]))) { hi = i; break; }
   }
   if (hi < 0) { res.fehler = "Keine Kopfzeile gefunden (erwartet Spalte 'Bezeichnung Auftragskonto')."; return res; }
-  const header = lines[hi].split(";").map(h => h.trim());
+  const header = nkCsvZellen(lines[hi]).map(h => h.trim());
   const low = header.map(h => h.toLowerCase());
   /* Spalten per Name (Alias-tolerant). Banken benennen Spalten leicht unterschiedlich. */
   const colAny = names => { for (let k = 0; k < names.length; k++) { const i = low.indexOf(names[k].toLowerCase()); if (i >= 0) return i; } return -1; };
@@ -1993,11 +2009,12 @@ function nkParseUmsatzCsv(text) {
   const get = (cells, i) => (i >= 0 && i < cells.length) ? String(cells[i]).trim() : "";
   for (let i = hi + 1; i < lines.length; i++) {
     if (lines[i] == null || lines[i].trim() === "") continue;
-    const cells = lines[i].split(";");
+    const cells = nkCsvZellen(lines[i]);
     const tagStr = get(cells, idx.tag) || get(cells, idx.valuta); /* Datum: Buchungstag, sonst Valutadatum */
     const datum = nkParseDatumDE(tagStr);
     const betragStr = get(cells, idx.betrag);
     if (!datum && betragStr === "") continue; /* Leer-/Restzeile überspringen */
+    if (!datum || !/\d/.test(betragStr) || /[a-z]/i.test(betragStr.replace(/EUR/i, ""))) res.unlesbar.push(i + 1); /* Zeilennummer melden statt still 0 € zu buchen */
     res.buchungen.push({
       datum: datum,
       buchungstag: tagStr,
@@ -2129,6 +2146,85 @@ function nkUmsatzKey(u) {
   return [u.datum || "", Math.round((+u.betrag || 0) * 100), nkNormIban(u.iban), nkNormName(u.name), nkNormName(u.zweck)].join("|");
 }
 /* nurListe (US-160, optional): Prüfung je Buchung, ob sie nur in der Liste steht und nicht in den Kosten dieses Jahrgangs. */
+const nkIstRueckbuchung = b => /r(ü|ue|u)ck(last|buch|gabe|ruf)|retoure|storno|rlst/i.test(String((b && b.zweck) || ""));
+/* ===== US-171: Buchungsnachweis =====
+   objekt.gebucht hält fest, welche Buchung in welchen Betrag eingeflossen ist:
+   { fp, art:"kosten"|"mieter"|"ausgabe", id, monat?, bez?, betrag, datum, name, zweck, ohneBetrag? }.
+   ohneBetrag = zugeordnet, aber nicht addiert (Betrag stammt aus der Techem-Abrechnung).
+   k.sockel = von Hand erfasster Teil, zu dem Zahlungen bewusst addiert wurden.
+   Ältere Objekte haben den Nachweis nicht; für Kosten wird er aus den gemerkten Umsätzen (US-150) abgeleitet. */
+const nkCent = v => Math.round((+v || 0) * 100);
+function nkGebucht(objekt, kosten) {
+  const o = objekt || {};
+  if (Array.isArray(o.gebucht)) return o.gebucht;
+  return (o.umsaetze || []).filter(u => u.pos && u.pos.art === "kosten" && !u.nurListe).map(u => {
+    const k = (kosten || []).find(x => x.id === u.pos.id);
+    return k ? Object.assign({ fp: nkUmsatzFingerprint(u), art: "kosten", id: k.id, betrag: -u.betrag, datum: u.datum, name: u.name, zweck: u.zweck }, k.techem ? { ohneBetrag: true } : {}) : null;
+  }).filter(Boolean);
+}
+function nkGebuchtSumme(gebucht, art, id, monat) {
+  return (gebucht || []).filter(e => e.art === art && e.id === id && !e.ohneBetrag && (monat === undefined || e.monat === monat)).reduce((s, e) => s + nkCent(e.betrag), 0) / 100;
+}
+/* Schon übernommene Buchungen, deren Zuordnung seither geändert wurde. umbenannt = nur die Kostenart heißt anders. */
+function nkUmbuchungen(buchungen, regeln, gesehen, gebucht, kosten) {
+  const bekannt = nkSchonUebernommen(buchungen, gesehen), vorrat = new Map(), liste = [], umbenannt = [];
+  (gebucht || []).forEach(e => { if (!vorrat.has(e.fp)) vorrat.set(e.fp, []); vorrat.get(e.fp).push(e); });
+  const name = k => String(k.bez || "").trim();
+  (buchungen || []).forEach((b, i) => {
+    if (!bekannt[i]) return;
+    const e = (vorrat.get(nkUmsatzFingerprint(b)) || []).shift(), z = nkMatchRegel(b, regeln);
+    if (!e || !z) return;
+    if (e.art === "kosten") {
+      const k = (kosten || []).find(x => x.id === e.id); if (!k) return;
+      if (z.art === "kosten") {
+        if (z.bez === name(k)) return;
+        const gibtEs = (kosten || []).some(x => name(x) === z.bez);
+        if (!gibtEs && z.bez === e.bez) { umbenannt.push([z.bez, name(k)]); return; }
+        if (!gibtEs && !e.bez) return; /* Altbestand: umbenannt oder umgehängt? Klärt die Rückfrage „erneut anlegen“. */
+      }
+    } else if (e.art === "mieter" ? (z.art === "mieter" && z.mvId === e.id) : z.art === e.art) return;
+    liste.push({ i, b, eintrag: e, ziel: z });
+  });
+  return { liste, umbenannt };
+}
+/* Neue Buchungen, die einer schon übernommenen gleichen, deren Text oder Buchungstag die Bank geändert hat:
+   gleicher Betrag, gleiches Gegenkonto, höchstens drei Tage Abstand, und die bekannte fehlt in diesem Auszug,
+   obwohl er ihren Tag umfasst. */
+function nkAehnlicheBuchungen(buchungen, gesehen) {
+  const B = buchungen || [], iso = t => { const m = String(t).match(/^(\d{2})\.(\d{2})\.(\d{4})$/); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
+  const tage = B.map(b => b.datum).filter(Boolean).sort(); if (!tage.length) return [];
+  const anzahl = new Map(); B.forEach(b => { const f = nkUmsatzFingerprint(b); anzahl.set(f, (anzahl.get(f) || 0) + 1); });
+  const rest = [];
+  (gesehen || []).forEach(f => { const n = anzahl.get(f) || 0; if (n) { anzahl.set(f, n - 1); return; }
+    const t = f.split("|"), d = iso(t[0]); if (d && d >= tage[0] && d <= tage[tage.length - 1]) rest.push({ fp: f, datum: d, betrag: nkCent(t[1]), iban: t[2] || "", zweck: t[3] || "" }); });
+  const bekannt = nkSchonUebernommen(B, gesehen), out = [];
+  B.forEach((b, i) => {
+    if (bekannt[i] || !b.datum) return;
+    const iban = nkNormIban(b.iban), j = rest.findIndex(r => r.betrag === nkCent(b.betrag) && (r.iban && iban ? r.iban === iban : nkNamePasst(r.zweck, b.zweck)) && Math.abs(Date.parse(r.datum) - Date.parse(b.datum)) <= 3 * 86400000);
+    if (j >= 0) out.push({ i, b, fpAlt: rest.splice(j, 1)[0].fp });
+  });
+  return out;
+}
+/* Sonstige Ausgabe, die dieselbe Zahlung bzw. Rechnung schon enthält (Betrag gleich, Name passt, höchstens 62 Tage). */
+function nkAusgabeZwilling(ausgaben, x, ausser) {
+  return (ausgaben || []).find(a => !(ausser && ausser.has(a.id)) && nkCent(a.betrag) && nkCent(a.betrag) === nkCent(x.betrag) &&
+    [a.dienstleister, a.bez].some(n => nkNamePasst(n, x.name) || (x.zweck && nkNormName(n) === nkNormName(x.zweck) && nkNormName(n))) &&
+    (!a.datum || !x.datum || Math.abs(Date.parse(a.datum) - Date.parse(x.datum)) <= 62 * 86400000)) || null;
+}
+/* Dieselbe Rechnung in einer anderen Datei (Scan und PDF, PDF und XRechnung): Betrag und Belegdatum gleich, Name widerspricht nicht. */
+function nkBelegZwilling(kosten, ausgaben, x) {
+  if (!x || !nkCent(x.betrag) || !x.datum) return null;
+  for (const [art, l] of [["kosten", kosten], ["ausgabe", ausgaben]]) for (const p of l || []) for (const b of p.belege || [])
+    if (nkCent(b.betrag) === nkCent(x.betrag) && b.belegdatum === x.datum && (!b.lieferant || !x.lieferant || nkNamePasst(b.lieferant, x.lieferant))) return { art, id: p.id, bez: p.bez || "", dateiname: b.dateiname || "" };
+  return null;
+}
+/* Woraus setzt sich der Betrag einer Kostenart zusammen? */
+function nkBetragHerkunft(k, objekt, kosten) {
+  const alle = nkGebucht(objekt, kosten).filter(e => e.art === "kosten" && e.id === k.id), zahlungen = alle.filter(e => !e.ohneBetrag);
+  const bank = nkGebuchtSumme(alle, "kosten", k.id), betrag = nkCent(k.betrag) / 100;
+  const quelle = k.techem && (objekt || {}).techem ? "techem" : k.betragAusBeleg ? "beleg" : k.vorjahr ? "vorjahr" : zahlungen.length ? "bank" : "hand";
+  return { quelle, betrag, zahlungen: alle, bank, rest: quelle === "bank" ? (nkCent(betrag) - nkCent(bank)) / 100 : 0 };
+}
 function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nurListe) {
   const cent = v => Math.round((+v || 0) * 100), key = nkUmsatzKey;
   const alt = bestehend || [], ziel = u => nkMatchRegel(u, regeln) || {};
@@ -2149,7 +2245,7 @@ function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nur
     if (!(cent(b.betrag) < 0)) return;
     const z = ziel(b).art;
     if (!z) { offen++; return; }
-    if (z === "privat") return;
+    if (z === "privat" || (z === "mieter" && nkIstRueckbuchung(b))) return; /* zurückgebuchte Miete ist keine Ausgabe */
     let u = (vorrat[key(b)] || []).shift();
     if (!u) { u = { id: ++id, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", betrag: +b.betrag, jahr: String(b.datum || "").slice(0, 4) }; liste.push(u); neu++; }
     if (!gibtEs(u.pos)) { const p = position(u); if (p) u.pos = p; else delete u.pos; }
@@ -2374,9 +2470,11 @@ function nkBelegListe(kosten, ausgaben) {
 const NK_MONATSNAMEN_NORM = ["januar", "februar", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
 function nkMonatAusZweck(zweck, fallbackDatum) {
   const z = " " + nkNormName(zweck) + " ";
-  const jahrM = String(zweck || "").match(/(20\d{2})/);
-  const fy = String(fallbackDatum || "").slice(0, 4);
-  for (let i = 0; i < 12; i++) { if (z.indexOf(" " + NK_MONATSNAMEN_NORM[i] + " ") >= 0) return (jahrM ? jahrM[1] : fy) + "-" + String(i + 1).padStart(2, "0"); }
+  const jahrM = String(zweck || "").match(/\b(20\d{2})\b/);
+  const fy = +String(fallbackDatum || "").slice(0, 4), fm = +String(fallbackDatum || "").slice(5, 7);
+  /* US-171: ohne Jahresangabe das Jahr nehmen, das zum Buchungstag passt (Miete Januar am 30.12. = Folgejahr) */
+  const jahr = m => jahrM ? jahrM[1] : String(m - fm <= -10 ? fy + 1 : m - fm >= 7 ? fy - 1 : fy);
+  for (let i = 0; i < 12; i++) { if (z.indexOf(" " + NK_MONATSNAMEN_NORM[i] + " ") >= 0) return jahr(i + 1) + "-" + String(i + 1).padStart(2, "0"); }
   const mm = String(zweck || "").match(/\b(0?[1-9]|1[0-2])[.\/](20\d{2})\b/);
   if (mm) return mm[2] + "-" + String(+mm[1]).padStart(2, "0");
   return String(fallbackDatum || "").slice(0, 7);
@@ -2402,7 +2500,7 @@ function nkImportPlan(buchungen, regeln, opts) {
   opts = opts || {};
   const bekannt = nkSchonUebernommen(buchungen, opts.gesehen);
   const vorhanden = new Set(opts.kostenBez || []);
-  const kostenMap = {}, zahlungen = [], ausgaben = [], erstattungen = [], neueKosten = new Set(), fps = [];
+  const posten = [], anMieter = [], kostenMap = {}, zahlungen = [], ausgaben = [], erstattungen = [], neueKosten = new Set(), fps = [];
   const gemerkt = new Map(); (opts.erstattungen || []).forEach(e => gemerkt.set(e.fp, (gemerkt.get(e.fp) || 0) + 1));
   let ignoriert = 0, offen = 0;
   (buchungen || []).forEach((b, i) => {
@@ -2430,10 +2528,14 @@ function nkImportPlan(buchungen, regeln, opts) {
       kostenMap[bez].summe = Math.round((kostenMap[bez].summe + Math.abs(+b.betrag || 0)) * 100) / 100;
       kostenMap[bez].anzahl++;
       if (!vorhanden.has(bez)) neueKosten.add(bez);
+      posten.push({ fp, art: "kosten", bez, betrag: Math.abs(+b.betrag || 0), b });
       if (!schon) fps.push(fp);
     } else if (ziel.art === "mieter") {
+      /* US-171: Auszahlung an Mieter (Kaution, Guthaben) ist keine negative Miete; nur Rückbuchungen mindern den Eingang. */
+      if (b.betrag < 0 && !nkIstRueckbuchung(b)) { if (schon) return; anMieter.push(b); fps.push(fp); return; }
       if (schon) return;
       zahlungen.push({ einheitId: ziel.einheitId, mvId: ziel.mvId, monat: nkMonatAusZweck(b.zweck, b.datum), betrag: +b.betrag || 0 });
+      posten.push({ fp, art: "mieter", id: ziel.mvId, monat: zahlungen[zahlungen.length - 1].monat, betrag: +b.betrag || 0, b });
       fps.push(fp);
     } else if (ziel.art === "ausgabe") {
       if (schon) return;
@@ -2449,7 +2551,7 @@ function nkImportPlan(buchungen, regeln, opts) {
       fps.push(fp);
     }
   });
-  return { kosten: Object.values(kostenMap), zahlungen: zahlungen, ausgaben: ausgaben, erstattungen: erstattungen, neueKosten: [...neueKosten], ignoriert: ignoriert, offen: offen, bekannt: bekannt.filter(Boolean).length, fingerprints: fps };
+  return { posten, anMieter, kosten: Object.values(kostenMap), zahlungen: zahlungen, ausgaben: ausgaben, erstattungen: erstattungen, neueKosten: [...neueKosten], ignoriert: ignoriert, offen: offen, bekannt: bekannt.filter(Boolean).length, fingerprints: fps };
 }
 
 /* US-40: Freischaltung des versandfertigen PDFs – Stufe 1 (serverlos). Der Code ist deterministisch
@@ -3416,6 +3518,15 @@ if (typeof module !== "undefined" && module.exports) {
     nkTechemKopfParsen,
     nkTechemAbrechnungParsen,
     nkTechemGebaeudeAbweichung,
+    nkGebucht,
+    nkGebuchtSumme,
+    nkUmbuchungen,
+    nkAehnlicheBuchungen,
+    nkAusgabeZwilling,
+    nkBelegZwilling,
+    nkBetragHerkunft,
+    nkCsvZellen,
+    nkIstRueckbuchung,
     NK_TECHEM_HEIZUNG,
     nkTechemThema,
     nkTechemTeileParsen,

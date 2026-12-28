@@ -88,6 +88,7 @@ function renderKosten(){
         '</select></label>'+
         '<label title="Begünstigter Arbeits-/Lohnanteil inkl. USt (ohne Material)">davon Arbeitskosten <input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(k.arbeitskosten||0)+' €" onchange="updKostenArbeit('+idx+',this.value)"></label>'+
         '<label class="notiz-field">Notiz <input value="'+esc(k.notiz)+'" oninput="store.setKostenFeld('+idx+',\'notiz\',this.value)" placeholder="z. B. Zähler defekt, Belegquelle, …"></label>'+
+        '<button type="button" class="linklike" onclick="betragHerkunftZeigen('+k.id+')">Woher kommt der Betrag?</button>'+
         /* Ralf-Feedback 2026-07-30: Dienstleister auch bei normalen Kostenarten – ohne dieses Feld
            landet der Beleg-Dateiname beim Ablegen ohne jeden Aussteller-Hinweis (nur "<Jahr>-<Nr>"). */
         '<label class="notiz-field">Dienstleister '+posFeldHtml('kosten',idx,k,'dienstleister','<input value="'+esc(k.dienstleister||'')+'" list="dienstleister_liste" oninput="updKostenDienstleister('+idx+',this.value)" placeholder="z. B. Handwerksbetrieb">')+'</label>'+

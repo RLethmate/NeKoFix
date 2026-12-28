@@ -242,6 +242,20 @@ function _belegWunschName(art, pos, beleg, belegIdx, jahr){
   }
   return nkBelegDateiname({ zurechnungsjahr:jahr, laufendeNummer:pos.id, belegNr:belegIdx+1, bez:pos.bez, dienstleister:pos.dienstleister||'', betrag:pos.betrag, originalName:beleg.originalName||beleg.dateiname });
 }
+/* US-171: dieselbe Rechnung liegt schon in einer anderen Datei vor? Rückgabe: 'neu' | 'kopie' | null (abbrechen). */
+async function _belegZwillingFragen(kosten, ausgaben, x, name){
+  const z=nkBelegZwilling(kosten, ausgaben, x); if(!z) return 'neu';
+  const w=await frageAuswahl('Rechnung schon abgelegt?', '„'+name+'“ hat denselben Betrag ('+eur(x.betrag)+') und dasselbe Datum ('+fmtDatum(x.datum)+') wie „'+z.dateiname+'“ bei „'+z.bez+'“.',
+    [{wert:'kopie',text:'Dieselbe Rechnung: ablegen, aber nicht noch einmal zählen',haupt:true},{wert:'neu',text:'Andere Rechnung: zusätzlich zählen'},{wert:'abbruch',text:'Nicht ablegen'}], 'abbruch');
+  return w==='abbruch'?null:w;
+}
+/* US-171: Ausgabe ist z. B. über den Kontoauszug schon angelegt? Rückgabe: ID, 'neu' oder null (abbrechen). */
+async function _ausgabeZwillingFragen(ausgaben, x, name){
+  const a=nkAusgabeZwilling((ausgaben||[]).filter(p=>!(p.belege||[]).length), { betrag:x.betrag, name:x.lieferant, datum:x.datum }); if(!a) return 'neu';
+  const w=await frageAuswahl('Ausgabe schon erfasst?', 'Zu „'+name+'“ passt die vorhandene Ausgabe „'+(a.bez||'ohne Bezeichnung')+'“ ('+(a.dienstleister||'')+', '+eur(a.betrag)+(a.datum?', '+fmtDatum(a.datum):'')+').',
+    [{wert:'zuordnen',text:'Beleg dieser Ausgabe zuordnen',haupt:true},{wert:'neu',text:'Neue Ausgabe anlegen'},{wert:'abbruch',text:'Nicht ablegen'}], 'abbruch');
+  return w==='abbruch'?null:w==='neu'?'neu':a.id;
+}
 async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchung der Jahresliste, zu der der Beleg gehört */
   if(ordnerFehlt('Belege können hier nicht abgelegt werden.')) return;
   ensureIds(); /* Sicherheit: Objekt-/Positions-ID müssen gesetzt sein, bevor sie in Ordner-/Dateinamen einfließen */
@@ -269,6 +283,7 @@ async function belegHochladen(art, idx, file, umsatz){ /* umsatz (US-150): Buchu
      (blaue Ecke) in die leeren Felder der Position übernommen. Scans ohne Text bleiben leer. */
   let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
   const gelesen=Object.assign({}, erkannt||{});
+  if(!dup){ const w=await _belegZwillingFragen(state.kosten, state.ausgaben, gelesen, file.name); if(!w) return; if(w==='kopie'){ delete gelesen.betrag; umsatz=umsatz&&Object.assign({}, umsatz, { betrag:0 }); } }
   if(umsatz){ gelesen.lieferant=umsatz.name||gelesen.lieferant||''; if((gelesen.betrag==null || gelesen.betrag==='') && !(umsatz.belege||[]).length) gelesen.betrag=Math.abs(+umsatz.betrag||0); /* weiterer Beleg ohne lesbaren Betrag: offen lassen statt doppelt zählen (US-157) */ }
   const objJahr=objektJahr(snapshot()), werte=nkBelegWerte(art, pos, gelesen, objJahr);
   const jahr = art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
@@ -331,8 +346,9 @@ async function belegInJahrgangAblegen(j, umsatzId, file, art, posId){
   const hash=await nkDateiHash(file), dup=nkBelegDuplikat(d.kosten||[], d.ausgaben||[], hash);
   if(dup && !confirm('Diese Datei ist inhaltsgleich bereits als „'+dup.dateiname+'" bei „'+dup.bez+'" hinterlegt.\n\nTrotzdem zusätzlich ablegen?')) return posId;
   let erkannt=null; try{ erkannt=await _belegInhaltErkennen(file); }catch(e){ erkannt=null; }
-  const gelesen=Object.assign({}, erkannt||{});
-  if(u){ gelesen.lieferant=u.name||gelesen.lieferant||''; if((gelesen.betrag==null||gelesen.betrag==='') && !(u.belege||[]).length) gelesen.betrag=Math.abs(+u.betrag||0); }
+  const gelesen=Object.assign({}, erkannt||{}); let kopie=false;
+  if(!dup){ const w=await _belegZwillingFragen(d.kosten, d.ausgaben, gelesen, file.name); if(!w) return posId; kopie=w==='kopie'; if(kopie) delete gelesen.betrag; }
+  if(u){ gelesen.lieferant=u.name||gelesen.lieferant||''; if((gelesen.betrag==null||gelesen.betrag==='') && !(u.belege||[]).length && !kopie) gelesen.betrag=Math.abs(+u.betrag||0); }
   const werte=nkBelegWerte(art, pos, gelesen, objJahr), jahr=art==='ausgabe' ? (werte.zurechnungsjahr||pos.zurechnungsjahr||objJahr) : objJahr;
   const beleg={ dateiname:'', jahr:jahr, angehaengtAm:heute(), schlussrechnung:false, hash:hash, originalName:file.name, schema:2, quelle:'ablage', belegdatum:gelesen.datum||nkDatumAusDateiname(file.name) };
   if(gelesen.lieferant) beleg.lieferant=gelesen.lieferant;
@@ -410,11 +426,16 @@ async function _belegZielDialogWeiter(){
   }
   if(val==='ausgabe'){
     const objJahr=objektJahr(snapshot());
+    if(!umsatz){ let g=null; try{ g=await _belegInhaltErkennen(files[0]); }catch(e){ g=null; }
+      const w=await _ausgabeZwillingFragen(state.ausgaben, g||{}, files[0].name); if(!w){ closeBelegZielDialog(); return; }
+      if(w!=='neu'){ art='ausgabe'; idx=state.ausgaben.findIndex(a=>a.id===w); } }
+    if(idx===undefined){
     const neu=Object.assign(nkAusgabeNeu(objJahr), { herkunft:'beleg' }, nkDateiVorschlagAusName(files[0].name, objJahr),
       nkDatumAusDateiname(files[0].name)&&!umsatz ? { vorschlag:{ datum:true } } : {},
       umsatz ? { bez:umsatz.zweck||umsatz.name||'', dienstleister:umsatz.name||'', datum:umsatz.datum||'', betrag:Math.abs(umsatz.betrag), zurechnungsjahr:umsatz.jahr||objJahr } : {});
     store.addAusgabePos(neu);
     art='ausgabe'; idx=state.ausgaben.length-1;
+    }
   } else if(val==='kosten_neu'){
     const name=((document.getElementById('belegzieldlg_neu_name')||{}).value||'').trim();
     if(!name){ alert('Bitte einen Namen für die neue Kostenart eingeben.'); return; }
@@ -843,13 +864,17 @@ async function eingangAbheften(){
     const aktiv = j===aktivIdx;
     const d = aktiv ? snapshot() : objekte[j];
     const betrag = String(e.betrag||'').trim() ? nkParseBetrag(e.betrag) : '';
+    const w0=await _belegZwillingFragen(d.kosten, d.ausgaben, { betrag:betrag, datum:e.datum, lieferant:e.lieferant }, e.name); if(!w0){ e.grund='bleibt im Eingang'; continue; }
+    const kopie=w0==='kopie'; let zuAusgabe=null;
+    if(e.ziel==='ausgabe' && !kopie){ const w1=await _ausgabeZwillingFragen(d.ausgaben, { betrag:betrag, datum:e.datum, lieferant:e.lieferant }, e.name); if(!w1){ e.grund='bleibt im Eingang'; continue; } if(w1!=='neu') zuAusgabe=w1; }
+    if(e.ziel==='ausgabe' && kopie){ const z=nkBelegZwilling(d.kosten, d.ausgaben, { betrag:betrag, datum:e.datum, lieferant:e.lieferant }); if(z.art==='ausgabe') zuAusgabe=z.id; else e.ziel='kosten:'+z.id; } /* Kopie gehört zur schon erfassten Rechnung */
     const beleg = { dateiname:'', jahr:e.jahr, angehaengtAm:heute, schlussrechnung:false, hash:e.hash, originalName:e.name,
-      schema:2, quelle:'eingang', belegdatum:e.datum||'', lieferant:String(e.lieferant||'').trim(), betrag:betrag };
+      schema:2, quelle:'eingang', belegdatum:e.datum||'', lieferant:String(e.lieferant||'').trim(), betrag:kopie?'':betrag };
     let art, pos, kIdx=-1, neueAusgabe=null;
     if(e.ziel==='ausgabe'){
       art='ausgabe';
       neueAusgabe=Object.assign(nkAusgabeNeu(e.jahr), { herkunft:'beleg', bez:nkDateiVorschlagAusName(e.name, e.jahr).bez, datum:e.datum||'', dienstleister:beleg.lieferant, betrag:betrag===''?0:betrag, zurechnungsjahr:e.jahr });
-      pos=neueAusgabe;
+      pos=neueAusgabe; if(zuAusgabe!=null) pos=d.ausgaben.find(a=>a.id===zuAusgabe);
     } else {
       art='kosten';
       const kid=+String(e.ziel).slice(7);
@@ -863,12 +888,13 @@ async function eingangAbheften(){
     beleg.dateiname=e.zielName;
     e.zielText=(art==='ausgabe'?'Sonstige Ausgabe':(pos.bez||'Kostenart'))+', '+e.jahr;
     if(aktiv){
-      if(art==='ausgabe'){ store.addAusgabePos(neueAusgabe); ensureIds(); const idx=state.ausgaben.length-1; store.addBeleg('ausgabe', idx, beleg); store.setAusgabeFeld(idx,'verfuegbar','vorhanden'); }
+      if(art==='ausgabe'){ if(zuAusgabe==null){ store.addAusgabePos(neueAusgabe); ensureIds(); } const idx=zuAusgabe==null?state.ausgaben.length-1:state.ausgaben.findIndex(a=>a.id===zuAusgabe); store.addBeleg('ausgabe', idx, beleg); store.setAusgabeFeld(idx,'verfuegbar','vorhanden'); }
       else { store.setBelegWerte('kosten', kIdx, nkBelegWerte('kosten', pos, beleg, e.jahr), true); store.addBeleg('kosten', kIdx, beleg); store.setKostenFeld(kIdx,'verfuegbar','vorhanden'); }
     } else {
       const neueId = art==='ausgabe' ? _naechstePosId(objekte[j]) : null;
       _jahrgangAendern(j, function(dd){
-        if(art==='ausgabe'){ if(!dd.ausgaben) dd.ausgaben=[]; dd.ausgaben.push(Object.assign(nkClone(neueAusgabe), { id:neueId, belege:[nkClone(beleg)], verfuegbar:'vorhanden' })); }
+        if(art==='ausgabe' && zuAusgabe!=null){ const a=(dd.ausgaben||[]).find(x=>x.id===zuAusgabe); if(a){ if(!a.belege) a.belege=[]; a.belege.push(nkClone(beleg)); a.verfuegbar='vorhanden'; } }
+        else if(art==='ausgabe'){ if(!dd.ausgaben) dd.ausgaben=[]; dd.ausgaben.push(Object.assign(nkClone(neueAusgabe), { id:neueId, belege:[nkClone(beleg)], verfuegbar:'vorhanden' })); }
         else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ const w=nkBelegWerte('kosten', k, beleg, e.jahr); Object.assign(k, w); if('betrag' in w){ k.betragAusBeleg=true; k.vorjahr=false; } if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
       });
     }

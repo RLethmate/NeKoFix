@@ -6,9 +6,9 @@
 function setCsvAutoProtokoll(v){ ui.csvAutoProtokoll=!!v; }
 function importUmsaetze(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ return; }
   const dateiname=f.name; const r=new FileReader();
-  r.onload=function(){ try{ const res=nkParseUmsatzCsv(String(r.result||'')); ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
+  r.onload=function(){ try{ r.text=new TextDecoder('utf-8').decode(r.result); if(r.text.includes('\uFFFD')) r.text=new TextDecoder('windows-1252').decode(r.result); /* US-171: viele Banken liefern noch nicht UTF-8 */ const res=nkParseUmsatzCsv(r.text); ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, unlesbar:res.unlesbar||[], header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
     catch(e){ alert('CSV konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
-  r.readAsText(f,'utf-8'); }
+  r.readAsArrayBuffer(f); }
 /* US-85: Anzeige-Mapping der reinen Vorsortierung (calc.js: nkVorsortierung) auf Badge + Label. */
 function umsatzKategorie(b){
   const key=nkVorsortierung(b);
@@ -109,75 +109,162 @@ async function uebernehmeUmsaetze(){
   if(konto.art==='fremd' && !confirm('Das Konto '+kontoKurz()+' gehört bisher zu „'+konto.andere.join('“, „')+'“.\n\nWirklich in „'+konto.name+'“ importieren?')) return;
   if(konto.art==='neu' && !confirm('„'+konto.name+'“ nutzt bisher ein anderes Konto als '+kontoKurz()+'.\n\nTrotzdem in dieses Objekt importieren?')) return;
   const nurListe=await _nurFuerDieListe(); if(nurListe===null || !ui.csvImport) return;
-  const fuerKosten=ui.csvImport.buchungen.filter(b=>!nurListe.has(b));
-  const csvBelege=nkBelegListe(state.kosten, state.ausgaben);
-  let plan=nkImportPlan(fuerKosten, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()) });
+  ensureIds();
+  /* US-171: alles auf Kopien vorbereiten und erst nach der letzten Rückfrage schreiben – ein Abbruch ändert nichts. */
+  const o=state.objekt, r2=v=>Math.round(v*100)/100, trim=x=>String(x||'').trim();
+  let buchungen=ui.csvImport.buchungen, regeln=o.importRegeln||[], gesehen=(o.importGesehen||[]).slice();
+  let umsaetze=nkClone(o.umsaetze||[]), gebucht=nkClone(nkGebucht(o, state.kosten));
+  const altbestand=!o.gebucht && gesehen.length>0, info=[], aufgaben=[], getrennt=new Set();
+  const frage=async(titel,text,antworten)=>{ const w=await frageAuswahl(titel, text, antworten.concat({wert:'abbruch',text:'Import abbrechen'}), 'abbruch'); return w==='abbruch'||!ui.csvImport ? null : w; };
+  const zeile=b=>fmtDatum(b.datum)+' · '+(b.name||'ohne Name')+' · '+eur(Math.abs(b.betrag));
+  const auszug=l=>l.slice(0,8).join('\n')+(l.length>8?'\n… und '+(l.length-8)+' weitere':'');
+  /* 1. Dieselbe Buchung mit geändertem Text oder Buchungstag */
+  const zugeordnet=b=>['kosten','mieter','ausgabe'].includes((nkMatchRegel(b,regeln)||{}).art);
+  const aehnlich=nkAehnlicheBuchungen(buchungen, gesehen).filter(a=>zugeordnet(a.b));
+  if(aehnlich.length){
+    const w=await frage('Schon übernommene Buchungen?', 'Betrag und Gegenkonto stimmen mit einer schon übernommenen Buchung überein, nur Text oder Buchungstag weichen ab:\n\n'+auszug(aehnlich.map(a=>zeile(a.b))),
+      [{wert:'gleich',text:'Ja, dieselben: nicht noch einmal zählen',haupt:true},{wert:'neu',text:'Nein, weitere Zahlungen'}]); if(!w) return;
+    if(w==='gleich') aehnlich.forEach(a=>{ const fp=nkUmsatzFingerprint(a.b); gesehen.push(fp);
+      const g=gebucht.find(e=>e.fp===a.fpAlt); if(g) g.fp=fp;
+      const u=umsaetze.find(x=>nkUmsatzFingerprint(x)===a.fpAlt); if(u) Object.assign(u,{datum:a.b.datum,name:a.b.name||'',iban:a.b.iban||'',zweck:a.b.zweck||''}); });
+  }
+  /* 2. Zahlungen, die in einem anderen Objekt oder Jahrgang schon als Kosten zählen */
+  const woanders=new Map(), hier=nkSchonUebernommen(buchungen, gesehen);
+  objekte.forEach((d,ix)=>{ if(ix===aktivIdx||!d||!d.objekt) return; const fremd=new Set(nkGebucht(d.objekt, d.kosten).filter(e=>e.art!=='mieter').map(e=>e.fp));
+    if(fremd.size) buchungen.forEach((b,i)=>{ if(!hier[i] && b.betrag<0 && !nurListe.has(b) && ['kosten','ausgabe'].includes((nkMatchRegel(b,regeln)||{}).art) && fremd.has(nkUmsatzFingerprint(b))) woanders.set(b, objName(d,ix)+(objektJahr(d)?' '+objektJahr(d):'')); }); });
+  if(woanders.size){
+    const w=await frage('Schon in einem anderen Objekt erfasst?', 'Diese Zahlungen zählen bereits zu den Kosten von „'+[...new Set(woanders.values())].join('“, „')+'“:\n\n'+auszug([...woanders.keys()].map(zeile)),
+      [{wert:'weglassen',text:'Hier nicht übernehmen',haupt:true},{wert:'auch',text:'Auch hier zählen'}]); if(!w) return;
+    if(w==='weglassen'){ buchungen=buchungen.filter(b=>!woanders.has(b)); info.push(woanders.size+' Zahlung(en) wurden weggelassen, weil sie schon in einem anderen Objekt oder Jahr zählen.'); }
+  }
+  /* 3. Zuordnung schon übernommener Buchungen geändert: vom alten Ziel abziehen und neu buchen */
+  const um=nkUmbuchungen(buchungen, regeln, gesehen, gebucht, state.kosten); um.umbenannt.forEach(([alt,neu])=>{ regeln=nkRegelKostenartUmbenennen(regeln, alt, neu); });
+  const abzug=new Map(), behalten=[], zielText=z=>z.art==='kosten'?'„'+z.bez+'“':z.art==='mieter'?'Mieter '+(((state.einheiten.find(e=>e.id===z.einheitId)||{mv:[]}).mv.find(m=>m.id===z.mvId)||{}).mieter||''):z.art==='ausgabe'?'Sonstige Ausgabe':z.art==='privat'?'Privat':'Nicht abrechnen';
+  const mvVon=id=>{ for(let ei=0;ei<state.einheiten.length;ei++){ const mi=state.einheiten[ei].mv.findIndex(m=>m.id===id); if(mi>=0) return {ei,mi,m:state.einheiten[ei].mv[mi]}; } return null; };
+  const vonText=e=>e.art==='kosten'?'„'+((state.kosten.find(k=>k.id===e.id)||{}).bez||'?')+'“':e.art==='mieter'?'Mieter '+((mvVon(e.id)||{m:{}}).m.mieter||''):'Sonstige Ausgabe';
+  if(um.liste.length){
+    const w=await frage('Zuordnung geändert', 'Diese Buchungen sind schon übernommen, gehören jetzt aber woandershin:\n\n'+auszug(um.liste.map(x=>zeile(x.b)+': '+vonText(x.eintrag)+' → '+zielText(x.ziel))),
+      [{wert:'um',text:'Umbuchen: alt abziehen, neu zuordnen',haupt:true},{wert:'nein',text:'Bisherige Beträge so lassen'}]); if(!w) return;
+    if(w==='um'){
+      const stimmt=e=>{ if(e.ohneBetrag) return true;
+        if(e.art==='kosten'){ const k=state.kosten.find(x=>x.id===e.id); return !k.betragAusBeleg && Math.abs((+k.betrag||0)-(+k.sockel||0)-nkGebuchtSumme(gebucht,'kosten',e.id))<0.006; }
+        if(e.art==='mieter'){ const v=mvVon(e.id); return !!v && Math.abs(((v.m.erhalten||{})[e.monat]||0)-nkGebuchtSumme(gebucht,'mieter',e.id,e.monat))<0.006; }
+        const a=(state.ausgaben||[]).find(x=>x.id===e.id); return !!a && !(a.belege||[]).length && Math.abs((+a.betrag||0)-e.betrag)<0.006; };
+      const ok=um.liste.map(x=>stimmt(x.eintrag));
+      um.liste.forEach((x,n)=>{ const e=x.eintrag; gebucht=gebucht.filter(g=>g!==e); const p=gesehen.indexOf(e.fp); if(p>=0) gesehen.splice(p,1);
+        umsaetze.filter(u=>nkUmsatzFingerprint(u)===e.fp).forEach(u=>{ delete u.pos; });
+        if(ok[n]){ if(!e.ohneBetrag){ const s=e.art+':'+e.id+':'+(e.monat||''); abzug.set(s, r2((abzug.get(s)||0)+e.betrag)); } }
+        else behalten.push({ e, b:x.b }); });
+      info.push(um.liste.length+' Buchung(en) wurden umgebucht.');
+      if(behalten.length) info.push('Bei '+[...new Set(behalten.map(x=>vonText(x.e)))].join(', ')+' wurde der bisherige Betrag von Hand geändert. Dort hat NeKoFix nichts abgezogen, siehe „Aufgaben“.');
+    } else { const lassen=new Set(um.liste.map(x=>x.b)); buchungen=buchungen.filter(b=>!lassen.has(b)); }
+  }
+  const nach=(art,id,monat,wert)=>r2((+wert||0)-(abzug.get(art+':'+id+':'+(monat||''))||0));
+  const planen=nurNeue=>nkImportPlan(buchungen.filter(b=>!nurListe.has(b)), regeln, { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:gesehen, erstattungen:o.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:nurNeue });
+  let plan=planen(false);
   /* US-150: früher übernommene Kostenart fehlt (gelöscht oder vor US-150 umbenannt) – nicht ungefragt erneut anlegen. */
-  const wieder=plan.kosten.filter(k=>k.wieder).map(k=>k.bez);
+  const wieder=plan.kosten.filter(k=>k.wieder).map(k=>k.bez); let nurNeue=false;
   if(wieder.length){
-    const wahl=await frageAuswahl(wieder.length===1?'Kostenart erneut anlegen?':'Kostenarten erneut anlegen?', 'Früher schon übernommen, steht aber nicht mehr unter diesem Namen in der Liste:\n\n'+wieder.join('\n')+'\n\nHast du nur den Namen geändert, wähle „Nein“. Sonst werden die Beträge doppelt gezählt.',
-      [{wert:'umbenannt',text:'Nein, nur umbenannt: ohne sie importieren',haupt:true},{wert:'anlegen',text:'Ja, erneut anlegen und importieren'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
-    if(wahl==='abbruch' || !ui.csvImport) return;
-    if(wahl==='umbenannt') plan=nkImportPlan(fuerKosten, state.objekt.importRegeln||[], { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
+    const w=await frage(wieder.length===1?'Kostenart erneut anlegen?':'Kostenarten erneut anlegen?', 'Früher schon übernommen, steht aber nicht mehr unter diesem Namen in der Liste:\n\n'+wieder.join('\n')+'\n\nHast du nur den Namen geändert, wähle „Nein“. Sonst werden die Beträge doppelt gezählt.',
+      [{wert:'umbenannt',text:'Nein, nur umbenannt: ohne sie importieren',haupt:true},{wert:'anlegen',text:'Ja, erneut anlegen und importieren'}]); if(!w) return;
+    if(w==='umbenannt'){ nurNeue=true; plan=planen(true); }
   }
+  const finde=bez=>state.kosten.findIndex(x=>trim(x.bez)===bez);
   /* US-170: Zahlungen für Kosten, die schon in der Techem-Abrechnung stecken, nicht ein zweites Mal als Kostenart anlegen. */
-  const getrennt=new Set(), neuDoppelt=nkTechemDoppelte(plan.kosten.filter(k=>!state.kosten.some(x=>String(x.bez||'').trim()===k.bez)).map(k=>({bez:k.bez,betrag:k.summe})), state.objekt.techem);
+  const neuDoppelt=nkTechemDoppelte(plan.kosten.filter(k=>finde(k.bez)<0).map(k=>({bez:k.bez,betrag:k.summe})), o.techem);
   if(neuDoppelt.length){
-    const wahl=await frageAuswahl('Schon in der Techem-Abrechnung enthalten?', neuDoppelt.map(d=>'„'+d.bez+'“ ('+eur(d.betrag)+') → vermutlich in „'+d.zielBez+'“').join('\n')+'\n\nEnthaltene Zahlungen werden dieser Kostenart zugeordnet, ihr Betrag bleibt aber der aus der Abrechnung.',
-      [{wert:'enthalten',text:'Ja, enthalten: nicht noch einmal zählen',haupt:true},{wert:'getrennt',text:'Nein, das sind zusätzliche Kosten'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
-    if(wahl==='abbruch' || !ui.csvImport) return;
-    if(wahl==='getrennt') neuDoppelt.forEach(d=>getrennt.add(d.bez));
-    else {
-      let r=state.objekt.importRegeln||[];
-      neuDoppelt.forEach(d=>{ const z=state.kosten[nkTechemPositionIndex(state.kosten, d.key)]; if(z) r=nkRegelKostenartUmbenennen(r, d.bez, String(z.bez||'').trim()); });
-      store.setObjektFeld('importRegeln', r);
-      plan=nkImportPlan(fuerKosten, r, { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:state.objekt.importGesehen||[], erstattungen:state.objekt.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:true });
-    }
+    const w=await frage('Schon in der Techem-Abrechnung enthalten?', neuDoppelt.map(d=>'„'+d.bez+'“ ('+eur(d.betrag)+') → vermutlich in „'+d.zielBez+'“').join('\n')+'\n\nEnthaltene Zahlungen werden dieser Kostenart zugeordnet, ihr Betrag bleibt aber der aus der Abrechnung.',
+      [{wert:'enthalten',text:'Ja, enthalten: nicht noch einmal zählen',haupt:true},{wert:'getrennt',text:'Nein, das sind zusätzliche Kosten'}]); if(!w) return;
+    if(w==='getrennt') neuDoppelt.forEach(d=>getrennt.add(d.bez));
+    else { neuDoppelt.forEach(d=>{ const z=state.kosten[nkTechemPositionIndex(state.kosten, d.key)]; if(z) regeln=nkRegelKostenartUmbenennen(regeln, d.bez, trim(z.bez)); }); plan=planen(nurNeue||!wieder.length); }
   }
-  const merken=()=>nkUmsaetzeErgaenzen(state.objekt.umsaetze, ui.csvImport.buchungen, state.objekt.importRegeln||[], state.kosten, state.ausgaben, b=>nurListe.has(b));
-  const vorab=merken();
-  if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !vorab.neu && !vorab.entfernt){
-    alert('Nichts zu übernehmen.'+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
+  /* 4. Steht schon ein Betrag da, der nicht aus erkannten Zahlungen stammt? Gleich hoch = dieselben Kosten, sonst nachfragen. */
+  const wahlK=new Map(), wahlM=new Map(), offenK=[], offenM=[];
+  plan.kosten.forEach(k=>{ const x=state.kosten[finde(k.bez)]; if(!x || x.betragAusBeleg || x.vorjahr || (o.techem && x.techem)) return;
+    const alt=nach('kosten',x.id,'',x.betrag), bank=nkGebuchtSumme(gebucht,'kosten',x.id); if(!alt || Math.abs(alt-(+x.sockel||0)-bank)<0.006) return;
+    if(!altbestand && Math.abs(alt-bank-k.summe)<0.006) wahlK.set(k.bez,'behalten'); else offenK.push({k,alt,bank}); });
+  const mieten=new Map(); plan.posten.filter(p=>p.art==='mieter').forEach(p=>{ const s=p.id+':'+p.monat; mieten.set(s, r2((mieten.get(s)||0)+p.betrag)); });
+  mieten.forEach((summe,s)=>{ const [id,monat]=[+s.split(':')[0],s.split(':')[1]], v=mvVon(id); if(!v) return;
+    const alt=nach('mieter',id,monat,(v.m.erhalten||{})[monat]), bank=nkGebuchtSumme(gebucht,'mieter',id,monat); if(!alt || Math.abs(alt-bank)<0.006) return;
+    if(!altbestand && Math.abs(alt-bank-summe)<0.006) wahlM.set(s,'behalten'); else offenM.push({s,v,monat,alt,bank,summe}); });
+  const antworten=[{wert:'ersetzen',text:'Zahlungen übernehmen, bisherigen Betrag ersetzen'},{wert:'behalten',text:'Bisherigen Betrag behalten, Zahlungen nur zuordnen'},{wert:'addieren',text:'Beides zusammenzählen (es sind weitere Kosten)'}];
+  if(offenK.length){
+    const w=await frage('Es steht schon ein Betrag da', 'Bei diesen Kostenarten ist ein Betrag erfasst, der nicht aus erkannten Zahlungen stammt:\n\n'+auszug(offenK.map(x=>'„'+x.k.bez+'“: erfasst '+eur(x.alt)+(x.bank?' (davon Zahlungen '+eur(x.bank)+')':'')+', neu im Kontoauszug '+eur(x.k.summe)))+'\n\nSind es dieselben Kosten, dürfen sie nicht zusammengezählt werden.', antworten); if(!w) return;
+    offenK.forEach(x=>wahlK.set(x.k.bez,w));
   }
+  if(offenM.length){
+    const w=await frage('Zahlungseingang schon erfasst?', 'Für diese Monate steht schon ein Betrag unter „erhalten“, der nicht aus erkannten Zahlungen stammt:\n\n'+auszug(offenM.map(x=>(x.v.m.mieter||'Mieter')+', '+x.monat.slice(5)+'/'+x.monat.slice(0,4)+': erfasst '+eur(x.alt)+', neu im Kontoauszug '+eur(x.summe))),
+      [antworten[0],antworten[1],{wert:'addieren',text:'Beides zusammenzählen (weitere Zahlung)'}]); if(!w) return;
+    offenM.forEach(x=>wahlM.set(x.s,w));
+  }
+  /* 5. Sonstige Ausgaben, die über ihren Beleg oder von Hand schon erfasst sind (US-146, US-171) */
+  const ausgBelege=nkBelegListe(state.kosten, state.ausgaben).filter(b=>b.art==='ausgabe');
+  const ueberBeleg=nkBelegeZuUmsaetzen(plan.ausgaben.map(a=>({ betrag:-a.betrag, name:a.dienstleister, datum:a.datum })), ausgBelege);
+  const vergeben=new Set(gebucht.filter(e=>e.art==='ausgabe').map(e=>e.id)); umsaetze.forEach(u=>{ if(u.pos&&u.pos.art==='ausgabe') vergeben.add(u.pos.id); }); abzug.forEach((v,s)=>{ if(s.startsWith('ausgabe:')) vergeben.add(+s.split(':')[1]); });
+  const vorhanden=plan.ausgaben.map((a,i)=>{ if(ueberBeleg[i]&&ueberBeleg[i].sicher) return ausgBelege[ueberBeleg[i].beleg].posId;
+    const z=nkAusgabeZwilling(state.ausgaben, { betrag:a.betrag, name:a.dienstleister, zweck:a.bez, datum:a.datum }, vergeben); if(!z) return null; vergeben.add(z.id); return z.id; });
+  const vorab=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b));
+  if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !plan.anMieter.length && !vorab.neu && !vorab.entfernt && !um.liste.length && !aehnlich.length){
+    if(um.umbenannt.length) store.setObjektFeld('importRegeln', regeln);
+    alert('Nichts zu übernehmen.'+(info.length?' '+info.join(' '):'')+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
+  }
+
+  /* ---- ab hier wird geschrieben ---- */
+  abzug.forEach((wert,s)=>{ const [art,id,monat]=s.split(':');
+    if(art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===+id); if(i>=0) store.setKostenBetrag(i, r2((+state.kosten[i].betrag||0)-wert)); }
+    if(art==='mieter'){ const v=mvVon(+id); if(v) store.setErhalten(v.ei, v.mi, monat, r2(((v.m.erhalten||{})[monat]||0)-wert)); }
+    if(art==='ausgabe'){ const i=state.ausgaben.findIndex(a=>a.id===+id); if(i>=0) store.removeAusgabe(i); } });
+  behalten.forEach(x=>{ if(x.e.art==='kosten') aufgaben.push({ id:'umbuchung-'+x.e.id+'-'+x.e.fp, text:vonText(x.e)+': '+eur(x.e.betrag)+' ('+(x.b.name||'ohne Name')+') gehört nicht mehr hierher. Betrag prüfen', step:3, ziel:{art:'kosten',id:x.e.id}, erledigt:false });
+    else aufgaben.push({ id:'umbuchung-'+x.e.art+'-'+x.e.id+'-'+x.e.fp, text:vonText(x.e)+(x.e.monat?' ('+x.e.monat+')':'')+': '+eur(x.e.betrag)+' ('+(x.b.name||'ohne Name')+') gehört nicht mehr hierher. Betrag prüfen', step:x.e.art==='mieter'?6:11, erledigt:false }); });
+  store.setObjektFeld('importRegeln', regeln);
+  const nachweis=(p,id,extra)=>gebucht.push(Object.assign({ fp:p.fp||nkUmsatzFingerprint(p.b), art:p.art, id:id, betrag:p.betrag, datum:p.b.datum||'', name:p.b.name||'', zweck:p.b.zweck||'' }, extra||{}));
   const teile=[];
   if(plan.kosten.length) teile.push(plan.kosten.length+' Kostenart(en)'+(plan.neueKosten.length?(' ('+plan.neueKosten.length+' neu)'):''));
   if(plan.zahlungen.length) teile.push(plan.zahlungen.length+' Zahlungseingang/-gänge');
-  let markiert=0; const abweichend=[], inTechem=[];
+  let markiert=0; const abweichend=[], inTechem=[], statt=[], gleich=[];
   plan.kosten.forEach(k=>{
-    let idx=state.kosten.findIndex(x=>String(x.bez||'').trim()===k.bez);
-    if(idx<0){ store.addKosten(k.bez); idx=state.kosten.findIndex(x=>String(x.bez||'').trim()===k.bez); if(idx>=0) store.setKostenFeld(idx,'herkunft','csv'); /* US-131: Herkunfts-Badge nur für neu angelegte, nicht bei Aufaddieren auf eine manuell angelegte Position */ }
-    if(idx>=0){ const alt=+state.kosten[idx].betrag||0;
-      if(state.objekt.techem && state.kosten[idx].techem){ inTechem.push(k.bez); return; } /* US-170: der Betrag der Abrechnung gilt, Zahlungen kommen nicht obendrauf */
-      if(getrennt.has(k.bez)) store.setKostenFeld(idx,'techemGetrennt',true);
-      if(state.kosten[idx].betragAusBeleg){ /* US-151: Betrag stammte aus den Belegen – die Zahlungen ersetzen ihn, statt ihn zu verdoppeln */
-        store.setKostenBetrag(idx, k.summe); store.setKostenFeld(idx,'betragAusBeleg',undefined); store.setKostenVorschlagFeld(idx,'betrag', Math.abs(alt-k.summe)>0.005); if(Math.abs(alt-k.summe)>0.005) abweichend.push(k.bez); return; }
-      store.setKostenBetrag(idx, alt+k.summe);
-      if(alt>0){ store.setKostenVorschlagFeld(idx,'betrag',true); markiert++; } }
+    let idx=finde(k.bez);
+    if(idx<0){ store.addKosten(k.bez); ensureIds(); idx=finde(k.bez); if(idx>=0) store.setKostenFeld(idx,'herkunft','csv'); /* US-131: Herkunfts-Badge nur für neu angelegte, nicht bei Aufaddieren auf eine manuell angelegte Position */ }
+    if(idx<0) return;
+    const x=state.kosten[idx], alt=+x.betrag||0, bank=nkGebuchtSumme(gebucht,'kosten',x.id), techem=!!(o.techem && x.techem);
+    plan.posten.filter(p=>p.art==='kosten'&&p.bez===k.bez).forEach(p=>nachweis(p, x.id, Object.assign({ bez:k.bez }, techem?{ohneBetrag:true}:{})));
+    if(techem){ inTechem.push(k.bez); return; } /* US-170: der Betrag der Abrechnung gilt, Zahlungen kommen nicht obendrauf */
+    if(getrennt.has(k.bez)) store.setKostenFeld(idx,'techemGetrennt',true);
+    if(x.betragAusBeleg){ /* US-151: Betrag stammte aus den Belegen – die Zahlungen ersetzen ihn, statt ihn zu verdoppeln */
+      store.setKostenBetrag(idx, r2(bank+k.summe)); store.setKostenFeld(idx,'betragAusBeleg',undefined); const ab=Math.abs(alt-bank-k.summe)>0.005; store.setKostenVorschlagFeld(idx,'betrag',ab); if(ab) abweichend.push(k.bez); return; }
+    if(x.vorjahr){ store.setKostenBetrag(idx, r2(bank+k.summe)); store.setKostenFeld(idx,'vorjahr',false); statt.push(k.bez); return; } /* US-171: der Vorjahreswert ist nur eine Vorbelegung */
+    const w=wahlK.get(k.bez);
+    if(w==='ersetzen'){ store.setKostenBetrag(idx, r2(bank+k.summe)); store.setKostenFeld(idx,'sockel',undefined); return; }
+    if(w==='behalten'){ gleich.push(k.bez); return; }
+    if(w==='addieren') store.setKostenFeld(idx,'sockel', r2(alt-bank));
+    store.setKostenBetrag(idx, r2(alt+k.summe));
+    if(alt>0){ store.setKostenVorschlagFeld(idx,'betrag',true); markiert++; }
   });
-  plan.zahlungen.forEach(z=>{
-    const ei=state.einheiten.findIndex(e=>e.id===z.einheitId); if(ei<0) return;
-    const mi=state.einheiten[ei].mv.findIndex(m=>m.id===z.mvId); if(mi<0) return;
-    const cur=(state.einheiten[ei].mv[mi].erhalten&&state.einheiten[ei].mv[mi].erhalten[z.monat])||0;
-    store.setErhalten(ei, mi, z.monat, cur+z.betrag);
-    if(cur>0){ store.setErhaltenVorschlag(ei, mi, z.monat, true); markiert++; }
-  });
+  mieten.forEach((summe,s)=>{ const id=+s.split(':')[0], monat=s.split(':')[1], v=mvVon(id); if(!v) return;
+    const cur=(v.m.erhalten||{})[monat]||0, bank=nkGebuchtSumme(gebucht,'mieter',id,monat), w=wahlM.get(s);
+    plan.posten.filter(p=>p.art==='mieter'&&p.id===id&&p.monat===monat).forEach(p=>nachweis(p, id, { monat:monat }));
+    if(w==='behalten'){ gleich.push((v.m.mieter||'Mieter')+' '+monat.slice(5)+'/'+monat.slice(0,4)); return; }
+    store.setErhalten(v.ei, v.mi, monat, r2(w==='ersetzen'?bank+summe:cur+summe));
+    if(cur>0 && w!=='ersetzen'){ store.setErhaltenVorschlag(v.ei, v.mi, monat, true); markiert++; } });
   /* US-130: jede Buchung bleibt eine eigene Position (keine Summierung wie bei Kostenarten) –
      eine Anschaffung soll als einzelner, wiedererkennbarer Beleg erhalten bleiben. */
-  /* US-146: Ausgaben, die über ihren Beleg schon erfasst sind, nicht ein zweites Mal anlegen. */
-  const ausgBelege=csvBelege.filter(b=>b.art==='ausgabe');
-  const schonDa=nkBelegeZuUmsaetzen(plan.ausgaben.map(a=>({ betrag:-a.betrag, name:a.dienstleister, datum:a.datum })), ausgBelege);
-  const ausgNeu=plan.ausgaben.filter((a,i)=>!(schonDa[i]&&schonDa[i].sicher));
-  const ausgUebersprungen=plan.ausgaben.length-ausgNeu.length;
-  ausgNeu.forEach(a=>{ store.addAusgabePos(a); });
-  if(ausgNeu.length) teile.push(ausgNeu.length+' sonstige Ausgabe(n)');
+  const ausgIds=plan.ausgaben.map((a,i)=>{ if(vorhanden[i]!=null) return vorhanden[i]; store.addAusgabePos(a); ensureIds(); return a.id; });
+  const ausgPosten=buchungen.filter(b=>b.betrag<0&&!nurListe.has(b)&&(nkMatchRegel(b,regeln)||{}).art==='ausgabe'), schonG=nkSchonUebernommen(ausgPosten, gesehen);
+  ausgPosten.filter((b,i)=>!schonG[i]).forEach((b,i)=>{ if(ausgIds[i]!=null) nachweis({ art:'ausgabe', betrag:Math.abs(b.betrag), b:b }, ausgIds[i]); });
+  const ausgUebersprungen=vorhanden.filter(x=>x!=null).length, ausgNeu=plan.ausgaben.length-ausgUebersprungen;
+  if(ausgNeu) teile.push(ausgNeu+' sonstige Ausgabe(n)');
   /* US-150: Ausgaben für die Jahresliste merken; nicht Zugeordnetes bleibt als Aufgabe sichtbar. */
-  ensureIds(); const gemerkt=merken(); if(gemerkt.neu || gemerkt.entfernt || (state.objekt.umsaetze||[]).length) store.setObjektFeld('umsaetze', gemerkt.liste);
+  ensureIds(); const gemerkt=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b));
+  gebucht.filter(e=>e.art==='ausgabe').forEach(e=>{ const u=gemerkt.liste.find(x=>!x.pos&&nkUmsatzFingerprint(x)===e.fp); if(u && state.ausgaben.some(a=>a.id===e.id)) u.pos={art:'ausgabe',id:e.id}; });
+  if(gemerkt.neu || gemerkt.entfernt || gemerkt.liste.length) store.setObjektFeld('umsaetze', gemerkt.liste);
   erstattungenMerken(plan.erstattungen);
-  const eigenIban=nkNormIban((ui.csvImport.konto||{}).iban); if(eigenIban && !(state.objekt.konten||[]).includes(eigenIban)) store.setObjektFeld('konten', (state.objekt.konten||[]).concat(eigenIban)); /* US-155 */
+  const eigenIban=nkNormIban((ui.csvImport.konto||{}).iban); if(eigenIban && !(o.konten||[]).includes(eigenIban)) store.setObjektFeld('konten', (o.konten||[]).concat(eigenIban)); /* US-155 */
   const aufgId='csv-offen-'+ui.csvImport.dateiname;
-  if(gemerkt.offen) store.addAufgaben([{ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(gemerkt.offen===1?'fehlt':'fehlen')+' in der Liste „Steuer & Belege“. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false }]);
-  else if((state.objekt.aufgaben||[]).some(a=>a.id===aufgId)) store.removeErledigteAufgaben([aufgId]);
-  store.setObjektFeld('importGesehen', (state.objekt.importGesehen||[]).concat(plan.fingerprints));
+  if(gemerkt.offen) aufgaben.push({ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(gemerkt.offen===1?'fehlt':'fehlen')+' in der Liste „Steuer & Belege“. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false });
+  else if((o.aufgaben||[]).some(a=>a.id===aufgId)) store.removeErledigteAufgaben([aufgId]);
+  store.addAufgaben(aufgaben);
+  store.setObjektFeld('importGesehen', gesehen.concat(plan.fingerprints)); store.setObjektFeld('gebucht', gebucht);
+  if(statt.length && typeof finalizeVorjahrWennFertig==='function'){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
   if(ui.csvAutoProtokoll) exportUmsatzProtokoll(); /* US-108: Prüfprotokoll auf Wunsch direkt öffnen (vor dem Schließen, solange die Daten noch da sind) */
   closeUmsatzReview(); renderAll();
   go(ui.current); /* US-157: im aktuellen Reiter bleiben; die Meldung nennt, was übernommen wurde */
@@ -185,13 +272,31 @@ async function uebernehmeUmsaetze(){
     +(plan.bekannt?(' '+plan.bekannt+' Buchung(en) waren schon früher übernommen und wurden übersprungen.'):'')
     +(gemerkt.neu?(' '+gemerkt.neu+' Ausgabe(n) stehen jetzt in der Liste unter „Steuer & Belege“.'):'')
     +(gemerkt.entfernt?(' '+gemerkt.entfernt+' private Buchung(en) wurden aus der Liste entfernt.'):'')
-    +(ausgUebersprungen?(' '+ausgUebersprungen+' sonstige Ausgabe(n) waren über ihren Beleg schon erfasst und wurden nicht doppelt angelegt.'):'')
+    +(ausgUebersprungen?(' '+ausgUebersprungen+' sonstige Ausgabe(n) waren schon erfasst und wurden nicht doppelt angelegt.'):'')
+    +(info.length?'\n\n'+info.join('\n'):'')
+    +(gleich.length?'\n\nBetrag war schon erfasst und bleibt unverändert, die Zahlungen sind zugeordnet: '+gleich.join(', ')+'.':'')
+    +(statt.length?'\n\nStatt des Vorjahreswerts gelten jetzt die Zahlungen: '+statt.join(', ')+'.':'')
     +(plan.erstattungen.length?('\n\n'+(plan.erstattungen.length===1?'Eine Erstattung':plan.erstattungen.length+' Erstattungen')+' erkannt. Die erfassten Kosten bleiben unverändert; was zu prüfen ist, steht links unter „Aufgaben“.'):'')
+    +(plan.anMieter.length?('\n\nZahlungen an Mieter zählen nicht als negative Miete und wurden nicht verrechnet: '+plan.anMieter.map(zeile).join('; ')+'.'):'')
     +(plan.offen?(' '+plan.offen+' nicht zugeordnete Buchung(en) wurden NICHT übernommen.'):'')
     +(markiert?('\n\n'+markiert+' Feld(er) hatten bereits einen Wert – dort wurde aufaddiert und mit einem blauen Dreieck ▲ markiert: bitte prüfen, dann ▲ anklicken (oder den Wert anpassen).'):'')
     +(inTechem.length?('\n\nBei '+inTechem.join(', ')+' bleibt der Betrag aus der Techem-Abrechnung. Die Zahlungen wurden zugeordnet, aber nicht addiert.'):'')
     +(abweichend.length?('\n\nBei '+abweichend.join(', ')+' weicht die Summe der Zahlungen von der Summe der Belege ab. Übernommen wurden die Zahlungen, markiert mit ▲.'):'')
-    +(plan.kosten.length?'\n\nKosten ggf. im Reiter „Kosten" benennen und einer Rubrik zuordnen.':''));
+    +(plan.kosten.length?'\n\nWoraus sich ein Betrag zusammensetzt, zeigt im Reiter „Kosten“ der Link „Woher kommt der Betrag?“ in den Details einer Kostenart.':''));
+}
+/* US-171: Woraus setzt sich der Betrag einer Kostenart zusammen? */
+async function betragHerkunftZeigen(id){
+  const k=state.kosten.find(x=>x.id===id); if(!k) return; const h=nkBetragHerkunft(k, state.objekt, state.kosten);
+  const zl=h.zahlungen.slice().sort((a,b)=>String(a.datum).localeCompare(String(b.datum))).map(e=>fmtDatum(e.datum)+' · '+(e.name||'ohne Name')+(e.zweck?' · '+e.zweck:'')+': '+eur(e.betrag));
+  const belege=(k.belege||[]).map(b=>(b.dateiname||'Beleg')+': '+(b.betrag!=null&&b.betrag!==''?eur(b.betrag):'ohne Betrag'));
+  const text=[{ techem:'Der Betrag stammt aus der Techem-Abrechnung.', beleg:'Der Betrag ist die Summe der Belege.', vorjahr:'Der Betrag ist der noch nicht bestätigte Vorjahreswert.', hand:'Der Betrag wurde von Hand erfasst oder stammt aus einem älteren Import ohne Nachweis.', bank:'Der Betrag stammt aus Zahlungen im Kontoauszug.' }[h.quelle]];
+  if(zl.length) text.push((h.quelle==='bank'?'Zahlungen':'Zugeordnete Zahlungen (nicht im Betrag enthalten)')+':\n'+zl.join('\n')+(h.quelle==='bank'?'\nSumme der Zahlungen: '+eur(h.bank):''));
+  if(h.rest) text.push((h.rest>0?'Dazu von Hand oder aus älteren Importen: ':'Von Hand niedriger angesetzt um: ')+eur(Math.abs(h.rest)));
+  if(belege.length) text.push('Belege'+(h.quelle==='beleg'?'':' (zum Vergleich)')+':\n'+belege.join('\n'));
+  const antw=[{wert:'zu',text:'Schließen',haupt:true}]; if(h.quelle==='bank' && h.rest) antw.push({wert:'summe',text:'Auf die Summe der Zahlungen setzen ('+eur(h.bank)+')'},{wert:'ok',text:'Der Betrag stimmt so'});
+  const w=await frageAuswahl('„'+k.bez+'“: '+eur(h.betrag), text.join('\n\n'), antw, 'zu'), i=state.kosten.indexOf(k); if(i<0) return;
+  if(w==='summe'){ store.setKostenBetrag(i,h.bank); store.setKostenFeld(i,'sockel',undefined); store.setKostenVorschlagFeld(i,'betrag',false); renderAll(); }
+  if(w==='ok'){ store.setKostenFeld(i,'sockel',h.rest); store.setKostenFeld(i,'doppeltOk',true); store.setKostenVorschlagFeld(i,'betrag',false); renderAll(); }
 }
 function renderUmsatzReview(){
   const o=document.getElementById('csv_overlay'), box=document.getElementById('csv_modal'); if(!o||!box) return;
@@ -263,6 +368,7 @@ function renderUmsatzReview(){
   const kontoP=kontoPruefung(), importJahr=objektJahr(snapshot());
   box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung</h2>'+
     '<div class="csv-objekt"><span>Import in:</span> <b>'+esc(kontoP.name)+(importJahr?' · '+esc(importJahr):'')+'</b></div>'+kontoHinweisHtml(kontoP)+
+    (ui.csvImport.unlesbar.length?'<div class="csv-konto warnung" role="alert"><b>Nicht lesbar:</b> In Zeile '+ui.csvImport.unlesbar.slice(0,10).join(', ')+(ui.csvImport.unlesbar.length>10?' …':'')+' der Datei fehlt ein gültiges Datum oder ein gültiger Betrag. Bitte diese Buchungen von Hand prüfen.</div>':'')+
     csvMeta+
     (bs.length? csvSumme+csvKontrolle+filterZeile+
       '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Beleg</th><th>Vorschlag</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
