@@ -132,7 +132,7 @@ function heizKarte(k,idx){
   return '<div class="unit-card einheit-card'+(k.vorjahr?' vorjahr':'')+'">'+
     /* UX-Review 2026-07-15 (Kano): Banner-Zeile ersetzt durch Badge + Dreieck am Betragsfeld (s. o.) */
     '<div class="unit-head">'+
-      '<input class="unit-name" value="'+esc(k.bez)+'" oninput="store.setKostenFeld('+idx+',\'bez\',this.value)">'+
+      '<input class="unit-name" value="'+esc(k.bez)+'" oninput="kostenartRegelnNachziehen('+idx+',this.value);store.setKostenFeld('+idx+',\'bez\',this.value)">'+
       (k.vorjahr?'<span class="vorjahr-badge">aus Vorjahr</span>':'')+
       '<label class="unit-f">Energieart <span class="feld-wrap'+(energieartVorschlag?' unbestaetigt':'')+'" id="heiz-energieart-wrap-'+idx+'"><select onchange="setEnergieart('+idx+',this.value)">'+eaOpts+'</select>'+(energieartVorschlag?'<button type="button" class="vorschlag-tri" title="Energieart aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder ändern)" onclick="heizEnergieartVorschlagUebernehmen('+idx+')"></button>':'')+'</span></label>'+
       '<button class="row-del" title="Heizblock entfernen" onclick="delHeizblock('+idx+')" style="margin-left:auto;">×</button>'+
@@ -175,7 +175,7 @@ function setEnergieart(idx, key){
   store.setKostenFeld(idx,'energieart',key);
   store.setKostenFeld(idx,'einheit',ea.einheit);
   store.setKostenFeld(idx,'heizwert',ea.hi);
-  if(!k.bez || /^Heizung \(/.test(k.bez)) store.setKostenFeld(idx,'bez','Heizung ('+ea.label+')');
+  if(!k.bez || /^Heizung \(/.test(k.bez)) { kostenartRegelnNachziehen(idx,'Heizung ('+ea.label+')'); store.setKostenFeld(idx,'bez','Heizung ('+ea.label+')'); }
   store.setKostenFeld(idx,'betrag', nkHeizkosten(k.menge, k.preis));
   store.setKostenVorschlagFeld(idx,'energieart', false); /* manuelle Wahl bestätigt einen offenen Techem-Vorschlag zugleich */
   heizVorjahrBestaetigt(idx);

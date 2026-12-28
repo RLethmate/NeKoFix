@@ -3097,3 +3097,57 @@ test("US-168: eigener Text bleibt für andere Wohnungen gültig", () => {
 test("US-168: nur ungefährliche Dateitypen als Formular", () => {
   const P = calc.nkFormularPruefen; assert.equal(P("a.PDF", 5).typ, "application/pdf"); assert.ok(P("a.docx", 5).typ); ["a.html", "a.svg", "a.pdf.exe", "pdf", ""].forEach(n => assert.ok(P(n, 5).fehler)); assert.ok(P("a.pdf", 0).fehler); assert.ok(P("a.pdf", 11 * 1024 * 1024).fehler);
 });
+
+/* ===== US-171: Buchungsnachweis ===== */
+const b171 = (betrag, datum, zweck, name = "Versicherung AG") => ({ betrag, datum, zweck, name, iban: "" });
+const regel171 = (b, ziel) => calc.nkRegelUpsert([], b, ziel);
+test("US-171: Beträge mit Punkt, Komma und nachgestelltem Minus", () => {
+  [["1234.56", 1234.56], ["12.345", 12345], ["0.125", 0.125], ["1.234.567", 1234567], ["1,234.56", 1234.56], ["1.234,56 €", 1234.56], ["600,00-", -600], ["\u2212600,00", -600], ["-1200.50", -1200.5], ["1 234,50", 1234.5], ["", 0], ["abc", 0]]
+    .forEach(([t, soll]) => assert.equal(calc.nkParseBetrag(t), soll, t));
+});
+test("US-171: Mietmonat rund um den Jahreswechsel", () => {
+  assert.equal(calc.nkMonatAusZweck("Miete Januar", "2025-12-30"), "2026-01");
+  assert.equal(calc.nkMonatAusZweck("Miete Dezember", "2025-01-02"), "2024-12");
+  assert.equal(calc.nkMonatAusZweck("Miete Januar 2025", "2025-12-30"), "2025-01");
+  assert.equal(calc.nkMonatAusZweck("Miete Juni", "2025-05-30"), "2025-06");
+});
+test("US-171: CSV-Zellen mit und ohne Anführungszeichen", () => {
+  assert.deepEqual(calc.nkCsvZellen('"a;b";c;"d ""e"""'), ["a;b", "c", 'd "e"']);
+  assert.deepEqual(calc.nkCsvZellen('Zoll 5";x;'), ['Zoll 5"', "x", ""]);
+});
+test("US-171: Nachweis, Summe und Herkunft eines Betrags", () => {
+  const k = { id: 1, bez: "V", betrag: 1500 }, o = { gebucht: [{ fp: "x", art: "kosten", id: 1, betrag: 1200 }, { fp: "y", art: "kosten", id: 1, betrag: 9, ohneBetrag: true }] };
+  assert.equal(calc.nkGebuchtSumme(o.gebucht, "kosten", 1), 1200);
+  const h = calc.nkBetragHerkunft(k, o, [k]);
+  assert.deepEqual([h.quelle, h.bank, h.rest, h.zahlungen.length], ["bank", 1200, 300, 2]);
+  const alt = calc.nkGebucht({ umsaetze: [{ betrag: -50, datum: "2025-01-02", pos: { art: "kosten", id: 1 } }, { betrag: -60, nurListe: true, pos: { art: "kosten", id: 1 } }] }, [k]);
+  assert.deepEqual(alt.map(e => e.betrag), [50]);
+});
+test("US-171: Umbuchung erkennen, Umbenennung nicht damit verwechseln", () => {
+  const b = b171(-1200, "2025-03-15", "Beitrag"), fp = calc.nkUmsatzFingerprint(b), geb = [{ fp, art: "kosten", id: 1, bez: "Alt", betrag: 1200 }];
+  const u = calc.nkUmbuchungen([b], regel171(b, { art: "kosten", bez: "Neu" }), [fp], geb, [{ id: 1, bez: "Alt" }]);
+  assert.equal(u.liste.length, 1);
+  const n = calc.nkUmbuchungen([b], regel171(b, { art: "kosten", bez: "Alt" }), [fp], geb, [{ id: 1, bez: "Anders" }]);
+  assert.deepEqual([n.liste.length, n.umbenannt], [0, [["Alt", "Anders"]]]);
+});
+test("US-171: geänderter Buchungstext nur, wenn die bekannte Buchung im Auszug fehlt", () => {
+  const a = b171(-1200, "2025-03-15", "Beitrag Haus"), c = b171(-1200, "2025-03-15", "Beitrag Haus Ref 1"), g = [calc.nkUmsatzFingerprint(a)];
+  assert.equal(calc.nkAehnlicheBuchungen([c], g).length, 1);
+  assert.equal(calc.nkAehnlicheBuchungen([a, c], g).length, 0);
+  assert.equal(calc.nkAehnlicheBuchungen([Object.assign({}, c, { betrag: -1201 })], g).length, 0);
+});
+test("US-171: Ausgaben- und Belegzwilling", () => {
+  const a = [{ id: 3, dienstleister: "Dachdecker Muster", betrag: 800, datum: "2025-05-10", belege: [{ betrag: 800, belegdatum: "2025-05-10", lieferant: "Dachdecker Muster", dateiname: "a.pdf" }] }];
+  assert.equal(calc.nkAusgabeZwilling(a, { betrag: 800, name: "Dachdecker Muster", datum: "2025-05-12" }).id, 3);
+  assert.equal(calc.nkAusgabeZwilling(a, { betrag: 800, name: "Dachdecker Muster", datum: "2025-11-12" }), null);
+  assert.equal(calc.nkAusgabeZwilling(a, { betrag: 800, name: "Maler Beispiel", datum: "2025-05-12" }), null);
+  assert.equal(calc.nkBelegZwilling([], a, { betrag: 800, datum: "2025-05-10" }).dateiname, "a.pdf");
+  assert.equal(calc.nkBelegZwilling([], a, { betrag: 800, datum: "2025-05-10", lieferant: "Maler Beispiel" }), null);
+});
+test("US-171: Auszahlung an Mieter mindert die Miete nicht, Rücklastschrift schon", () => {
+  const m = b171(500, "2025-03-03", "Miete März", "Mieter Eins"), r = regel171(m, { art: "mieter", einheitId: 1, mvId: 2 });
+  const plan = l => calc.nkImportPlan(l, r, {});
+  const kaution = plan([m, b171(-1500, "2025-03-20", "Kaution zurück", "Mieter Eins")]);
+  assert.deepEqual([kaution.zahlungen.length, kaution.anMieter.length], [1, 1]);
+  assert.deepEqual(plan([m, b171(-500, "2025-03-06", "Rücklastschrift Miete März", "Mieter Eins")]).zahlungen.map(z => z.betrag), [500, -500]);
+});

@@ -120,6 +120,11 @@ function techemStatusAktualisieren() {
   if (st.gleich) teile.push('<b>Diese Abrechnung ist schon übernommen</b> (Einheit ' + name(st.gleich.einheitId) + ', am ' + fmtDatum(st.gleich.am) + '). Erneutes Übernehmen zählt nichts doppelt, setzt aber von Hand geänderte Beträge auf die Werte der Abrechnung zurück.');
   else if (st.ersetzt) teile.push('<b>Für ' + name(einheitId) + ' ist schon eine andere Abrechnung übernommen</b> (' + zeit(st.ersetzt) + (st.ersetzt.mieter ? ', ' + esc(st.ersetzt.mieter) : '') + '). Ihr Verbrauch wird ersetzt, nicht addiert. Bei zwei Abrechnungen wegen eines Mieterwechsels bitte den Verbrauch danach von Hand zusammenzählen.');
   if (!st.gleich && st.zeitraum) teile.push('<b>Anderer Zeitraum:</b> Bisher eingelesen ist ' + zeit(st.zeitraum) + ', diese Abrechnung gilt für ' + zeit(beleg) + '. Beim Übernehmen werden die Gesamtkosten ersetzt.');
+  /* US-171: passt der Zeitraum überhaupt zu dieser Abrechnung? */
+  const o = state.objekt;
+  if (beleg.von && beleg.bis && o.von && o.bis && (beleg.von !== o.von || beleg.bis !== o.bis)) teile.push(beleg.bis < o.von || beleg.von > o.bis
+    ? '<b>Falsches Jahr?</b> Die Abrechnung gilt für ' + zeit(beleg) + ', geöffnet ist aber die Abrechnung ' + zeit(o) + '. Beides überschneidet sich nicht.'
+    : 'Der Zeitraum der Techem-Abrechnung (' + zeit(beleg) + ') weicht vom Zeitraum dieser Abrechnung ab (' + zeit(o) + '). Bitte prüfen, welcher gelten soll (Reiter „Gebäude &amp; Einheiten“).');
   el.innerHTML = teile.length ? '<div class="warn-box" style="margin:0 18px 10px;">' + teile.join('<br>') + '</div>' : '';
   document.getElementById('techem_uebernehmen').textContent = st.gleich ? 'Erneut übernehmen' : 'Übernehmen';
   const heiz = beleg.positionen.filter(p => p.rubrik === 'Heizkosten'), mitBlock = heiz.some(p => p.schluessel === 'verbrauch'), heizSumme = heiz.reduce((s, p) => s + p.gesamtbetrag, 0);

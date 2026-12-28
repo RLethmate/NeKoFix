@@ -92,7 +92,7 @@ const store = {
      blaues Eck, wie setKostenVorschlagFeld/setZahlungVorschlagFeld). */
   setEinheitVorschlagFeld(ei,field,val){ const e=state.einheiten[ei]; if(!e.vorschlag) e.vorschlag={}; e.vorschlag[field]=val; commit(); },
   // Mietverhältnisse
-  removeMv(ei,mi){ const mv=state.einheiten[ei].mv; if(mv.length>1){ mv.splice(mi,1); commit(); } },
+  removeMv(ei,mi){ const mv=state.einheiten[ei].mv; if(mv.length>1){ this._verweiseLoesen('mieter', mv[mi].id); mv.splice(mi,1); commit(); } },
   setMvFeld(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=val; commit(); },
   setMvNum(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=+val; commit(); },
   setVertragFeld(ei,mi,field,val,num){ state.einheiten[ei].mv[mi][field]= num?(+val):val; commit(); },
@@ -119,7 +119,12 @@ const store = {
     const id=state.kosten.reduce((m,k)=>Math.max(m,k.id||0),0)+1;
     state.kosten.unshift({ id:id, bez:bez, betrag:0, schluessel:nkVorschlagSchluessel(bez), rubrik:'Betriebskosten' }); commit(); },
   addKostenPos(pos){ state.kosten.push(pos); commit(); }, /* US-05: vollständige Position (z. B. Heizblock) */
-  removeKosten(idx){ state.kosten.splice(idx,1); commit(); },
+  removeKosten(idx){ this._verweiseLoesen('kosten', (state.kosten[idx]||{}).id); state.kosten.splice(idx,1); commit(); },
+  /* US-171: IDs werden nach dem Löschen neu vergeben – Verweise lösen, sonst hingen alte Zahlungen an einer fremden Position. */
+  _verweiseLoesen(art,id){ if(id==null) return; const o=state.objekt, k=nkGebucht(o, state.kosten).filter(e=>!(e.art===art&&e.id===id)); if(o.gebucht) o.gebucht=k;
+    (o.umsaetze||[]).forEach(u=>{ if(u.pos&&u.pos.art===art&&u.pos.id===id) delete u.pos; });
+    if(art==='kosten') (o.erstattungen||[]).forEach(e=>{ if(e.kostenId===id) delete e.kostenId; });
+    if(o.aufgaben) o.aufgaben=o.aufgaben.filter(a=>!(a.ziel&&a.ziel.art===art&&a.ziel.id===id)); },
   /* US-170: Position in eine andere überführen: Belege, Bankregeln und Buchungen ziehen mit, der Betrag des Ziels bleibt. */
   kostenZusammenfuehren(von,ziel){ const a=state.kosten[von], z=state.kosten[ziel], o=state.objekt; if(!a||!z||a===z) return;
     if((a.belege||[]).length){ z.belege=(z.belege||[]).concat(a.belege); z.verfuegbar='vorhanden'; }
@@ -127,6 +132,7 @@ const store = {
     const alt=String(a.bez||'').trim(), neu=String(z.bez||'').trim();
     if(alt && neu && alt!==neu){ if(o.importRegeln) o.importRegeln=nkRegelKostenartUmbenennen(o.importRegeln, alt, neu); }
     (o.umsaetze||[]).forEach(u=>{ if(u.pos&&u.pos.art==='kosten'&&u.pos.id===a.id) u.pos={art:'kosten',id:z.id}; });
+    (o.gebucht||[]).forEach(e=>{ if(e.art==='kosten'&&e.id===a.id){ e.id=z.id; e.bez=String(z.bez||'').trim(); if(z.techem) e.ohneBetrag=true; } });
     (o.erstattungen||[]).forEach(e=>{ if(e.kostenId===a.id) e.kostenId=z.id; });
     (o.aufgaben||[]).forEach(t=>{ if(t.ziel&&t.ziel.art==='kosten'&&t.ziel.id===a.id) t.ziel={art:'kosten',id:z.id}; });
     state.kosten.splice(von,1); commit(); },
@@ -151,7 +157,7 @@ const store = {
   addAusgabe(){ if(!state.ausgaben) state.ausgaben=[]; state.ausgaben.push(nkAusgabeNeu(objektJahr(snapshot()))); commit(); },
   /* Für den CSV-Import (US-130): vollständige, bereits befüllte Position anlegen (vgl. addKostenPos). */
   addAusgabePos(pos){ if(!state.ausgaben) state.ausgaben=[]; state.ausgaben.push(pos); commit(); },
-  removeAusgabe(idx){ state.ausgaben.splice(idx,1); commit(); },
+  removeAusgabe(idx){ this._verweiseLoesen('ausgabe', (state.ausgaben[idx]||{}).id); state.ausgaben.splice(idx,1); commit(); },
   setAusgabeFeld(idx,field,val){ state.ausgaben[idx][field]=val; commit(); },
   setAusgabeBetrag(idx,val){ state.ausgaben[idx].betrag=+val||0; commit(); },
   // Belege (US-131): art='kosten'|'ausgabe' – dieselbe kleine API für beide Positionsarten.
