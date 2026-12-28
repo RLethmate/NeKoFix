@@ -865,6 +865,7 @@ function nkAufgaben(s) {
     const l = K.filter(k => offen(k.vorschlag) && (k.typ === "heizung") === g[0]);
     if (l.length) out.push({ id: "v-kosten-" + g[1], text: g[2] + ": importierte Werte bestätigen (" + namen(l.map(k => k.bez)) + ")", step: g[1], ziel: { art: "kosten", id: l[0].id }, auto: true, erledigt: false });
   });
+  nkTechemDoppelte(K, O.techem).forEach(d => out.push({ id: "t-doppelt-" + d.id, text: "„" + d.bez + "“ steckt " + (d.sicher ? "" : "vermutlich ") + "schon in der Techem-Abrechnung („" + d.zielBez + "“): zusammenführen oder behalten", step: K[d.idx].typ === "heizung" ? 2 : 3, ziel: { art: "kosten", id: d.id }, auto: true, erledigt: false })); // US-170
   (s.ausgaben || []).forEach(a => { if (offen(a.vorschlag)) out.push({ id: "v-ausgabe-" + a.id, text: "Ausgabe „" + (a.bez || "ohne Bezeichnung") + "“: aus dem Beleg gelesene Werte bestätigen", step: 11, ziel: { art: "ausgabe", id: a.id }, auto: true, erledigt: false }); });
   let zahl = 0; E.forEach(e => (e.mv || []).forEach(m => { zahl += Object.keys(m.erhaltenVorschlag || {}).length; }));
   if (zahl) out.push({ id: "v-erhalten", text: zahl + (zahl === 1 ? " importierten Zahlungseingang" : " importierte Zahlungseingänge") + " bestätigen", step: 6, ziel: null, auto: true, erledigt: false });
@@ -1342,6 +1343,7 @@ function nkVorjahrUebernehmen(src) {
   const objekt = Object.assign({}, o, { von: nkPlusJahr(o.von), bis: nkPlusJahr(o.bis), freigeschaltet: false }); /* US-40: Folgejahr ist eine eigene Abrechnung -> nicht mitfreigeschaltet */
   delete objekt.umsaetze; /* US-150: Buchungen gehören zu ihrem Jahr */
   delete objekt.erstattungen; /* US-154 */
+  delete objekt.techem; /* US-170: eingelesene Abrechnungen gehören zu ihrem Jahr; k.techem/e.techem bleiben zum Wiedererkennen */
   delete objekt.aufgaben; /* US-149: Aufgaben gehören zur Abrechnung, in der sie entstanden sind */
   const einheiten = (s.einheiten || []).map(e => {
     const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis > altBis || (m.bis === altBis && m.laeuft !== false));
@@ -2894,9 +2896,116 @@ function nkTechemAbrechnungParsen(zeilen) {
     const rm = z.match(RUBRIK_ZEILE);
     if (rm) { rubrik = rm[1]; return; }
     const pos = nkTechemZeileParsen(z);
-    if (pos) positionen.push(Object.assign({ rubrik: rubrik }, pos));
+    if (!pos) return;
+    /* US-170: stabiler Schlüssel; gleichnamige Zeilen derselben Rubrik werden durchgezählt statt überschrieben */
+    const basis = rubrik + "|" + pos.bez, n = positionen.filter(p => p.rubrik === rubrik && p.bez === pos.bez).length;
+    positionen.push(Object.assign({ rubrik: rubrik, key: n ? basis + "#" + (n + 1) : basis }, pos));
   });
-  return Object.assign({ positionen: positionen }, nkTechemKopfParsen(zeilen));
+  return Object.assign({ positionen: positionen, teile: nkTechemTeileParsen(zeilen) }, nkTechemKopfParsen(zeilen));
+}
+/* ===== US-170: Techem-Kosten nicht doppelt zählen =====
+   Jede übernommene Position trägt ihren Schlüssel (k.techem), jede Einheit ihre Techem-Kennung (e.techem). So findet
+   ein erneuter Import beides auch nach dem Umbenennen wieder. objekt.techem merkt sich die eingelesenen Abrechnungen
+   und die enthaltenen Einzelrechnungen („Kostenaufstellung des gesamten Objektes“). */
+const NK_TECHEM_HEIZUNG = "Heizkosten|Heizung";
+function nkTechemThema(bez) {
+  const b = String(bez || "").toLowerCase();
+  if (/haftpflicht|rechtsschutz|schornstein/.test(b)) return null;
+  if (/versicherung/.test(b)) return "versicherung";
+  if (/grundsteuer/.test(b)) return "grundsteuer";
+  if (/niederschlag|regenwasser/.test(b)) return "niederschlag";
+  if (/müll|abfall/.test(b)) return "muell";
+  if (/stra(ß|ss)enreinigung/.test(b)) return "strasse";
+  if (/wartung.*heiz|heiz.*wartung/.test(b)) return "heizwartung";
+  if (/heizung|heizkosten|heizöl|brennstoff|erdgas|flüssiggas|\bgas\b|gasabschlag|gasrechnung|gaslieferung|fernwärme|pellet|warmwasser/.test(b)) return "heizung";
+  if (/messdienst|abrechnungsservice|verbrauchserfassung|techem/.test(b)) return "messdienst";
+  if (/wasser/.test(b)) return "wasser";
+  if (/strom|beleuchtung/.test(b)) return "strom";
+  return null;
+}
+/* Einzelrechnungen aus der Kostenaufstellung: { bez, betrag, abschnitt, unter }. Zwischensummen, Abzüge und
+   rechnerische Umbuchungen (z. B. „Kaltwasser für Warmwasser“) sind keine Rechnungen und fallen weg. */
+function nkTechemTeileParsen(zeilen) {
+  const out = []; let an = false, abschnitt = "", unter = "";
+  for (const roh of zeilen || []) {
+    const z = String(roh || "").trim();
+    if (/^Kostenaufstellung des gesamten Objektes/.test(z)) { an = true; continue; }
+    if (!an) continue;
+    if (/^Zu verteilende Gesamtkosten/.test(z)) break;
+    if (/^(Heizungsanlage|Kaltwasserkosten|Betriebskosten|Direktkosten)$/.test(z)) { abschnitt = z; unter = ""; continue; }
+    const zahlen = z.match(/-?\d[\d.]*,\d{2}(?!\d)/g);
+    if (!zahlen) { if (z) unter = z; continue; }
+    const bez = z.slice(0, z.search(/\s-?\d[\d.]*,\d{2,3}(?!\d)|\s\d{2}\.\d{2}\.\d{4}/)).trim();
+    const betrag = nkParseBetrag(zahlen[0]);
+    if (!bez || !(betrag > 0) || /^(Gesamtkosten|Verbrauch$|Brennstoffkosten|Betriebsstrom|Kaltwasser für Warmwasser|Abwasser aus Warmwasser|CO ?2)/.test(bez)) continue;
+    out.push({ bez, betrag, abschnitt, unter });
+  }
+  return out;
+}
+function nkTechemKennung(beleg) { return [beleg && beleg.lage, beleg && beleg.nutzerNr].map(x => String(x || "").trim()).join("|"); }
+/* Zielpositionen und Einzelrechnungen einer Abrechnung in der Form, in der NeKoFix sie führt. */
+function nkTechemInhalt(beleg) {
+  const P = (beleg && beleg.positionen) || [], heizen = P.filter(p => p.rubrik === "Heizkosten"), positionen = [];
+  if (heizen.some(p => p.schluessel === "verbrauch")) positionen.push({ key: NK_TECHEM_HEIZUNG, bez: "Heizung", betrag: Math.round(heizen.reduce((s, p) => s + p.gesamtbetrag, 0) * 100) / 100 });
+  P.filter(p => p.rubrik !== "Heizkosten" || !positionen.length).forEach(p => positionen.push({ key: p.key, bez: p.bez, betrag: p.gesamtbetrag, rubrik: p.rubrik }));
+  const nachName = n => positionen.find(p => p.bez === n);
+  const teile = ((beleg && beleg.teile) || []).map(t => {
+    const ziel = nachName(t.bez) || nachName(t.unter) || (t.abschnitt === "Heizungsanlage" ? positionen.find(p => p.key === NK_TECHEM_HEIZUNG) : null);
+    return ziel ? { bez: t.bez, betrag: t.betrag, key: ziel.key } : null;
+  }).filter(Boolean);
+  return { positionen, teile };
+}
+function nkTechemPositionIndex(kosten, key) {
+  const K = kosten || [], i = K.findIndex(k => k.techem === key);
+  if (i >= 0) return i;
+  if (key === NK_TECHEM_HEIZUNG) return K.findIndex(k => !k.techem && k.typ === "heizung" && k.bez === "Heizung");
+  return K.findIndex(k => !k.techem && k.typ !== "heizung" && nkRubrik(k) + "|" + k.bez === key);
+}
+/* Welche Einheit gehört zur Abrechnung? Kennung vom letzten Import, sonst Name, sonst identische Verbräuche. */
+function nkTechemEinheit(beleg, einheiten, kosten) {
+  const E = einheiten || [], kennung = nkTechemKennung(beleg), einer = l => l.length === 1 ? l[0] : null;
+  let e = kennung !== "|" && einer(E.filter(x => x.techem === kennung));
+  if (e) return { id: e.id, kennung: beleg.lage || beleg.nutzerNr, art: "kennung" };
+  for (const k of [beleg.lage, beleg.nutzerNr].filter(Boolean)) {
+    e = einer(E.filter(x => String(x.name || "").trim().toLowerCase() === k.trim().toLowerCase()));
+    if (e) return { id: e.id, kennung: k, art: "name" };
+  }
+  const v = beleg.positionen.filter(p => p.schluessel === "verbrauch" && p.ihreMenge > 0)
+    .map(p => [(kosten || [])[nkTechemPositionIndex(kosten, p.rubrik === "Heizkosten" ? NK_TECHEM_HEIZUNG : p.key)], p.ihreMenge]).filter(x => x[0]);
+  e = v.length >= 2 && einer(E.filter(x => v.every(([k, m]) => Math.abs((+(k.verbrauch || {})[x.id] || 0) - m) < 0.001)));
+  return e ? { id: e.id, kennung: beleg.lage || beleg.nutzerNr || "", art: "verbrauch" } : null;
+}
+function nkTechemFingerprint(beleg) {
+  return [nkTechemKennung(beleg), beleg.von, beleg.bis].concat(beleg.positionen.map(p => p.key + "=" + p.gesamtbetrag + "/" + p.ihreMenge)).join(";");
+}
+/* gleich = genau diese Abrechnung ist schon übernommen; ersetzt = andere Abrechnung derselben Einheit;
+   zeitraum = eingelesene Abrechnungen mit anderem Zeitraum. */
+function nkTechemStatus(beleg, einheitId, techem, einheiten) {
+  const importe = ((techem && techem.importe) || []).filter(i => (einheiten || []).some(e => e.id === i.einheitId)), fp = nkTechemFingerprint(beleg);
+  return {
+    gleich: importe.find(i => i.fp === fp) || null,
+    ersetzt: importe.find(i => i.fp !== fp && i.einheitId === einheitId) || null,
+    zeitraum: importe.find(i => i.fp !== fp && (i.von !== beleg.von || i.bis !== beleg.bis)) || null
+  };
+}
+/* Kostenpositionen, die vermutlich schon in der Techem-Abrechnung stecken. sicher = Betrag stimmt auf den Cent und
+   die Kostenart widerspricht nicht; sonst nur ähnliche Kostenart (Rückfrage nötig). */
+function nkTechemDoppelte(kosten, inhalt, auchGetrennte) {
+  if (!inhalt || !(inhalt.positionen || []).length) return [];
+  const P = inhalt.positionen, alle = P.concat(inhalt.teile || []);
+  const thema = p => p.rubrik === "Warmwasserkosten" ? "heizung" : nkTechemThema(p.bez);
+  const out = [], direkt = new Set(P.map(p => nkTechemPositionIndex(kosten, p.key))); /* wird ohnehin an Ort und Stelle aktualisiert */
+  (kosten || []).forEach((k, idx) => {
+    if (k.techem || direkt.has(idx) || k.ausgeschlossen || (k.techemGetrennt && !auchGetrennte)) return;
+    const betraege = [+k.betrag || 0].concat((k.belege || []).map(b => +b.betrag || 0)).filter(b => b >= 1);
+    if (!betraege.length) return;
+    const t = k.typ === "heizung" ? "heizung" : nkTechemThema(k.bez);
+    const gleich = alle.filter(p => betraege.some(b => Math.abs(b - p.betrag) < 0.006)), sicher = gleich.find(p => thema(p) === t);
+    const ziel = sicher || (t && alle.find(p => thema(p) === t)) || gleich[0];
+    if (!ziel) return;
+    out.push({ idx, id: k.id, bez: k.bez, betrag: +k.betrag || 0, key: ziel.key, teil: ziel.bez, teilBetrag: ziel.betrag, zielBez: P.find(p => p.key === ziel.key).bez, sicher: !!sicher, betragGleich: gleich.includes(ziel) });
+  });
+  return out;
 }
 /* Ralf-Vorgabe 2026-07-13 (Fund: Testobjekt mit falscher Flächen-Summe berechnete den falschen
    Verteilerschlüssel, s. Session zu "173,5 statt 470,6 m²"): eine Techem-Abrechnung importiert
@@ -3307,6 +3416,15 @@ if (typeof module !== "undefined" && module.exports) {
     nkTechemKopfParsen,
     nkTechemAbrechnungParsen,
     nkTechemGebaeudeAbweichung,
+    NK_TECHEM_HEIZUNG,
+    nkTechemThema,
+    nkTechemTeileParsen,
+    nkTechemInhalt,
+    nkTechemPositionIndex,
+    nkTechemEinheit,
+    nkTechemFingerprint,
+    nkTechemStatus,
+    nkTechemDoppelte,
     nkAusgabeNeu,
     nkAusgabeJahrVorschlag,
     nkBelegPfad,

@@ -44,15 +44,7 @@ async function techemDateiGewaehlt(ev) {
 /* Einheiten-Zuordnung per Namensabgleich (Lage bevorzugt, sonst Ihre Nutzer-Nr.) – genau EIN
    Treffer wird vorbelegt, sonst bleibt die Auswahl leer (Ralf-Entscheidung 2026-07-10:
    Namensabgleich mit Rückfrage statt Raten bei Mehrdeutigkeit). */
-function techemEinheitVorschlag(beleg) {
-  const kandidaten = [beleg && beleg.lage, beleg && beleg.nutzerNr].filter(Boolean);
-  for (const k of kandidaten) {
-    const kl = k.trim().toLowerCase();
-    const treffer = state.einheiten.filter(e => String(e.name || '').trim().toLowerCase() === kl);
-    if (treffer.length === 1) return { id: treffer[0].id, kennung: k }; // Fund 2026-07-10: welche Kennung traf, nicht nur DASS eine traf – sonst zeigt der Hinweis fälschlich immer "lage" an, auch wenn erst der Nutzer-Nr.-Fallback griff.
-  }
-  return null;
-}
+function techemEinheitVorschlag(beleg) { return nkTechemEinheit(beleg, state.einheiten, state.kosten); } /* US-170: auch nach dem Umbenennen */
 function techemReviewOeffnen(beleg) {
   const treffer = techemEinheitVorschlag(beleg);
   const vorschlag = treffer && treffer.id;
@@ -72,7 +64,7 @@ function techemReviewOeffnen(beleg) {
   sel.innerHTML = neuOption + platzhalter + state.einheiten.map(e => '<option value="' + e.id + '"' + (e.id === vorschlag ? ' selected' : '') + '>' + esc(e.name) + '</option>').join('');
   const hinweis = document.getElementById('techem_hinweis');
   hinweis.textContent = treffer
-    ? 'Einheit erkannt über Techem-Kennung „' + treffer.kennung + '" – bitte prüfen.'
+    ? (treffer.art === 'verbrauch' ? 'Einheit an ihren bereits übernommenen Verbräuchen erkannt – bitte prüfen.' : 'Einheit erkannt über Techem-Kennung „' + treffer.kennung + '“ – bitte prüfen.')
     : (kennung ? 'Keine Einheit automatisch erkannt (Techem-Kennung „' + esc(kennung) + '") – neue Einheit vorgeschlagen, oder bestehende Einheit auswählen.' : 'Keine Einheit automatisch erkannt – bitte manuell wählen.');
   document.getElementById('techem_zeitraum').textContent = (beleg.von && beleg.bis) ? (fmtDatum(beleg.von) + ' – ' + fmtDatum(beleg.bis)) : '(nicht erkannt)';
   const body = document.getElementById('techem_positionen');
@@ -81,7 +73,6 @@ function techemReviewOeffnen(beleg) {
      jeden Verteilerschlüssel (nicht nur „verbrauch"), sonst wirkt die übernommene Zahl unbegründet
      und lässt sich nicht gegen die Abrechnung prüfen. */
   body.innerHTML = beleg.positionen.map(p => {
-    const bereitsVorhanden = techemPositionFinden(p) >= 0;
     return '<tr>' +
       '<td style="padding:3px 8px;">' + esc(p.rubrik) + '</td>' +
       '<td style="padding:3px 8px;">' + esc(p.bez) + '<br><span style="font-size:var(--fs-xs);color:var(--muted);">' + esc(SCHLUESSEL[p.schluessel] || p.schluessel) + '</span></td>' +
@@ -90,11 +81,13 @@ function techemReviewOeffnen(beleg) {
       '<td class="num" style="padding:3px 8px;">' + nkFmtZahl(p.preisJeEinheit) + ' EUR/' + esc(p.einheit) + '</td>' +
       '<td class="num" style="padding:3px 8px;">' + nkFmtZahl(p.ihreMenge) + ' ' + esc(p.einheit) + '</td>' +
       '<td class="num" style="padding:3px 8px;">' + eur(p.ihreKosten) + '</td>' +
-      '<td style="padding:3px 8px;">' + (bereitsVorhanden ? 'vorhanden – wird ergänzt' : 'neu') + '</td>' +
+      '<td style="padding:3px 8px;">' + '<span class="techem-status" data-key="' + esc(p.key) + '"></span>' + '</td>' +
       '</tr>';
   }).join('');
   techemFlaecheHinweisAktualisieren();
   techemGebaeudeHinweisAktualisieren(beleg);
+  techemDoppelteZeigen(beleg);
+  techemStatusAktualisieren();
   document.getElementById('techem_overlay').hidden = false;
 }
 /* Ralf-Vorgabe 2026-07-13: Plausi-Hinweis, solange nicht alle Einheiten der Liegenschaft importiert
@@ -117,7 +110,58 @@ function techemGebaeudeHinweisAktualisieren(beleg) {
    PDF-Wert „Ihre Einheiten" – nur wenn beide übereinstimmen, reproduziert NeKoFix Techems „Ihre
    Kosten". Dieser Hinweis zeigt VOR dem Übernehmen, ob/wie die Fläche der gewählten Einheit dadurch
    verändert würde (die eigentliche Synchronisierung passiert in techemUebernehmen). */
-function techemAufEinheitWechsel() { techemFlaecheHinweisAktualisieren(); }
+function techemAufEinheitWechsel() { techemFlaecheHinweisAktualisieren(); techemStatusAktualisieren(); }
+/* US-170: Wurde diese Abrechnung (oder eine andere für dieselbe Einheit) schon übernommen? Dazu je Zeile, was passiert. */
+function techemStatusAktualisieren() {
+  const beleg = _techemBeleg || null, el = document.getElementById('techem_status_hinweis'), sel = document.getElementById('techem_einheit'); if (!beleg || !el) return;
+  const einheitId = +sel.value || 0, st = nkTechemStatus(beleg, einheitId, state.objekt.techem, state.einheiten);
+  const name = id => '„' + esc((state.einheiten.find(e => e.id === id) || {}).name || '?') + '“', zeit = i => i.von && i.bis ? fmtDatum(i.von) + ' – ' + fmtDatum(i.bis) : 'Zeitraum nicht erkannt';
+  const teile = [];
+  if (st.gleich) teile.push('<b>Diese Abrechnung ist schon übernommen</b> (Einheit ' + name(st.gleich.einheitId) + ', am ' + fmtDatum(st.gleich.am) + '). Erneutes Übernehmen zählt nichts doppelt, setzt aber von Hand geänderte Beträge auf die Werte der Abrechnung zurück.');
+  else if (st.ersetzt) teile.push('<b>Für ' + name(einheitId) + ' ist schon eine andere Abrechnung übernommen</b> (' + zeit(st.ersetzt) + (st.ersetzt.mieter ? ', ' + esc(st.ersetzt.mieter) : '') + '). Ihr Verbrauch wird ersetzt, nicht addiert. Bei zwei Abrechnungen wegen eines Mieterwechsels bitte den Verbrauch danach von Hand zusammenzählen.');
+  if (!st.gleich && st.zeitraum) teile.push('<b>Anderer Zeitraum:</b> Bisher eingelesen ist ' + zeit(st.zeitraum) + ', diese Abrechnung gilt für ' + zeit(beleg) + '. Beim Übernehmen werden die Gesamtkosten ersetzt.');
+  el.innerHTML = teile.length ? '<div class="warn-box" style="margin:0 18px 10px;">' + teile.join('<br>') + '</div>' : '';
+  document.getElementById('techem_uebernehmen').textContent = st.gleich ? 'Erneut übernehmen' : 'Übernehmen';
+  const heiz = beleg.positionen.filter(p => p.rubrik === 'Heizkosten'), mitBlock = heiz.some(p => p.schluessel === 'verbrauch'), heizSumme = heiz.reduce((s, p) => s + p.gesamtbetrag, 0);
+  beleg.positionen.forEach((p, i) => {
+    const block = mitBlock && p.rubrik === 'Heizkosten', k = state.kosten[nkTechemPositionIndex(state.kosten, block ? NK_TECHEM_HEIZUNG : p.key)], soll = block ? heizSumme : p.gesamtbetrag;
+    let text = 'neu';
+    if (k) {
+      if (Math.abs((+k.betrag || 0) - soll) > 0.01) text = 'wird ersetzt (bisher ' + eur(k.betrag) + ')';
+      else if (p.schluessel === 'verbrauch' && Math.abs((+(k.verbrauch || {})[einheitId] || 0) - p.ihreMenge) > 0.001) text = 'vorhanden, Verbrauch wird ergänzt';
+      else text = 'vorhanden, unverändert';
+    }
+    const s = document.querySelectorAll('#techem_positionen .techem-status')[i]; if (s) s.textContent = text;
+  });
+}
+/* US-170: schon erfasste Kosten, die in dieser Abrechnung stecken. Betragsgleiche sind vorgewählt, ähnliche nicht. */
+function techemDoppelteZeigen(beleg) {
+  const el = document.getElementById('techem_doppelt'); if (!el) return;
+  ensureIds();
+  const d = nkTechemDoppelte(state.kosten, nkTechemInhalt(beleg), true);
+  el.innerHTML = !d.length ? '' : '<div class="warn-box" style="margin:0 18px 10px;max-height:24vh;overflow:auto;"><b>Schon erfasste Kosten, die in dieser Abrechnung stecken können</b>' +
+    d.map(x => '<label style="display:flex;gap:8px;align-items:flex-start;margin-top:6px;"><input type="checkbox" style="width:auto;flex:none;margin-top:3px;" class="techem-doppelt-wahl" data-id="' + x.id + '" data-key="' + esc(x.key) + '"' + (x.sicher && !state.kosten[x.idx].techemGetrennt ? ' checked' : '') + '><span>„' + esc(x.bez) + '“ (' + eur(x.betrag) + ') mit „' + esc(x.zielBez) + '“ zusammenführen: ' + (x.betragGleich ? 'gleicher Betrag wie „' + esc(x.teil) + '“' : 'ähnliche Kostenart, Betrag weicht ab') + '</span></label>').join('') +
+    '<span class="warn-note">Zusammenführen: Es gilt der Betrag aus der Abrechnung, Belege bleiben erhalten. Ohne Haken bleiben beide stehen und zählen beide.</span></div>';
+}
+/* Aufgabe „steckt schon in der Techem-Abrechnung“: Entscheidung abfragen. */
+async function techemDoppeltFragen(kostenId) {
+  const d = nkTechemDoppelte(state.kosten, state.objekt.techem).find(x => x.id === kostenId); if (!d) return;
+  const wahl = await frageAuswahl('Kosten doppelt erfasst?', '„' + d.bez + '“ (' + eur(d.betrag) + ')\n' + (d.betragGleich ? 'hat denselben Betrag wie „' + d.teil + '“' : 'ähnelt „' + d.teil + '“ (' + eur(d.teilBetrag) + ')') + ' aus der Techem-Abrechnung.\n\nBeim Zusammenführen bleibt nur „' + d.zielBez + '“ mit dem Betrag aus der Abrechnung. Belege ziehen mit um.',
+    [{ wert: 'zusammen', text: 'Zusammenführen', haupt: true }, { wert: 'getrennt', text: 'Nein, das sind andere Kosten' }, { wert: 'spaeter', text: 'Später entscheiden' }], 'spaeter');
+  const von = state.kosten.findIndex(k => k.id === kostenId); if (wahl === 'spaeter' || von < 0) return;
+  if (wahl === 'getrennt') store.setKostenFeld(von, 'techemGetrennt', true);
+  else {
+    const ziel = nkTechemPositionIndex(state.kosten, d.key);
+    if (ziel < 0) { alert('Die Position „' + d.zielBez + '“ gibt es nicht mehr. Es wurde nichts geändert.'); return; }
+    techemZusammenfuehren(von, ziel);
+  }
+  renderAll();
+}
+function techemZusammenfuehren(von, ziel) {
+  const z = state.kosten[ziel], mitBeleg = (state.kosten[von].belege || []).length > 0;
+  store.kostenZusammenfuehren(von, ziel);
+  if (mitBeleg && typeof belegNamenAktualisierenDebounced === 'function') belegNamenAktualisierenDebounced('kosten', state.kosten.indexOf(z));
+}
 function techemFlaecheHinweisAktualisieren() {
   const beleg = _techemBeleg;
   const hinweisEl = document.getElementById('techem_flaeche_hinweis');
@@ -146,7 +190,7 @@ function techemReviewSchliessen() { const ov = document.getElementById('techem_o
    angelegt. Bei schluessel="verbrauch" wird zusätzlich NUR die Verbrauchsmenge DIESER Einheit
    gesetzt (k.verbrauch bleibt für andere Einheiten unangetastet – die werden über weitere Importe
    ergänzt). */
-function techemPositionFinden(p) { return state.kosten.findIndex(k => k.bez === p.bez && nkRubrik(k) === p.rubrik); }
+function techemPositionFinden(p) { return nkTechemPositionIndex(state.kosten, p.key); } /* US-170 */
 /* Ralf-Vorgabe 2026-07-11: bereits vorhandene Werte (Mieter-Name/Vermieter/Anschrift/IBAN) NICHT
    stumm überschreiben, sondern – wie beim Vorjahres-Kosten-Übernehmen (US-90) – direkt mit dem
    neuen Wert überschreiben, aber als unbestätigten Vorschlag markieren (blaues Eck), solange der
@@ -178,6 +222,14 @@ function techemAktiveMvIndex(einheitIdx) {
 function techemUebernehmen() {
   const beleg = _techemBeleg; if (!beleg) return;
   const sel = document.getElementById('techem_einheit');
+  ensureIds();
+  const schon = nkTechemStatus(beleg, +sel.value || 0, state.objekt.techem, state.einheiten).gleich; /* US-170 */
+  if (schon && sel.value !== String(schon.einheitId)) {
+    if (!confirm('Diese Abrechnung ist schon der Einheit „' + state.einheiten.find(e => e.id === schon.einheitId).name + '“ zugeordnet.\n\nOK: Verbrauch dort entfernen und der gewählten Einheit zuordnen.\nAbbrechen: nichts ändern.')) return;
+    state.kosten.forEach(k => { if (k.techem && k.verbrauch) delete k.verbrauch[schon.einheitId]; });
+    const vorher = state.einheiten.find(e => e.id === schon.einheitId); delete vorher.techem;
+    store.setObjektFeld('techem', Object.assign({}, state.objekt.techem, { importe: state.objekt.techem.importe.filter(i => i !== schon) }));
+  }
   let einheitId, einheitIdx, neuAngelegteEinheit = null;
   if (sel.value === '__neu__') {
     /* Ralf-Vorgabe 2026-07-10: vorgeschlagene neue Einheit jetzt tatsächlich anlegen, statt nur zur
@@ -195,6 +247,16 @@ function techemUebernehmen() {
   }
   if (!einheitId) { alert('Bitte eine Einheit auswählen.'); return; }
   const kostenVorher = state.kosten.slice(); /* US-149: für die Aufgabe „auf doppelte Positionen prüfen" */
+  /* US-170: gewählte Doppelte. Fehlt die Techem-Position noch, übernimmt die vorhandene ihre Rolle (Name und Belege
+     bleiben); sonst wird sie nach dem Import in die Techem-Position überführt. */
+  const inhalt = nkTechemInhalt(beleg), ueberfuehren = [];
+  document.querySelectorAll('.techem-doppelt-wahl:checked').forEach(c => {
+    const k = state.kosten.find(x => String(x.id) === c.dataset.id), key = c.dataset.key; if (!k) return;
+    delete k.techemGetrennt;
+    if (nkTechemPositionIndex(state.kosten, key) < 0 && (k.typ === 'heizung') === (key === NK_TECHEM_HEIZUNG)) k.techem = key;
+    else ueberfuehren.push([k, key]);
+  });
+  const alsTechem = (idx, key) => { const k = state.kosten[idx]; k.techem = key; delete k.betragAusBeleg; if (k.vorjahr) k.vorjahr = false; }; /* ein späterer Beleg darf den Betrag nicht mehr überschreiben */
   /* Fund 2026-07-11 (Ralf): "Ihre Kosten" einer schluessel="flaeche"-Position ergibt sich bei Techem
      aus Gesamtkosten : Gesamtfläche x Ihre Fläche. NeKoFix berechnet den Anteil dagegen selbst aus
      der in "Objekt & Einheiten" hinterlegten Fläche (nkFactor/nkFaktorFuer liest e.flaeche) – ohne
@@ -268,7 +330,7 @@ function techemUebernehmen() {
     const flaeche = beleg.positionen.find(p => p.rubrik === rubrik && p.schluessel === 'flaeche');
     const verbrauch = beleg.positionen.find(p => p.rubrik === rubrik && p.schluessel === 'verbrauch');
     if (!verbrauch) return { flaeche: null, verbrauch: null };
-    let hidx = state.kosten.findIndex(k => k.typ === 'heizung' && k.bez === bez);
+    let hidx = nkTechemPositionIndex(state.kosten, NK_TECHEM_HEIZUNG);
     const gesamt = (flaeche ? flaeche.gesamtbetrag : 0) + verbrauch.gesamtbetrag;
     if (hidx < 0) {
       store.addKostenPos({ bez: bez, betrag: gesamt, typ: 'heizung', schluessel: 'verbrauch', einheit: verbrauch.einheit, verbrauch: {}, gesamtmenge: verbrauch.gesamtmenge });
@@ -293,6 +355,7 @@ function techemUebernehmen() {
         store.setKostenVorschlagFeld(hidx, 'gesamtmenge', true);
       }
     }
+    alsTechem(hidx, NK_TECHEM_HEIZUNG);
     store.setKostenVerbrauch(hidx, einheitId, verbrauch.ihreMenge);
     /* Energieart: Ralfs Vorgabe "herausfinden, welcher Typ Heizung das ist" – aus der
        Verbrauchsanalyse-Zeile "Menge <Energieträger> in <Einheit>" abgeleitet (s. calc.js
@@ -376,8 +439,15 @@ function techemUebernehmen() {
         }
       }
     }
+    alsTechem(idx, p.key);
     if (p.schluessel === 'verbrauch') store.setKostenVerbrauch(idx, einheitId, p.ihreMenge);
   });
+  ensureIds();
+  ueberfuehren.forEach(([k, key]) => { const von = state.kosten.indexOf(k), ziel = nkTechemPositionIndex(state.kosten, key); if (von >= 0 && ziel >= 0) techemZusammenfuehren(von, ziel); });
+  if (nkTechemKennung(beleg) !== '|') state.einheiten[einheitIdx].techem = nkTechemKennung(beleg);
+  const fp = nkTechemFingerprint(beleg), heute = new Date(), am = heute.getFullYear() + '-' + String(heute.getMonth() + 1).padStart(2, '0') + '-' + String(heute.getDate()).padStart(2, '0');
+  store.setObjektFeld('techem', { positionen: inhalt.positionen, teile: inhalt.teile, importe: ((state.objekt.techem || {}).importe || []).filter(i => i.fp !== fp && i.einheitId !== einheitId).concat({ fp, einheitId, von: beleg.von, bis: beleg.bis, mieter: beleg.mieterName || '', am }) });
+  if (typeof finalizeVorjahrWennFertig === 'function') finalizeVorjahrWennFertig();
   const einheitName = (state.einheiten.find(e => e.id === einheitId) || {}).name || '?';
   const anzahl = sonstigePositionen.length + (heiz.verbrauch ? 1 : 0);
   techemReviewSchliessen();
@@ -399,13 +469,16 @@ function techemUebernehmen() {
   if (neuAngelegteEinheit) neu('personen', E + 'Personenzahl prüfen (vorbelegt mit ' + (+einheit.personen || 0) + ')', 0, { art: 'einheit', id: einheitId });
   if (mv && !String(mv.mieter || '').trim()) neu('name', E + 'Mieternamen eintragen', 7, { art: 'mieter', id: mv.id }, 'mieter');
   if (mv && neuAngelegteEinheit) neu('vertrag', E + 'Mietzeit, Miete und Vorauszahlung eintragen', 7, { art: 'mieter', id: mv.id });
-  const heizBlock = heiz.verbrauch && state.kosten.find(k => k.typ === 'heizung' && k.bez === 'Heizung');
+  const heizBlock = heiz.verbrauch && state.kosten[nkTechemPositionIndex(state.kosten, NK_TECHEM_HEIZUNG)];
   if (heizBlock && !heizBlock.energieart) neu('energieart', 'Heizung: Energieart auswählen', 2, { art: 'kosten', id: heizBlock.id }, 'energieart');
   neu('abgleich', E + anzahl + ' übernommene Kostenpositionen mit der Techem-Abrechnung vergleichen', 3);
-  const uebernommen = new Set(sonstigePositionen.map(p => techemPositionFinden(p)));
-  if (kostenVorher.some(k => k.typ !== 'heizung' && !uebernommen.has(state.kosten.indexOf(k)))) neu('doppelt', 'Kosten: übernommene und bereits vorhandene Positionen auf Doppeltes prüfen', 3);
-  store.addAufgaben(aufg);
+  /* US-170: erkannte Doppelte meldet nkAufgaben() einzeln; hier nur, was sich nicht zuordnen ließ. */
+  const erkannt = new Set(nkTechemDoppelte(state.kosten, state.objekt.techem, true).map(d => d.id));
+  const rest = kostenVorher.filter(k => state.kosten.includes(k) && !k.techem && !k.ausgeschlossen && !erkannt.has(k.id));
+  if (rest.length) neu('doppelt', 'Kosten: prüfen, ob schon in der Techem-Abrechnung enthalten: ' + rest.map(k => k.bez).join(', '), 3);
+  /* Beim erneuten Einlesen derselben Abrechnung bleiben erledigte Aufgaben erledigt. */
+  store.addAufgaben(schon ? aufg.filter(a => !(state.objekt.aufgaben || []).some(b => b.id === a.id)) : aufg);
   ui.navAufgabenOpen = true; renderNavPlausi();
   const offen = nkAufgaben(state).filter(a => !a.erledigt).length;
-  alert(anzahl + ' Kostenpositionen aus der Techem-Abrechnung übernommen (Einheit „' + einheitName + '“).\n\nWas noch zu tun ist, steht links unter „Aufgaben“ (' + offen + ' offen) und bleibt dort, bis es erledigt ist.');
+  alert(anzahl + ' Kostenpositionen aus der Techem-Abrechnung ' + (schon ? 'abgeglichen, nichts doppelt gezählt' : 'übernommen') + ' (Einheit „' + einheitName + '“).\n\nWas noch zu tun ist, steht links unter „Aufgaben“ (' + offen + ' offen) und bleibt dort, bis es erledigt ist.');
 }

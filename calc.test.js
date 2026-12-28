@@ -2196,6 +2196,76 @@ test("nkTechemGebaeudeAbweichung: ohne Gesamtmenge in der Abrechnung kein Hinwei
 });
 
 // Ralf-Vorgabe 2026-07-11: Kopfzeilen einer zweiten, unredigierten echten Testvorlage
+/* ===== US-170: Techem-Kosten nicht doppelt zählen ===== */
+const TECHEM_AUFSTELLUNG = [
+  "Kostenaufstellung des gesamten Objektes", "Heizungsanlage", "Brennstoff",
+  "Anlieferung Brennstoff  67.982,000  20.05.2025  7.947,75", "CO 2 -Kosten Vermieter  -220,08", "Verbrauch  67.982,000  7.727,67",
+  "Brennstoffkosten  540,94", "Verbrauchserfassung  620,62  1.161,56", "Gerätewartung Heizung  336,45  336,45",
+  "Kaltwasser für Warmwasser (K) (3)  205,06", "Gesamtkosten Heizungsanlage  9.751,83  9.751,83",
+  "Kaltwasserkosten", "Kaltwasser Gesamt", "Wasserbezug gesamt  20.05.2025  909,44", "Kaltwasser für Warmwasser (K) (3)  -205,06  704,38",
+  "Betriebskosten", "Grundsteuer  25.01.2024  1.552,44  1.552,44", "Allgemeinstrom", "1. Rechnung  20.05.2025  1.123,84",
+  "Zu verteilende Gesamtkosten  19.778,55", "Danach  1,00"
+];
+const techemBeleg170 = () => calc.nkTechemAbrechnungParsen(TECHEM_SEITE1_ZEILEN.concat(TECHEM_AUFSTELLUNG));
+test("US-170 nkTechemTeileParsen: nur echte Einzelrechnungen", () => {
+  assert.deepEqual(calc.nkTechemTeileParsen(TECHEM_AUFSTELLUNG).map(t => [t.bez, t.betrag]), [
+    ["Anlieferung Brennstoff", 7947.75], ["Verbrauchserfassung", 620.62], ["Gerätewartung Heizung", 336.45],
+    ["Wasserbezug gesamt", 909.44], ["Grundsteuer", 1552.44], ["1. Rechnung", 1123.84]]);
+  assert.deepEqual(calc.nkTechemTeileParsen(["Grundsteuer  25.01.2024  1.552,44"]), []);
+});
+test("US-170 nkTechemInhalt: Einzelrechnungen zeigen auf ihre Position", () => {
+  const i = calc.nkTechemInhalt(techemBeleg170()), key = b => i.teile.find(t => t.bez === b).key;
+  assert.equal(i.positionen[0].key, calc.NK_TECHEM_HEIZUNG);
+  assert.equal(i.positionen[0].betrag, 8136.75);
+  assert.equal(key("Anlieferung Brennstoff"), calc.NK_TECHEM_HEIZUNG);
+  assert.equal(key("Wasserbezug gesamt"), "Kaltwasserkosten|Kaltwasser Gesamt");
+  assert.equal(key("1. Rechnung"), "Betriebskosten|Allgemeinstrom");
+});
+test("US-170 nkTechemPositionIndex: findet umbenannte Positionen, verwechselt gleichnamige Rubriken nicht", () => {
+  const K = [{ bez: "Heizung (Erdgas)", typ: "heizung", techem: calc.NK_TECHEM_HEIZUNG }, { bez: "Grundsteuer 2025", techem: "Betriebskosten|Grundsteuer" }, { bez: "Müllabfuhr" }, { bez: "Heizung", typ: "heizung" }];
+  assert.equal(calc.nkTechemPositionIndex(K, calc.NK_TECHEM_HEIZUNG), 0);
+  assert.equal(calc.nkTechemPositionIndex(K, "Betriebskosten|Grundsteuer"), 1);
+  assert.equal(calc.nkTechemPositionIndex(K, "Betriebskosten|Müllabfuhr"), 2);
+  assert.equal(calc.nkTechemPositionIndex(K, "Warmwasserkosten|30% Grundkosten"), -1);
+});
+test("US-170 gleichnamige Zeilen einer Rubrik bekommen eigene Schlüssel", () => {
+  const z = "Gerätewartung  10,00 :  7,000 Nutzeinheiten  =  1,428571 x  1,000  =  1,43";
+  assert.deepEqual(calc.nkTechemAbrechnungParsen(["Betriebskosten", z, z]).positionen.map(p => p.key), ["Betriebskosten|Gerätewartung", "Betriebskosten|Gerätewartung#2"]);
+});
+test("US-170 nkTechemEinheit: Kennung vor Name, danach gleiche Verbräuche", () => {
+  const b = techemBeleg170(), kennung = calc.nkTechemFingerprint(b).split(";")[0];
+  assert.equal(calc.nkTechemEinheit(b, [{ id: 1, name: b.lage }, { id: 2, name: "Wohnung unten", techem: kennung }], []).id, 2);
+  assert.equal(calc.nkTechemEinheit(b, [{ id: 1, name: b.lage }, { id: 2, name: "x" }], []).art, "name");
+  const K = b.positionen.filter(p => p.schluessel === "verbrauch").map(p => p.rubrik === "Heizkosten" ? { bez: "Heizung", typ: "heizung", verbrauch: { 7: p.ihreMenge } } : { bez: p.bez, rubrik: p.rubrik, verbrauch: { 7: p.ihreMenge } });
+  assert.deepEqual([calc.nkTechemEinheit(b, [{ id: 7, name: "neu" }, { id: 8, name: "y" }], K)].map(x => [x.id, x.art]), [[7, "verbrauch"]]);
+  assert.equal(calc.nkTechemEinheit(b, [{ id: 8, name: "y" }], K), null);
+});
+test("US-170 nkTechemStatus: gleich, ersetzt, anderer Zeitraum", () => {
+  const b = techemBeleg170(), fp = calc.nkTechemFingerprint(b), E = [{ id: 1 }, { id: 2 }], st = i => calc.nkTechemStatus(b, 1, { importe: [i] }, E);
+  assert.ok(st({ fp, einheitId: 1, von: b.von, bis: b.bis }).gleich);
+  assert.ok(st({ fp: "x", einheitId: 1, von: b.von, bis: b.bis }).ersetzt);
+  const andere = st({ fp: "x", einheitId: 2, von: b.von, bis: b.bis });
+  assert.deepEqual([andere.gleich, andere.ersetzt, andere.zeitraum], [null, null, null]);
+  assert.ok(st({ fp: "x", einheitId: 2, von: "2020-01-01", bis: "2020-12-31" }).zeitraum);
+  assert.equal(st({ fp, einheitId: 99 }).gleich, null);
+});
+test("US-170 nkTechemDoppelte: Cent-Treffer sicher, ähnliche Kostenart nur vermutlich, Rest unberührt", () => {
+  const i = calc.nkTechemInhalt(techemBeleg170());
+  const K = [{ id: 1, bez: "Gaslieferung", betrag: 7947.75 }, { id: 2, bez: "Müllbeseitigung", betrag: 900 }, { id: 3, bez: "Hauswart", betrag: 1200 },
+    { id: 4, bez: "Gebäudehaftpflichtversicherung", betrag: 300 }, { id: 5, bez: "Grundsteuer", betrag: 1552.44, techem: "Betriebskosten|Grundsteuer" },
+    { id: 6, bez: "Heizung (Erdgas)", typ: "heizung", betrag: 3600 }, { id: 7, bez: "Gas", betrag: 50, techemGetrennt: true }, { id: 8, bez: "Wasser", betrag: 0, belege: [{ betrag: 909.44 }] },
+    { id: 9, bez: "Hausmeister", betrag: 1552.44 }];
+  const d = calc.nkTechemDoppelte(K, i);
+  assert.deepEqual(d.map(x => [x.id, x.sicher]), [[1, true], [2, false], [6, false], [8, true], [9, false]]);
+  assert.equal(d[0].key, calc.NK_TECHEM_HEIZUNG);
+  assert.equal(calc.nkTechemDoppelte(K, i, true).length, 6);
+  assert.deepEqual(calc.nkTechemDoppelte(K, undefined), []);
+});
+test("US-170 Jahreswechsel: Importliste endet, Wiedererkennung bleibt", () => {
+  const n = calc.nkVorjahrUebernehmen({ objekt: { von: "2025-01-01", bis: "2025-12-31", techem: { importe: [] } }, einheiten: [{ id: 1, techem: "EG|EG", mv: [] }], kosten: [{ id: 1, bez: "G", techem: "a|b" }] });
+  assert.deepEqual([n.objekt.techem, n.einheiten[0].techem, n.kosten[0].techem], [undefined, "EG|EG", "a|b"]);
+});
+
 // ("Buick, Nathalie - 2OG-Techem2.pdf") - anders als TECHEM_SEITE1_ZEILEN oben (deren
 // Absender/Name/IBAN Ralf beim Anonymisieren durch Platzhalter wie "Auftraggeber"/"....." ersetzt
 // hat) zeigt diese Vorlage die echte Feldstruktur unverändert, nur mit erfundenen Dummy-Werten

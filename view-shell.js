@@ -186,6 +186,7 @@ function aufgabenAufraeumen(){ store.removeErledigteAufgaben(nkAufgaben(state).f
 /* Zum betroffenen Reiter springen und die Stelle kurz hervorheben. */
 function aufgabeOeffnen(id){
   const a=nkAufgaben(state).find(x=>x.id===id); if(!a) return; go(a.step);
+  if(id.startsWith('t-doppelt-')) techemDoppeltFragen(a.ziel.id); /* US-170 */
   const z=a.ziel||{}; let el=null;
   if(z.art==='einheit') el=document.getElementById('einh-flaeche-wrap-'+state.einheiten.findIndex(e=>e.id===z.id));
   if(z.art==='zahlung') el=document.getElementById(z.id==='anschrift'?'z_strasse_wrap':'z_'+z.id+'_wrap');
@@ -488,8 +489,8 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.201.0";
-const BUILD_DATE="2026-12-27";
+const APP_VERSION="v-0.202.0";
+const BUILD_DATE="2026-12-28";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 
