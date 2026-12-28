@@ -2147,6 +2147,41 @@ function nkUmsatzKey(u) {
 }
 /* nurListe (US-160, optional): Prüfung je Buchung, ob sie nur in der Liste steht und nicht in den Kosten dieses Jahrgangs. */
 const nkIstRueckbuchung = b => /r(ü|ue|u)ck(last|buch|gabe|ruf)|retoure|storno|rlst/i.test(String((b && b.zweck) || ""));
+/* ===== US-172: einziger Schreibweg für den Betrag einer Kostenart (bzw. aus Belegen auch einer Ausgabe) =====
+   Wer einen Betrag setzt, nennt die Quelle; die Merker vorjahr, betragAusBeleg, sockel, doppeltOk und
+   vorschlag.betrag werden nur hier gepflegt. Verändert ausschließlich die übergebene Position.
+   opts.pruefen: true = blaue Ecke, false = Ecke entfernen, weggelassen = unverändert (bei "hand" immer entfernen)
+   opts.sockel (nur "zahlung"): von Hand erfasster Teil; null = keiner, weggelassen = unverändert */
+const NK_BETRAG_QUELLEN = ["hand", "zahlung", "beleg", "techem"];
+const NK_BETRAG_MERKER = ["betrag", "vorjahr", "betragAusBeleg", "sockel", "doppeltOk"];
+function nkBetragSetzen(pos, betrag, quelle, opts) {
+  if (!NK_BETRAG_QUELLEN.includes(quelle)) throw new Error("Betrag ohne gültige Quelle: " + quelle);
+  const o = opts || {};
+  pos.betrag = +betrag || 0;
+  if (pos.vorjahr) pos.vorjahr = false;
+  if (quelle === "beleg") pos.betragAusBeleg = true; else delete pos.betragAusBeleg;
+  if (quelle !== "zahlung" || o.sockel === null) { delete pos.sockel; delete pos.doppeltOk; }
+  else if (o.sockel !== undefined) pos.sockel = o.sockel;
+  if (quelle === "hand" || o.pruefen === false) nkVorschlagEntfernen(pos, "betrag");
+  else if (o.pruefen) pos.vorschlag = Object.assign({}, pos.vorschlag, { betrag: true });
+  return pos;
+}
+function nkVorschlagEntfernen(pos, feld) {
+  if (!pos.vorschlag) return;
+  delete pos.vorschlag[feld];
+  if (!Object.keys(pos.vorschlag).length) delete pos.vorschlag;
+}
+/* Offenen Vorjahres- oder Importwert unverändert bestätigen. */
+function nkBetragBestaetigen(pos) { if (pos.vorjahr) pos.vorjahr = false; else nkVorschlagEntfernen(pos, "betrag"); return pos; }
+/* Aus einem Beleg gelesene Werte (nkBelegWerte) übernehmen; unbestätigte bekommen die blaue Ecke. */
+function nkBelegWerteAnwenden(pos, werte, bestaetigt) {
+  Object.keys(werte).forEach(f => {
+    if (f === "betrag") { nkBetragSetzen(pos, werte.betrag, "beleg", { pruefen: bestaetigt ? undefined : true }); return; }
+    pos[f] = werte[f];
+    if (!bestaetigt) pos.vorschlag = Object.assign({}, pos.vorschlag, { [f]: true });
+  });
+  return pos;
+}
 /* ===== US-171: Buchungsnachweis =====
    objekt.gebucht hält fest, welche Buchung in welchen Betrag eingeflossen ist:
    { fp, art:"kosten"|"mieter"|"ausgabe", id, monat?, bez?, betrag, datum, name, zweck, ohneBetrag? }.
@@ -3527,6 +3562,10 @@ if (typeof module !== "undefined" && module.exports) {
     nkBetragHerkunft,
     nkCsvZellen,
     nkIstRueckbuchung,
+    NK_BETRAG_MERKER,
+    nkBetragSetzen,
+    nkBetragBestaetigen,
+    nkBelegWerteAnwenden,
     NK_TECHEM_HEIZUNG,
     nkTechemThema,
     nkTechemTeileParsen,

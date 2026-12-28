@@ -261,7 +261,7 @@ function techemUebernehmen() {
     if (nkTechemPositionIndex(state.kosten, key) < 0 && (k.typ === 'heizung') === (key === NK_TECHEM_HEIZUNG)) k.techem = key;
     else ueberfuehren.push([k, key]);
   });
-  const alsTechem = (idx, key) => { const k = state.kosten[idx]; k.techem = key; delete k.betragAusBeleg; if (k.vorjahr) k.vorjahr = false; }; /* ein späterer Beleg darf den Betrag nicht mehr überschreiben */
+  const alsTechem = (idx, key) => { const k = state.kosten[idx]; k.techem = key; };
   /* Fund 2026-07-11 (Ralf): "Ihre Kosten" einer schluessel="flaeche"-Position ergibt sich bei Techem
      aus Gesamtkosten : Gesamtfläche x Ihre Fläche. NeKoFix berechnet den Anteil dagegen selbst aus
      der in "Objekt & Einheiten" hinterlegten Fläche (nkFactor/nkFaktorFuer liest e.flaeche) – ohne
@@ -346,8 +346,7 @@ function techemUebernehmen() {
          importiert) -> setzen UND als unbestätigten Vorschlag markieren, statt stillschweigend zu
          überschreiben – konsistent mit allen anderen Importwerten. */
       const altBetrag = +store.kosten(hidx).betrag || 0;
-      store.setKostenFeld(hidx, 'betrag', gesamt);
-      if (altBetrag && techemIstAbweichendeZahl(altBetrag, gesamt)) store.setKostenVorschlagFeld(hidx, 'betrag', true);
+      store.setKostenBetrag(hidx, gesamt, 'techem', { pruefen: (altBetrag && techemIstAbweichendeZahl(altBetrag, gesamt)) || undefined });
       /* Ralf-Vorgabe 2026-07-13: Gesamtmenge der Liegenschaft steht schon auf dem ERSTEN
          importierten Mieter-PDF (s. calc.js nkVerbrauchGesamt) – leer/0 direkt übernehmen, eine
          bereits gesetzte abweichende Gesamtmenge NICHT stumm überschreiben, sondern wie die
@@ -423,8 +422,7 @@ function techemUebernehmen() {
          unbestätigten Vorschlag markieren (blaues Eck). */
       const alt = store.kosten(idx);
       const altBetrag = +alt.betrag || 0, altSchluessel = alt.schluessel, altEinheit = alt.einheit;
-      store.setKostenFeld(idx, 'betrag', p.gesamtbetrag);
-      if (altBetrag && Math.abs(altBetrag - p.gesamtbetrag) > 0.01) store.setKostenVorschlagFeld(idx, 'betrag', true);
+      store.setKostenBetrag(idx, p.gesamtbetrag, 'techem', { pruefen: (altBetrag && Math.abs(altBetrag - p.gesamtbetrag) > 0.01) || undefined });
       store.setKostenFeld(idx, 'schluessel', p.schluessel);
       if (altSchluessel && altSchluessel !== p.schluessel) store.setKostenVorschlagFeld(idx, 'schluessel', true);
       if (p.einheit) {

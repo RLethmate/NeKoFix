@@ -361,8 +361,7 @@ async function belegInJahrgangAblegen(j, umsatzId, file, art, posId){
   _jahrgangAendern(j, x=>{
     const l=art==='kosten' ? (x.kosten||(x.kosten=[])) : (x.ausgaben||(x.ausgaben=[])); let p=l.find(q=>q.id===id);
     if(!p){ if(!neu) return; p=nkClone(neu); l.push(p); }
-    Object.keys(werte).forEach(f=>{ p[f]=werte[f]; if(!p.vorschlag) p.vorschlag={}; p.vorschlag[f]=true; });
-    if('betrag' in werte){ p.betragAusBeleg=true; if(p.vorjahr) p.vorjahr=false; }
+    nkBelegWerteAnwenden(p, werte);
     if(!p.belege) p.belege=[]; p.belege.push(nkClone(beleg)); p.verfuegbar='vorhanden';
     const b=u&&(x.objekt.umsaetze||[]).find(q=>q.id===umsatzId);
     if(b){ if(neu) b.pos={ art:art, id:id }; delete b.ohneBeleg; if(!b.belege) b.belege=[]; if(!b.belege.includes(key)) b.belege.push(key); }
@@ -895,7 +894,7 @@ async function eingangAbheften(){
       _jahrgangAendern(j, function(dd){
         if(art==='ausgabe' && zuAusgabe!=null){ const a=(dd.ausgaben||[]).find(x=>x.id===zuAusgabe); if(a){ if(!a.belege) a.belege=[]; a.belege.push(nkClone(beleg)); a.verfuegbar='vorhanden'; } }
         else if(art==='ausgabe'){ if(!dd.ausgaben) dd.ausgaben=[]; dd.ausgaben.push(Object.assign(nkClone(neueAusgabe), { id:neueId, belege:[nkClone(beleg)], verfuegbar:'vorhanden' })); }
-        else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ const w=nkBelegWerte('kosten', k, beleg, e.jahr); Object.assign(k, w); if('betrag' in w){ k.betragAusBeleg=true; k.vorjahr=false; } if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
+        else { const k=(dd.kosten||[]).find(x=>x.id===pos.id); if(k){ nkBelegWerteAnwenden(k, nkBelegWerte('kosten', k, beleg, e.jahr), true); if(!k.belege) k.belege=[]; k.belege.push(nkClone(beleg)); k.verfuegbar='vorhanden'; } }
       });
     }
     e.ergebnis='abgeheftet';

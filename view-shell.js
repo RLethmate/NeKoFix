@@ -490,7 +490,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.203.0";
+const APP_VERSION="v-0.204.0";
 const BUILD_DATE="2026-12-28";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -898,7 +898,7 @@ function renderVorjahrBanner(){
 }
 function confirmVorjahr(){
   state.vorjahr=false;
-  (state.kosten||[]).forEach(k=>{ k.vorjahr=false; });
+  (state.kosten||[]).forEach((k,i)=>{ if(k.vorjahr) store.betragBestaetigen(i); });
   (state.einheiten||[]).forEach(e=>{ e.vorjahr=false; (e.mv||[]).forEach(m=>{ m.vorjahr=false; }); });
   renderAll(); neuerVerlauf(); saveState(); updateSaveStatus();
 }

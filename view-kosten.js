@@ -262,11 +262,16 @@ function toggleTeilnahme(idx, einheitId, checked){
   store.setKostenFeld(idx,'ausgeschlossen',aus);
 }
 /* US-11/US-90: Betrag bearbeiten = Vorjahreswert aktiv übernehmen → Markierung (Dreieck/Zeile) aufheben. */
-function updKostenBetrag(idx,val){ store.setKostenBetrag(idx, nkParseBetrag(val)); if(store.kosten(idx).betragAusBeleg){ const k0=store.kosten(idx), off=!!(k0.vorschlag&&k0.vorschlag.betrag); store.bestaetigePosWert('kosten',idx,'betrag',nkParseBetrag(val)); if(off) store.setKostenVorschlagFeld(idx,'betrag',true); } belegNamenAktualisierenDebounced('kosten',idx); const k=store.kosten(idx); if(k.vorjahr){ store.setKostenFeld(idx,'vorjahr',false); const r=document.getElementById('krow-'+idx); if(r){ r.classList.remove('vorjahr'); const b=r.querySelector('.vorjahr-badge'); if(b) b.remove(); const w=r.querySelector('.betrag-wrap'); if(w) w.classList.remove('unbestaetigt'); const t=r.querySelector('.vorschlag-tri'); if(t) t.remove(); } finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
-  /* Ralf-Vorgabe 2026-07-13: manuelle Korrektur bestätigt einen offenen Techem-Vorschlag zugleich. */
-  if(k.vorschlag && k.vorschlag.betrag){ store.setKostenVorschlagFeld(idx,'betrag', false); const r=document.getElementById('krow-'+idx); const w=r&&r.querySelector('.betrag-wrap'); if(w){ w.classList.remove('unbestaetigt'); const t=w.querySelector('.vorschlag-tri'); if(t) t.remove(); } }
+function updKostenBetrag(idx,val){
+  const k=store.kosten(idx), warVorjahr=!!k.vorjahr, warVorschlag=!!(k.vorschlag&&k.vorschlag.betrag);
+  store.setKostenBetrag(idx, nkParseBetrag(val), 'hand'); belegNamenAktualisierenDebounced('kosten',idx);
+  /* Markierung direkt entfernen statt neu zu zeichnen, sonst ginge beim Tippen der Fokus verloren. */
+  const r=(warVorjahr||warVorschlag)&&document.getElementById('krow-'+idx);
+  if(r){ const w=r.querySelector('.betrag-wrap'), t=w&&w.querySelector('.vorschlag-tri'), b=r.querySelector('.vorjahr-badge');
+    r.classList.remove('vorjahr'); if(b) b.remove(); if(w) w.classList.remove('unbestaetigt'); if(t) t.remove(); }
+  if(warVorjahr){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
   refreshZwischensummen(); }
-function kostenBetragVorschlagUebernehmen(idx){ store.setKostenVorschlagFeld(idx,'betrag', false); renderKosten(); }
+function kostenBetragVorschlagUebernehmen(idx){ store.betragBestaetigen(idx); renderKosten(); }
 /* US-59-Begleitfix: Zwischensummen je Rubrik live nachziehen (beim Tippen im Betragsfeld), ohne die
    Tabelle neu aufzubauen – sonst würde der Fokus im Eingabefeld verloren gehen. */
 function refreshZwischensummen(){
@@ -277,7 +282,7 @@ function refreshZwischensummen(){
   });
 }
 /* US-90: Vorjahreswert per Klick auf das blaue Dreieck übernehmen (Wert bleibt, Markierung weg). */
-function uebernehmeKostenVorjahr(idx){ const k=store.kosten(idx); if(!(k&&k.vorjahr)) return; store.setKostenFeld(idx,'vorjahr',false); finalizeVorjahrWennFertig(); renderKosten(); renderVorjahrBanner(); saveState(); updateSaveStatus(); }
+function uebernehmeKostenVorjahr(idx){ const k=store.kosten(idx); if(!(k&&k.vorjahr)) return; store.betragBestaetigen(idx); finalizeVorjahrWennFertig(); renderKosten(); renderVorjahrBanner(); saveState(); updateSaveStatus(); }
 /* US-90: keine offenen Vorjahr-Kostenbeträge mehr → Vorjahr-Modus abschließen (auch MV-Marken lösen). */
 function finalizeVorjahrWennFertig(){ if(state.vorjahr && !nkOffeneVorjahrKosten(state.kosten).length){ state.vorjahr=false; (state.einheiten||[]).forEach(e=>{ e.vorjahr=false; (e.mv||[]).forEach(m=>{ m.vorjahr=false; }); }); saveState(); updateSaveStatus(); } }
 function toggleKostenDetail(id){ if(ui.expandedKosten.has(id)) ui.expandedKosten.delete(id); else ui.expandedKosten.add(id); renderKosten(); }

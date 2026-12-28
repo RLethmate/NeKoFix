@@ -211,7 +211,7 @@ async function uebernehmeUmsaetze(){
 
   /* ---- ab hier wird geschrieben ---- */
   abzug.forEach((wert,s)=>{ const [art,id,monat]=s.split(':');
-    if(art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===+id); if(i>=0) store.setKostenBetrag(i, r2((+state.kosten[i].betrag||0)-wert)); }
+    if(art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===+id); if(i>=0) store.setKostenBetrag(i, r2((+state.kosten[i].betrag||0)-wert), 'zahlung'); }
     if(art==='mieter'){ const v=mvVon(+id); if(v) store.setErhalten(v.ei, v.mi, monat, r2(((v.m.erhalten||{})[monat]||0)-wert)); }
     if(art==='ausgabe'){ const i=state.ausgaben.findIndex(a=>a.id===+id); if(i>=0) store.removeAusgabe(i); } });
   behalten.forEach(x=>{ if(x.e.art==='kosten') aufgaben.push({ id:'umbuchung-'+x.e.id+'-'+x.e.fp, text:vonText(x.e)+': '+eur(x.e.betrag)+' ('+(x.b.name||'ohne Name')+') gehört nicht mehr hierher. Betrag prüfen', step:3, ziel:{art:'kosten',id:x.e.id}, erledigt:false });
@@ -231,14 +231,13 @@ async function uebernehmeUmsaetze(){
     if(techem){ inTechem.push(k.bez); return; } /* US-170: der Betrag der Abrechnung gilt, Zahlungen kommen nicht obendrauf */
     if(getrennt.has(k.bez)) store.setKostenFeld(idx,'techemGetrennt',true);
     if(x.betragAusBeleg){ /* US-151: Betrag stammte aus den Belegen – die Zahlungen ersetzen ihn, statt ihn zu verdoppeln */
-      store.setKostenBetrag(idx, r2(bank+k.summe)); store.setKostenFeld(idx,'betragAusBeleg',undefined); const ab=Math.abs(alt-bank-k.summe)>0.005; store.setKostenVorschlagFeld(idx,'betrag',ab); if(ab) abweichend.push(k.bez); return; }
-    if(x.vorjahr){ store.setKostenBetrag(idx, r2(bank+k.summe)); store.setKostenFeld(idx,'vorjahr',false); statt.push(k.bez); return; } /* US-171: der Vorjahreswert ist nur eine Vorbelegung */
+      const ab=Math.abs(alt-bank-k.summe)>0.005; store.setKostenBetrag(idx, r2(bank+k.summe), 'zahlung', { sockel:null, pruefen:ab }); if(ab) abweichend.push(k.bez); return; }
+    if(x.vorjahr){ store.setKostenBetrag(idx, r2(bank+k.summe), 'zahlung', { sockel:null }); statt.push(k.bez); return; } /* US-171: der Vorjahreswert ist nur eine Vorbelegung */
     const w=wahlK.get(k.bez);
-    if(w==='ersetzen'){ store.setKostenBetrag(idx, r2(bank+k.summe)); store.setKostenFeld(idx,'sockel',undefined); return; }
+    if(w==='ersetzen'){ store.setKostenBetrag(idx, r2(bank+k.summe), 'zahlung', { sockel:null, pruefen:false }); return; }
     if(w==='behalten'){ gleich.push(k.bez); return; }
-    if(w==='addieren') store.setKostenFeld(idx,'sockel', r2(alt-bank));
-    store.setKostenBetrag(idx, r2(alt+k.summe));
-    if(alt>0){ store.setKostenVorschlagFeld(idx,'betrag',true); markiert++; }
+    store.setKostenBetrag(idx, r2(alt+k.summe), 'zahlung', { sockel:w==='addieren'?r2(alt-bank):undefined, pruefen:alt>0||undefined });
+    if(alt>0) markiert++;
   });
   mieten.forEach((summe,s)=>{ const id=+s.split(':')[0], monat=s.split(':')[1], v=mvVon(id); if(!v) return;
     const cur=(v.m.erhalten||{})[monat]||0, bank=nkGebuchtSumme(gebucht,'mieter',id,monat), w=wahlM.get(s);
@@ -295,8 +294,8 @@ async function betragHerkunftZeigen(id){
   if(belege.length) text.push('Belege'+(h.quelle==='beleg'?'':' (zum Vergleich)')+':\n'+belege.join('\n'));
   const antw=[{wert:'zu',text:'Schließen',haupt:true}]; if(h.quelle==='bank' && h.rest) antw.push({wert:'summe',text:'Auf die Summe der Zahlungen setzen ('+eur(h.bank)+')'},{wert:'ok',text:'Der Betrag stimmt so'});
   const w=await frageAuswahl('„'+k.bez+'“: '+eur(h.betrag), text.join('\n\n'), antw, 'zu'), i=state.kosten.indexOf(k); if(i<0) return;
-  if(w==='summe'){ store.setKostenBetrag(i,h.bank); store.setKostenFeld(i,'sockel',undefined); store.setKostenVorschlagFeld(i,'betrag',false); renderAll(); }
-  if(w==='ok'){ store.setKostenFeld(i,'sockel',h.rest); store.setKostenFeld(i,'doppeltOk',true); store.setKostenVorschlagFeld(i,'betrag',false); renderAll(); }
+  if(w==='summe'){ store.setKostenBetrag(i, h.bank, 'zahlung', { sockel:null, pruefen:false }); renderAll(); }
+  if(w==='ok'){ store.betragAlsRichtigMerken(i, h.rest); renderAll(); }
 }
 function renderUmsatzReview(){
   const o=document.getElementById('csv_overlay'), box=document.getElementById('csv_modal'); if(!o||!box) return;
