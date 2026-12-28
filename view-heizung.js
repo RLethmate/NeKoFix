@@ -176,7 +176,7 @@ function setEnergieart(idx, key){
   store.setKostenFeld(idx,'einheit',ea.einheit);
   store.setKostenFeld(idx,'heizwert',ea.hi);
   if(!k.bez || /^Heizung \(/.test(k.bez)) { kostenartRegelnNachziehen(idx,'Heizung ('+ea.label+')'); store.setKostenFeld(idx,'bez','Heizung ('+ea.label+')'); }
-  store.setKostenFeld(idx,'betrag', nkHeizkosten(k.menge, k.preis));
+  /* US-172: die Heizkostensumme bleibt stehen – sie ist seit US-95 der führende Wert, nicht Menge×Preis. */
   store.setKostenVorschlagFeld(idx,'energieart', false); /* manuelle Wahl bestätigt einen offenen Techem-Vorschlag zugleich */
   heizVorjahrBestaetigt(idx);
   renderHeizung();
@@ -190,12 +190,11 @@ function updHeiz(idx, field, val){
 }
 /* US-95: Heizkostensumme direkt setzen (führender Wert; früher aus Menge×Preis errechnet). */
 function updHeizBetrag(idx, val){
-  store.setKostenFeld(idx,'betrag', nkParseBetrag(val));
-  store.setKostenVorschlagFeld(idx,'betrag', false); /* manuelle Korrektur bestätigt einen offenen Techem-Vorschlag zugleich */
   heizVorjahrBestaetigt(idx);
+  store.setKostenBetrag(idx, nkParseBetrag(val), 'hand'); /* bestätigt auch einen offenen Vorschlag */
   renderHeizung();
 }
-function heizBetragVorschlagUebernehmen(idx){ store.setKostenVorschlagFeld(idx,'betrag', false); renderHeizung(); }
+function heizBetragVorschlagUebernehmen(idx){ store.betragBestaetigen(idx); renderHeizung(); }
 /* US-94: Grundkostenanteil (%) eines Heizblocks setzen (Klemmung auf 30–50 % erfolgt beim Lesen via nkHeizGrundProzent). */
 function updHeizGrund(idx, val){
   store.setKostenFeld(idx,'grundProzent', nkParseBetrag(val));
@@ -214,9 +213,9 @@ function updHeizGesamtmenge(idx, val){ store.setKostenFeld(idx, 'gesamtmenge', n
 function heizGesamtmengeVorschlagUebernehmen(idx){ store.setKostenVorschlagFeld(idx, 'gesamtmenge', false); renderHeizung(); }
 function delHeizblock(idx){ store.removeKosten(idx); renderHeizung(); }
 /* US-90: Heizblock aus dem Vorjahr aktiv übernehmen (Button auf der Heizkarte). */
-function uebernehmeHeizVorjahr(idx){ const k=store.kosten(idx); if(!(k&&k.vorjahr)) return; store.setKostenFeld(idx,'vorjahr',false); finalizeVorjahrWennFertig(); renderHeizung(); renderVorjahrBanner(); saveState(); updateSaveStatus(); }
+function uebernehmeHeizVorjahr(idx){ const k=store.kosten(idx); if(!(k&&k.vorjahr)) return; store.betragBestaetigen(idx); finalizeVorjahrWennFertig(); renderHeizung(); renderVorjahrBanner(); saveState(); updateSaveStatus(); }
 /* US-90: jede Bearbeitung eines Heizblocks bestätigt dessen Vorjahr-Vorbelegung (wie das Betragsfeld in „Kosten"). */
-function heizVorjahrBestaetigt(idx){ const k=store.kosten(idx); if(k&&k.vorjahr){ store.setKostenFeld(idx,'vorjahr',false); finalizeVorjahrWennFertig(); renderVorjahrBanner(); } }
+function heizVorjahrBestaetigt(idx){ const k=store.kosten(idx); if(k&&k.vorjahr){ store.betragBestaetigen(idx); finalizeVorjahrWennFertig(); renderVorjahrBanner(); } }
 
 /* US-07: gebäudeweite CO2-Summe der fossilen Heizkosten (€). */
 function co2KostenGesamt(){

@@ -3151,3 +3151,29 @@ test("US-171: Auszahlung an Mieter mindert die Miete nicht, Rücklastschrift sch
   assert.deepEqual([kaution.zahlungen.length, kaution.anMieter.length], [1, 1]);
   assert.deepEqual(plan([m, b171(-500, "2025-03-06", "Rücklastschrift Miete März", "Mieter Eins")]).zahlungen.map(z => z.betrag), [500, -500]);
 });
+
+/* ===== US-172: einziger Schreibweg für Kostenbeträge ===== */
+test("US-172: Betrag setzen pflegt alle Merker je Quelle", () => {
+  const voll = () => ({ betrag: 1, vorjahr: true, betragAusBeleg: true, sockel: 5, doppeltOk: true, techem: "x", vorschlag: { betrag: true, einheit: true } });
+  assert.deepEqual(calc.nkBetragSetzen(voll(), 10, "hand"), { betrag: 10, vorjahr: false, techem: "x", vorschlag: { einheit: true } });
+  assert.deepEqual(calc.nkBetragSetzen(voll(), 10, "techem"), { betrag: 10, vorjahr: false, techem: "x", vorschlag: { betrag: true, einheit: true } });
+  assert.deepEqual(calc.nkBetragSetzen({ betrag: 1, sockel: 5 }, 10, "zahlung"), { betrag: 10, sockel: 5 });
+  assert.deepEqual(calc.nkBetragSetzen({ betrag: 1, sockel: 5, doppeltOk: true, betragAusBeleg: true, vorschlag: { betrag: true } }, 10, "zahlung", { sockel: null, pruefen: false }), { betrag: 10 });
+  assert.deepEqual(calc.nkBetragSetzen({ betrag: 1 }, 10, "beleg", { pruefen: true }), { betrag: 10, betragAusBeleg: true, vorschlag: { betrag: true } });
+  assert.throws(() => calc.nkBetragSetzen({}, 10), /Quelle/);
+});
+test("US-172: Belegwerte und Bestätigen", () => {
+  assert.deepEqual(calc.nkBelegWerteAnwenden({ betrag: 0 }, { betrag: 7, dienstleister: "D" }), { betrag: 7, betragAusBeleg: true, dienstleister: "D", vorschlag: { betrag: true, dienstleister: true } });
+  assert.deepEqual(calc.nkBelegWerteAnwenden({ betrag: 0 }, { betrag: 7 }, true), { betrag: 7, betragAusBeleg: true });
+  assert.deepEqual(calc.nkBetragBestaetigen({ betrag: 7, vorjahr: true, vorschlag: { betrag: true } }), { betrag: 7, vorjahr: false, vorschlag: { betrag: true } });
+  assert.deepEqual(calc.nkBetragBestaetigen({ betrag: 7, vorschlag: { betrag: true } }), { betrag: 7 });
+});
+test("US-172: niemand schreibt Kostenbeträge am gemeinsamen Schreibweg vorbei", () => {
+  const fs = require("node:fs"), path = require("node:path"), verstoesse = [];
+  const verboten = [/setKostenFeld\([^;]*?['"](betrag|vorjahr|betragAusBeleg|sockel|doppeltOk)['"]/, /setKostenVorschlagFeld\([^;]*?['"]betrag['"]/,
+    /\b(k|x|z|p|pos|kosten\[[^\]]+\]|kosten\(\w+\))\.betrag\s*[-+]?=[^=]/, /\.(betragAusBeleg|sockel)\s*=[^=]/, /delete [\w.]+\.(betragAusBeleg|sockel|doppeltOk)/, /\bk\.vorjahr\s*=[^=]/,
+    /setKostenBetrag\((?![^;]*'(hand|zahlung|beleg|techem)')(?!idx,val,quelle)/];
+  fs.readdirSync(__dirname).filter(f => f.endsWith(".js") && f !== "calc.js" && !f.includes(".test.")).forEach(f =>
+    fs.readFileSync(path.join(__dirname, f), "utf8").split("\n").forEach((zeile, i) => { if (verboten.some(r => r.test(zeile))) verstoesse.push(f + ":" + (i + 1) + " " + zeile.trim().slice(0, 120)); }));
+  assert.deepEqual(verstoesse, []);
+});
