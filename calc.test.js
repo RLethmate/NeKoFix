@@ -1800,6 +1800,39 @@ test("Vorauszahlung ändert sich ab einem Monat (US-64)", () => {
   assert.equal(calc.nkVorjahrVmonat({einheiten:[{name:"E",mv:[m]}]},"E","M"),200);
 });
 
+test("US-179: Mieteingänge ohne Monat decken den ältesten offenen Monat", () => {
+  const O={von:"2025-01-01",bis:"2025-12-31"}, M=x=>Object.assign({von:"2025-01-01",laeuft:true,grundmiete:800,vmonat:190},x), T=(d,z,b)=>({datum:"2025-"+d,betrag:b||990,zweck:z||"Miete Musterweg 1"});
+  const ordne=(l,m,o)=>calc.nkMieteZuordnen(l,m||M(),Object.assign({objekt:O,auszug:l.map(z=>z.datum)},o)).map(r=>r.monat.slice(5)).join(" ");
+  assert.equal(ordne([T("04-02"),T("05-02"),T("05-30"),T("07-01")]),"04 05 06 07"); // Ralfs Fall
+  assert.equal(ordne([T("07-01"),T("05-30"),T("05-02"),T("04-02")]),"07 06 05 04"); // Auszug mit neuester Buchung zuerst
+  assert.equal(ordne([T("01-30"),T("02-27"),T("03-31")],M(),{auszug:["2025-01-20","2025-03-31"]}),"01 02 03"); // zahlt immer am Monatsende
+  assert.equal(ordne([T("04-02"),T("06-02"),T("07-02")],M(),{auszug:["2025-04-01","2025-07-31"]}),"04 05 06"); // Mai fehlt: wird zuerst gedeckt, offen bleibt genau eine Miete
+  assert.equal(ordne([T("07-02")],M(),{tage:["2025-01-02","2025-02-03","2025-03-03"],gebucht:["01","02","03"].map(k=>({monat:"2025-"+k,betrag:990,datum:"2025-"+k+"-03"})),auszug:["2025-07-01","2025-07-31"]}),"07"); // Lücke ohne Auszug zählt nicht als offen
+  assert.equal(ordne([T("06-02")],M(),{auszug:["2025-05-28","2025-06-30"]}),"06"); // angeschnittener Mai
+  assert.equal(ordne([T("05-02"),T("05-30","Miete Mai 2025")]),"06 05"); // genannter Monat gewinnt, auch bei späterer Buchung
+  // von Hand abgehakt: dieselbe Zahlung, nicht der nächste Monat
+  assert.equal(ordne([T("05-02")],M({erhalten:{"2025-05":990}})),"05"); assert.equal(ordne([T("05-02"),T("05-30")],M({erhalten:{"2025-05":990,"2025-06":990}})),"05 06");
+  assert.equal(ordne([T("05-02")],M({erhalten:{"2025-03":990,"2025-04":990}}),{auszug:["2025-03-01","2025-05-31"]}),"05");
+  assert.equal(ordne([T("05-02")],M({bezahlt:{"2025-04":true}}),{auszug:["2025-04-01","2025-05-31"]}),"05");
+  // Teilzahlung, Rest, kleine Abweichung, Fremdes
+  assert.equal(ordne([T("05-02","Miete",300),T("05-20","Rest",690),T("06-02")]),"05 05 06"); assert.equal(ordne([T("05-02","",960),T("06-02","",960),T("07-02","",960)]),"05 06 07");
+  assert.equal(ordne([T("05-02"),T("05-12","Nachzahlung Nebenkostenabrechnung 2024",240),T("05-15","Kaution",990)]),"05 05 05");
+  // Rückbuchung geht zu ihrer Zahlung, der Monat ist danach wieder offen
+  assert.equal(ordne([T("05-02"),T("05-30"),T("06-03","Rücklastschrift",-990),T("06-10")]),"05 06 06 06");
+  // Jahreswechsel und Auszug
+  const z=[{datum:"2025-12-02",betrag:990,zweck:"Miete"},{datum:"2025-12-30",betrag:990,zweck:"Miete"}]; assert.deepEqual(calc.nkMieteZuordnen(z,M(),{objekt:O,auszug:["2025-12-01","2025-12-31"]}).map(r=>r.monat),["2025-12","2026-01"]);
+  assert.deepEqual(calc.nkMieteZuordnen(z,M({von:"2026-01-01"}),{objekt:{von:"2026-01-01",bis:"2026-12-31"}}).map(r=>r.monat),["2025-12","2026-01"]);
+  assert.equal(ordne([T("05-02"),T("05-30")],M({laeuft:false,bis:"2025-05-31"})),"05 05");
+  // Mieterhöhung mitten im Jahr: das neue Soll gilt erst ab seinem Monat
+  assert.equal(ordne([T("06-02"),T("06-30","",1020)],M({vorausAb:[{ab:"2025-07",betrag:220}]})),"06 07");
+});
+test("US-179: Stand je Mieter rechnet Überzahltes gegen", () => {
+  const m={von:"2025-01-01",laeuft:true,grundmiete:1000,erhalten:{"2025-01":1000,"2025-02":2000,"2025-03":0}}, F=["2025-01","2025-02","2025-03"], S=(x,f,b)=>{const s=calc.nkMietstand(Object.assign({},m,x),f||F,b);return [s.stand,s.offen.join()];};
+  assert.deepEqual(S(),[0,"2025-03"]); assert.deepEqual(S({},F.concat("2025-04")),[1000,"2025-03,2025-04"]);
+  assert.deepEqual(S({erhalten:{"2025-01":1000,"2025-02":1000,"2025-03":1000,"2025-04":1000}}),[-1000,""]); assert.deepEqual(S({erhalten:{"2025-01":1000,"2025-02":1000,"2025-03":1000,"2026-01":1000}},F,"2025-12"),[0,""]);
+  assert.deepEqual(S({erhalten:{},bezahlt:{"2025-01":true,"2025-02":true}}),[1000,"2025-03"]); assert.deepEqual(calc.nkMietstand(m,[]).stand,0);
+});
+
 test("nkColLetter: Spaltenbuchstabe für Excel-Formeln (US-117)", () => {
   assert.equal(calc.nkColLetter(1), "A");
   assert.equal(calc.nkColLetter(26), "Z");

@@ -160,7 +160,10 @@ async function uebernehmeUmsaetze(){
     } else { const lassen=new Set(um.liste.map(x=>x.b)); buchungen=buchungen.filter(b=>!lassen.has(b)); }
   }
   const nach=(art,id,monat,wert)=>r2((+wert||0)-(abzug.get(art+':'+id+':'+(monat||''))||0));
-  const planen=nurNeue=>nkImportPlan(buchungen.filter(b=>!nurListe.has(b)), regeln, { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:gesehen, erstattungen:o.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:nurNeue });
+  /* US-179: Mieten ohne genannten Monat decken zuerst den ältesten offenen Monat */
+  const mietKopie=id=>{ const v=mvVon(id); if(!v) return null; const erhalten=Object.assign({},v.m.erhalten||{}); abzug.forEach((w,s)=>{ const [art,i,k]=s.split(':'); if(art==='mieter'&&+i===id) erhalten[k]=r2((+erhalten[k]||0)-w); }); return Object.assign({},v.m,{erhalten}); };
+  const planen=nurNeue=>nkPlanMieten(nkImportPlan(buchungen.filter(b=>!nurListe.has(b)), regeln, { kostenBez:(state.kosten||[]).map(k=>k.bez), gesehen:gesehen, erstattungen:o.erstattungen||[], objektJahr:objektJahr(snapshot()), nurNeue:nurNeue }),
+    mietKopie, { objekt:o, gebucht, tage:umsaetze.map(u=>u.datum).concat(gebucht.map(e=>e.datum)), auszug:buchungen.map(b=>b.datum) });
   let plan=planen(false);
   /* US-150: früher übernommene Kostenart fehlt (gelöscht oder vor US-150 umbenannt) – nicht ungefragt erneut anlegen. */
   const wieder=plan.kosten.filter(k=>k.wieder).map(k=>k.bez); let nurNeue=false;
@@ -220,6 +223,7 @@ async function uebernehmeUmsaetze(){
   const nachweis=(p,id,extra)=>gebucht.push(Object.assign({ fp:p.fp||nkUmsatzFingerprint(p.b), art:p.art, id:id, betrag:p.betrag, datum:p.b.datum||'', name:p.b.name||'', zweck:p.b.zweck||'' }, extra||{}));
   const teile=[];
   if(plan.kosten.length) teile.push(plan.kosten.length+' Kostenart(en)'+(plan.neueKosten.length?(' ('+plan.neueKosten.length+' neu)'):''));
+  if(plan.umgelegt) info.push(plan.umgelegt+(plan.umgelegt===1?' Mieteingang nennt':' Mieteingänge nennen')+' keinen Monat und '+(plan.umgelegt===1?'wurde':'wurden')+' einem anderen Monat als dem Zahltag zugeordnet. Prüfen unter „Zahlungen (Ist)“.');
   if(plan.zahlungen.length) teile.push(plan.zahlungen.length+' Zahlungseingang/-gänge');
   let markiert=0; const abweichend=[], inTechem=[], statt=[], gleich=[];
   plan.kosten.forEach(k=>{

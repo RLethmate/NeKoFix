@@ -645,18 +645,29 @@ function nkSollTeile(grundmiete, nkMonat, stellAnzahl, stellPreis) {
   if (st) teile.push({ label: "Stellplatz", betrag: st });
   return teile;
 }
+/* Soll eines Monats: eingefrorener Wert, sonst die im Monat gültige Miete. Gezahlt: Betrag, sonst alter Haken = voll. */
+function nkSollAm(m, monat) {
+  const snap = m.sollSnap || {};
+  return monat in snap ? +snap[monat] : nkSollMonat(nkMieteAm(m, monat + "-01"), nkMonatNK(m, monat), m.stellAnzahl, m.stellPreis);
+}
+function nkErhaltenAm(m, monat) {
+  const erh = m.erhalten || {};
+  return monat in erh ? (+erh[monat] || 0) : ((m.bezahlt || {})[monat] ? nkSollAm(m, monat) : 0);
+}
+/* US-179: Stand eines Mieters über alle fälligen Monate. faellig = Monatsliste; gezählt wird auch, was schon für spätere
+   Monate da ist (bis = letzter Monat, der zu diesem Objekt gehört, leer = offen). stand > 0 Rückstand, < 0 Guthaben. */
+function nkMietstand(m, faellig, bis) {
+  const f = faellig || [], ab = f[0] || "", letzter = f[f.length - 1] || "", bez = m.bezahlt || {};
+  const spaeter = [...new Set(Object.keys(m.erhalten || {}).concat(Object.keys(bez).filter(k => bez[k])))].filter(k => ab && k > letzter && (!bis || k <= bis));
+  const soll = nkCentRund(f.reduce((s, k) => s + nkSollAm(m, k), 0)), erhalten = nkCentRund(f.concat(spaeter).reduce((s, k) => s + nkErhaltenAm(m, k), 0));
+  return { soll, erhalten, stand: nkCentRund(soll - erhalten), offen: f.filter(k => nkErhaltenAm(m, k) + 0.005 < nkSollAm(m, k)) };
+}
 /* US-79: Mietrückstand des Abrechnungszeitraums = offene Soll-Miete (Summe Soll − Summe
    erhalten über die aktiven Monate, >= 0). Identisch zur Summe im Zahlungen-Reiter; mvBis ist
    das effektive Mietende (nkMvEnde). Reine Funktion. */
 function nkMietrueckstand(m, mvBis, pVon, pBis) {
   const monate = nkAktiveMonate(m.von, mvBis, pVon, pBis);
-  const snap = m.sollSnap || {}, erh = m.erhalten || {}, bez = m.bezahlt || {};
-  let sumSoll = 0, sumErh = 0;
-  for (const k of monate) {
-    const soll = (k in snap) ? +snap[k] : nkSollMonat(nkMieteAm(m, k + "-01"), nkMonatNK(m, k), m.stellAnzahl, m.stellPreis);
-    sumSoll += soll;
-    sumErh += (k in erh) ? +erh[k] : (bez[k] ? soll : 0);
-  }
+  const sumSoll = monate.reduce((s, k) => s + nkSollAm(m, k), 0), sumErh = monate.reduce((s, k) => s + nkErhaltenAm(m, k), 0);
   return Math.max(0, Math.round((sumSoll - sumErh) * 100) / 100);
 }
 /* US-35: monatliche NK-Vorauszahlung eines Mietverhältnisses – Monatsbetrag, sonst aus
@@ -2706,7 +2717,9 @@ function nkBelegListe(kosten, ausgaben) {
 /* US-87: Abrechnungsmonat einer Buchung bestimmen: Monatsname oder MM.JJJJ im Verwendungszweck,
    sonst Monat des Buchungstags (ISO-Datum). Rückgabe "JJJJ-MM". Reine Funktion. */
 const NK_MONATSNAMEN_NORM = ["januar", "februar", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
-function nkMonatAusZweck(zweck, fallbackDatum) {
+function nkMonatAusZweck(zweck, fallbackDatum) { return nkMonatImZweck(zweck, fallbackDatum) || String(fallbackDatum || "").slice(0, 7); }
+/* Im Verwendungszweck genannter Monat, sonst "". */
+function nkMonatImZweck(zweck, fallbackDatum) {
   const z = " " + nkNormName(zweck) + " ";
   const jahrM = String(zweck || "").match(/\b(20\d{2})\b/);
   const fy = +String(fallbackDatum || "").slice(0, 4), fm = +String(fallbackDatum || "").slice(5, 7);
@@ -2715,7 +2728,53 @@ function nkMonatAusZweck(zweck, fallbackDatum) {
   for (let i = 0; i < 12; i++) { if (z.indexOf(" " + NK_MONATSNAMEN_NORM[i] + " ") >= 0) return jahr(i + 1) + "-" + String(i + 1).padStart(2, "0"); }
   const mm = String(zweck || "").match(/\b(0?[1-9]|1[0-2])[.\/](20\d{2})\b/);
   if (mm) return mm[2] + "-" + String(+mm[1]).padStart(2, "0");
-  return String(fallbackDatum || "").slice(0, 7);
+  return "";
+}
+/* ---------- US-179: Mieteingänge einem Mietmonat zuordnen ----------
+   zahlungen = [{betrag, datum, zweck}] eines Mietverhältnisses. Reihenfolge: genannter Monat, sonst der älteste offene
+   Monat bis zum Buchungstag, sonst der nächste Monat (im Voraus), sonst der Monat des Buchungstags.
+   opts: objekt; gebucht = bisherige Nachweise dieses Mieters; tage = Buchungstage früherer Auszüge; auszug = Buchungstage
+   dieses Auszugs. Nur Monate mit Kontoauszug können offen sein, sonst rutschte jede Zahlung in eine Lücke.
+   Von Hand erfasste Beträge gelten im Monat des Zahltags als dieselbe Zahlung und werden nicht doppelt gezählt. */
+function nkMieteZuordnen(zahlungen, m, opts) {
+  const o = opts || {}, obj = o.objekt || {}, Z = zahlungen || [], out = Z.map(() => null), M = d => String(d || "").slice(0, 7), plus = (k, n) => M(nkPlusMonate(k + "-01", n));
+  const gebucht = (o.gebucht || []).filter(e => !e.ohneBetrag).map(e => ({ monat: e.monat, betrag: +e.betrag || 0, datum: e.datum || "" }));
+  const tage = (o.tage || []).concat(o.auszug || []).filter(Boolean), monate = new Set(tage.map(M)), a = (o.auszug || []).filter(Boolean).slice().sort(), a0 = M(a[0]), a1 = M(a[a.length - 1]);
+  const abgedeckt = k => (monate.has(k) && (monate.has(plus(k, -1)) || tage.some(d => M(d) === k && +d.slice(8, 10) <= 5))) || (!!a0 && k > a0 && k < a1);
+  const ab = [M(m.von), M(obj.von)].sort().pop(), ende = m.laeuft ? "" : M(m.bis), gueltig = k => !!k && k >= ab && (!ende || k <= ende);
+  const bankAlt = {}; gebucht.forEach(e => { bankAlt[e.monat] = (bankAlt[e.monat] || 0) + e.betrag; });
+  const bank = k => gebucht.reduce((s, e) => e.monat === k ? s + e.betrag : s, 0), hand = k => Math.max(0, nkCentRund(nkErhaltenAm(m, k) - (bankAlt[k] || 0)));
+  const passt = (k, betrag, zahltag) => { const soll = nkSollAm(m, k), offen = nkCentRund(soll - bank(k) - (zahltag ? 0 : hand(k)));
+    return offen > 0 && (Math.abs(offen - betrag) < 0.01 || (betrag >= soll / 2 && offen >= betrag - soll / 10)); };
+  const setze = (i, monat, grund) => { out[i] = { monat, grund }; gebucht.push({ monat, betrag: +Z[i].betrag || 0, datum: Z[i].datum || "" }); };
+  Z.forEach((z, i) => { const k = nkMonatImZweck(z.zweck, z.datum); if (k) setze(i, k, "zweck"); });
+  Z.map((z, i) => i).filter(i => !out[i]).sort((x, y) => String(Z[x].datum || "").localeCompare(String(Z[y].datum || "")) || (Z[y].betrag - Z[x].betrag)).forEach(i => {
+    const z = Z[i], betrag = +z.betrag || 0, bm = M(z.datum), nm = bm && plus(bm, 1);
+    if (betrag < 0) { /* Rückbuchung: gehört zu der Zahlung, die zurückgeht */
+      const e = gebucht.filter(g => Math.abs(g.betrag + betrag) < 0.005 && g.datum <= String(z.datum || "")).sort((x, y) => x.datum.localeCompare(y.datum)).pop();
+      return setze(i, e ? e.monat : bm, "rueck");
+    }
+    if (!bm || /kaution|abrechnung|nebenkosten-?\s*nachzahlung/i.test(z.zweck || "")) return setze(i, bm, "buchung");
+    const alle = []; for (let k = ab; k && k <= bm && alle.length < 240; k = plus(k, 1)) if (gueltig(k) && (k === bm || abgedeckt(k))) alle.push(k);
+    const alt = alle.find(k => passt(k, betrag, k === bm));
+    if (alt) return setze(i, alt, alt === bm ? "buchung" : "offen");
+    const spaet = +String(z.datum).slice(8, 10) >= 20;
+    if (gueltig(nm) && (gueltig(bm) || spaet) && passt(nm, betrag, spaet)) return setze(i, nm, "voraus");
+    setze(i, bm, "buchung");
+  });
+  return out;
+}
+/* Importplan: Monate der Mieteingänge je Mietverhältnis festlegen. mvVon(id) liefert das Mietverhältnis. */
+function nkPlanMieten(plan, mvVon, opts) {
+  const posten = plan.posten.filter(p => p.art === "mieter"), o = opts || {}; let umgelegt = 0;
+  [...new Set(posten.map(p => p.id))].forEach(id => {
+    const m = mvVon(id), l = posten.filter(p => p.id === id); if (!m) return;
+    nkMieteZuordnen(l.map(p => ({ betrag: p.betrag, datum: p.b.datum, zweck: p.b.zweck })), m, Object.assign({}, o, { gebucht: (o.gebucht || []).filter(e => e.art === "mieter" && e.id === id) }))
+      .forEach((r, i) => { if (r.monat !== l[i].monat) umgelegt++; l[i].monat = r.monat; });
+  });
+  posten.forEach((p, i) => { plan.zahlungen[i].monat = p.monat; });
+  plan.umgelegt = umgelegt;
+  return plan;
 }
 /* US-87/88/130: Übernahme-Plan aus den zugeordneten Buchungen. Nutzt die gelernten Regeln
    (nkMatchRegel), überspringt bereits übernommene (Fingerprint in opts.gesehen), summiert Kosten
@@ -3765,7 +3824,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkRegelUpsert,
     nkUmsatzFingerprint,
     nkSchonUebernommen,
-    nkMonatAusZweck,
+    nkMonatAusZweck, nkMonatImZweck, nkMieteZuordnen, nkPlanMieten, nkSollAm, nkErhaltenAm, nkMietstand,
     nkImportPlan,
     nkPlusMonate,
     nkTerminAmpel,
