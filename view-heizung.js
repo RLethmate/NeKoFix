@@ -55,7 +55,6 @@ function heizKarte(k,idx){
   const eurKwh=nkEurProKwh(k.betrag, kwh); /* US-95: Ø €/kWh nur als Kennzahl */
   const grund=nkHeizGrundProzent(k), verbr=100-grund, vsum=verbrauchSumme(k); /* US-94: Grund-/Verbrauchsaufteilung */
   const eaOpts=NK_ENERGIEARTEN.map(e=>'<option value="'+e.key+'"'+(k.energieart===e.key?' selected':'')+'>'+esc(e.label)+'</option>').join('');
-  const schlOpts=['flaeche','person','einheit','verbrauch'].map(s=>'<option value="'+s+'"'+(k.schluessel===s?' selected':'')+'>'+SCHLUESSEL[s]+'</option>').join('');
   const mehrereHeiz=heizListe().length>=2; /* mehrere Heizblöcke: Zeitraum bei allen einblenden, damit die Perioden klar abgegrenzt sind */
   /* UX-Schliff: alle Werte als gleichartige Feld-Boxen (Anzeigen = ausgegraute, nicht editierbare Inputs),
      damit sie sauber in einem Raster aligned sind. hf() = beschriftetes Feld, ro() = Readonly-Anzeigefeld. */

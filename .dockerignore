@@ -1,0 +1,14 @@
+# US-143: Interne Dateien, die nicht auf den Webserver gehören (Coolify kopiert sonst das ganze Repo).
+# Neue interne Dateien hier ergänzen; Videos/scripts/code-pruefen.js wacht darüber. LICENSE-Dateien bleiben ausgeliefert.
+.dockerignore
+.github
+.gitignore
+auto
+**/*.md
+**/*.py
+**/*.sh
+**/*.test.js
+**/*.fixture.json
+package.json
+package-lock.json
+stryker.conf.json

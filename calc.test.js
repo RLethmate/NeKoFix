@@ -49,14 +49,12 @@ test("jede Position wird vollständig (zu 100 %) verteilt", () => {
 });
 
 test("Summe aller Mieteranteile entspricht der Summe aller Kosten", () => {
-  const t = calc.nkTotals(einheiten);
   const gesamtKosten = kosten.reduce((s, k) => s + k.betrag, 0);
   const gesamtAnteile = einheiten.reduce((s, e) => s + calc.nkAnteilOf(e, kosten, einheiten), 0);
   assert.ok(Math.abs(gesamtAnteile - gesamtKosten) < 1e-6);
 });
 
 test("lineItemsFor liefert je Kostenart eine Zeile mit korrektem Anteil", () => {
-  const t = calc.nkTotals(einheiten);
   const items = calc.nkLineItemsFor(einheiten[0], kosten, einheiten);
   assert.equal(items.length, kosten.length);
   const muell = items.find(i => i.schluessel === "einheit"); // 900 / 3 = 300
@@ -417,7 +415,6 @@ test("Mieterabrechnung: Zeilen, Zeitanteil, gewerblich, Saldo (US-32)", () => {
   const objekt = { von: "2025-01-01", bis: "2025-12-31" };
   const eh = [{ name: "EG", flaeche: 100, personen: 2 }, { name: "OG", flaeche: 100, personen: 2 }];
   const k = [{ bez: "Grundsteuer", betrag: 1000, schluessel: "flaeche", vorsteuer: 0 }];
-  const t = calc.nkTotals(eh);
   // Ganzjährig, privat: Anteil = 50 % von 1000 = 500
   const ab = calc.nkMieterAbrechnung(eh[0], { mieter: "A", von: "2025-01-01", bis: "2025-12-31", voraus: 400 }, k, objekt, eh);
   assert.ok(Math.abs(ab.zeitanteil - 1) < 1e-9);
