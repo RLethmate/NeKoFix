@@ -961,7 +961,7 @@
       <button onclick="openObjektDialog();toggleDateiMenu(true)">Objekt öffnen…<span class="menu-kbd">Strg+O</span></button>
       <div class="menu-sub"><button onclick="toggleMruSub(event)">Zuletzt verwendet<span class="menu-kbd">▸</span></button><div id="mru_sub" class="menu-submenu" hidden></div></div>
       <div class="menu-sep"></div>
-      <button onclick="speichern();toggleDateiMenu(true)">Speichern<span class="menu-kbd">Strg+S</span></button>
+      <button onclick="speichernBefehl();toggleDateiMenu(true)">Speichern<span class="menu-kbd">Strg+S</span></button>
       <button onclick="speichernUnter();toggleDateiMenu(true)">Speichern unter…</button>
       <button onclick="exportAlleObjekte();toggleDateiMenu(true)" title="Alle Objekte in eine Sicherungsdatei auf deinem Rechner schreiben – wiederherstellen über „Objekt öffnen… → Aus Datei…“">Alle Objekte sichern</button>
       <button onclick="objektLoeschen();toggleDateiMenu(true)">Objekt löschen…</button>
@@ -1011,7 +1011,7 @@
        showDirectoryPicker() direkt im selben Handler (_namensdialogWeiter/_bestaetigdialogWeiter in
        view-shell.js) - unabhängig davon, wie lange der Dialog vorher offen stand. -->
   <!-- US-159: Rückfrage mit eigenen Antworten statt „OK/Abbrechen“ (frageAuswahl, view-shell.js) -->
-  <div class="overlay-obj" id="fragedlg_overlay" hidden onkeydown="if(event.key==='Escape')_frageAbbruch()">
+  <div class="overlay-obj" id="fragedlg_overlay" style="z-index:61" hidden onkeydown="if(event.key==='Escape')_frageAbbruch()">
     <div class="dialog-obj" role="alertdialog" aria-modal="true" aria-labelledby="fragedlg_titel" aria-describedby="fragedlg_text" style="width:min(500px,94vw)">
       <h2 id="fragedlg_titel"></h2>
       <p id="fragedlg_text" style="margin:0 18px 14px;white-space:pre-line;"></p>

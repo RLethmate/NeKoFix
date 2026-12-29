@@ -490,7 +490,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.208.0";
+const APP_VERSION="v-0.209.0";
 const BUILD_DATE="2026-12-29";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -531,6 +531,30 @@ function speichern(){
     if(r.grund==='kein-zugriff') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" wurde nicht aktualisiert, weil der Zugriff auf den Ordner nicht erteilt ist.');
     else if(r.grund==='fehler') alert('Im Browser gespeichert. Die Objektdatei im Ordner „'+r.ordner+'" konnte nicht geschrieben werden: '+r.fehler);
   });
+}
+/* US-175: „Speichern" aus Menü oder mit Strg+S. Hat das Objekt noch keinen Ordner, wird er jetzt gewählt – sonst bliebe der Stand
+   still nur im Browser. Interne Aufrufe (Objektwechsel, PDF) nutzen weiter speichern() ohne Dialog. */
+async function speichernBefehl(){
+  if(!document.getElementById('namensdlg_overlay').hidden) return;
+  speichern();
+  if(typeof dokVerfuegbar!=='function' || !dokVerfuegbar()) return;
+  ensureObjektId();
+  const id=state.objekt.id; if(_dokObjektRootCache[id] || await _dokObjektRootLaden(id)) return;
+  const neu=_objektOhneNamen(), addr=state.objekt.addr;
+  openNamensDialog('Wo soll das Objekt gespeichert werden?', (neu?'Gib dem Objekt einen Namen, z. B. „Lindenhof" oder „Musterstr. 12".':'Name des Ordners für dieses Objekt. Hat es schon einen Ordner, brich ab und wähle „Datei → Objektordner verknüpfen…".')
+    +' Im nächsten Schritt wählst du, wo der Ordner angelegt wird. Bis dahin liegt der Stand nur in diesem Browser.'+DOK_ERLAUBNIS_TEXT, neu?(addr&&addr!=='Neues Objekt'?addr:''):(state.objekt.name||addr), 'Ordner wählen', _ersterOrdnerMitName);
+}
+function _objektOhneNamen(){ const n=(state.objekt.name||'').trim(); return !n || n==='Neues Objekt'; }
+async function _ersterOrdnerMitName(name){
+  const erg=await _dokOrdnerFuerNamenAnlegen(name); if(!erg) return {ok:false};
+  /* Ein schon benanntes Objekt behält seinen Namen: Über ihn gehören die Jahrgänge eines Objekts zusammen. */
+  const o=nkClone(snapshot()); if(_objektOhneNamen()){ o.objekt.name=name; if(!o.objekt.addr || o.objekt.addr==='Neues Objekt') o.objekt.addr=name; }
+  if(!(await dokDateiFrei(erg.root, nkObjektDateiname(o)))) return {ok:false};
+  state.objekt.name=o.objekt.name; state.objekt.addr=o.objekt.addr;
+  _dokObjektRootCache[state.objekt.id]=erg.root; await _dokObjektRootSetzen(state.objekt.id, erg.root);
+  markGespeichert(); renderAll();
+  const r=await dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx); updateSaveStatus();
+  return {ok:true, msg:r.ok?'Gespeichert: „'+erg.eltern.name+'" / „'+erg.ordnername+'" / „'+r.dateiname+'"\n\nAb jetzt schreibt „Speichern" immer in diesen Ordner.':'Der Ordner „'+erg.ordnername+'" ist angelegt, aber die Objektdatei konnte nicht geschrieben werden'+(r.fehler?': '+r.fehler:'.')};
 }
 /* Speicher: „Speichern unter…" wie im Office – legt aus dem AKTUELLEN (ggf. geänderten) Stand ein
    NEUES Dokument an und schaltet darauf um. Das Ausgangsobjekt wird auf seinen zuletzt
@@ -771,9 +795,10 @@ async function neuesObjekt(){
 async function _neuesObjektMitName(name){
   const erg = await _dokOrdnerFuerNamenAnlegen(name); /* Picker + Unterordner, ohne Id-Cache (die Objekt-ID entsteht erst unten) */
   if(!erg) return {ok:false}; /* abgebrochen/fehlgeschlagen - Dialog bleibt offen, erneuter Klick = neue Aktivierung */
-  saveState();
   const frisch = makeFreshDaten();
   frisch.objekt.name=name; frisch.objekt.addr=name;
+  if(!(await dokDateiFrei(erg.root, nkObjektDateiname(frisch)))) return {ok:false}; /* US-175 */
+  saveState();
   objekte.push(frisch); aktivIdx=objekte.length-1; ladeDaten(frisch); ensureIds();
   _dokObjektRootCache[state.objekt.id]=erg.root; await _dokObjektRootSetzen(state.objekt.id, erg.root);
   /* Ralf-Vorgabe 2026-07-09: bislang entstand beim Anlegen NUR der Ordner, keine Objektdatei –
@@ -781,7 +806,7 @@ async function _neuesObjektMitName(name){
      ZWEITE, eigenständige Objekt-ID angelegt. Daher hier direkt die erste JSON in den neuen Ordner
      schreiben (dokJsonSpeichern findet den Root schon im Cache, fragt also nicht erneut). */
   const dateiname = nkObjektDateiname(snapshot());
-  const schreibRes = await dokJsonSpeichern(state.objekt, dateiname, JSON.stringify(nkMitHerkunft(snapshot(),UMGEBUNG),null,2));
+  const schreibRes = await dokJsonSpeichern(state.objekt, dateiname, JSON.stringify(nkMitHerkunft(snapshot(),UMGEBUNG),null,2), true);
   if(schreibRes.ok){ markGespeichert(); markDateiGesichert(); } /* US-173: liegt schon als Datei im Ordner, also nichts Ungespeichertes */
   ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   /* Der Browser liefert aus Sicherheitsgründen keinen absoluten Dateisystem-Pfad, nur Ordnernamen –
@@ -806,7 +831,9 @@ async function objektLoeschen(){
     ? 'Dies ist das einzige Objekt. „Löschen" leert es und lädt ein neues, leeres Objekt.\n\nFortfahren?'
     : 'Objekt „'+name+'" wirklich löschen? Das kann nicht rückgängig gemacht werden.') + ordnerHinweis;
   if(!confirm(msg)) return;
-  const altId=state.objekt.id; deleteAktivesObjekt(); if(typeof dokObjektOrdnerVergessen==='function') await dokObjektOrdnerVergessen(altId); sicherungBannerAuffrischen(); ui.current=0; renderAll(); go(0); neuerVerlauf(); updateSaveStatus();
+  /* US-175: vor dem Löschen prüfen, ob ein anderer Jahrgang den Ordner noch nutzt – danach trägt das neue, leere Objekt oft dieselbe Nummer. */
+  const altId=state.objekt.id, geteilt=objekte.some((d,i)=>i!==aktivIdx&&d.objekt&&d.objekt.id===altId);
+  deleteAktivesObjekt(); if(!geteilt && typeof dokObjektOrdnerVergessen==='function') await dokObjektOrdnerVergessen(altId, true); sicherungBannerAuffrischen(); ui.current=0; renderAll(); go(0); neuerVerlauf(); updateSaveStatus();
 }
 /* US-76/US-84: Backup-Hinweis nach PDF-Export. „Gespeichert" (US-84) bedeutet nur localStorage,
    nicht „als Datei auf dem PC". Daher wird der Hinweis nur eingeblendet, wenn der aktuelle Stand
@@ -1014,7 +1041,7 @@ document.addEventListener('keydown', function(e){
   const k=(e.key||'').toLowerCase();
   if(k==='z'){ e.preventDefault(); if(e.shiftKey) redo(); else undo(); }
   else if(k==='y'){ e.preventDefault(); redo(); }
-  else if(k==='s'){ e.preventDefault(); if(e.shiftKey) speichernUnter(); else speichern(); } /* US-84: Strg/Cmd+S speichern, +Shift = Speichern unter */
+  else if(k==='s'){ e.preventDefault(); if(e.shiftKey) speichernUnter(); else speichernBefehl(); } /* US-84: Strg/Cmd+S speichern, +Shift = Speichern unter */
   else if(k==='o'){ e.preventDefault(); toggleDateiMenu(true); openObjektDialog(); } /* US-91: Strg+O = Öffnen-Dialog */
   else if(k==='n'){ e.preventDefault(); neuesObjekt(); } /* US-91: Strg+N = Neu (Browser fängt es ggf. ab) */
 });

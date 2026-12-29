@@ -52,7 +52,7 @@ async function _dokObjektRootSetzen(objektId, handle){ await _dokIdbSet(_dokObje
    nötig (reine Anzeige). */
 /* US-173: Nach dem Löschen eines Objekts die Verknüpfung vergessen (Ordner und Dateien bleiben unberührt). Objekt-IDs werden
    wiederverwendet; ein neues Objekt würde sonst in den Ordner des gelöschten schreiben. */
-async function dokObjektOrdnerVergessen(objektId){ if(!objektId || objekte.some(d=>d.objekt&&d.objekt.id===objektId)) return;
+async function dokObjektOrdnerVergessen(objektId, sicher){ if(!objektId || !sicher && objekte.some(d=>d.objekt&&d.objekt.id===objektId)) return;
   delete _dokObjektRootCache[objektId]; try{ await _dokIdbSet(_dokObjektRootKey(objektId), null); }catch(e){} }
 /* US-173: Der Browser fragt nach einer Ordnerwahl mit eigenem, nicht änderbarem Text um Erlaubnis („Website kann …"). */
 const DOK_ERLAUBNIS_TEXT=' Dein Browser fragt danach, ob diese Website den Ordner bearbeiten darf. Damit erlaubst du NeKoFix nur, dort auf deinem Rechner zu speichern – es wird nichts ins Internet übertragen.';
@@ -89,6 +89,13 @@ async function _dokOrdnerFuerNamenAnlegen(name){
   try{ await _dokStandardOrdner(root); }catch(e){ /* Unterordner entstehen sonst beim ersten Gebrauch */ }
   try{ await _dokIdbSet('eltern', eltern); }catch(e){ /* Vorschlag für „Formulare“ (US-169) und Ziel der Gesamtsicherung (US-173) */ }
   return { eltern:eltern, root:root, ordnername:ordnername };
+}
+/* US-175: Vor dem ERSTEN Schreiben in einen Ordner: liegt dort schon eine gleichnamige Objektdatei (etwa von einem gelöschten
+   Objekt), nie still überschreiben, sondern fragen. true = schreiben. */
+async function dokDateiFrei(root, dateiname){
+  try{ await root.getFileHandle(dateiname); }catch(e){ if(e && e.name==='NotFoundError') return true; }
+  return (await frageAuswahl('Objektdatei schon vorhanden', 'Im Ordner „'+root.name+'“ liegt bereits „'+dateiname+'“. Beim Ersetzen geht der Inhalt dieser Datei verloren. Willst du sie behalten, wähle einen anderen Namen. Öffnen kannst du sie über „Datei → Objekt öffnen“.',
+    [{wert:'ersetzen',text:'Vorhandene Datei ersetzen'},{wert:'name',text:'Anderen Namen wählen',haupt:true}], 'name'))==='ersetzen';
 }
 /* Liefert den Stammordner des übergebenen Objekts (mit Id-Cache); fragt beim allerersten Mal
    EINMALIG nach dem ÜBERGEORDNETEN Ordner (über den o. g. Helfer) und legt darin einen Unterordner
@@ -866,9 +873,10 @@ async function dokJsonAutoSpeichern(daten, idx){
 /* Ralf-Vorgabe 2026-07-08: JSON-Speicherstand ("Speichern unter") als KIND des
    Objekt-Stammordners ablegen statt an einem beliebigen, unabhängigen Ort (showSaveFilePicker) –
    siehe speichernUnter() in view-shell.js. Legt den Stammordner bei Bedarf gleich mit an. */
-async function dokJsonSpeichern(objekt, dateiname, jsonText){
+async function dokJsonSpeichern(objekt, dateiname, jsonText, geprueft){
   const root=await dokObjektRootSicherstellen(objekt);
   if(!root) return { ok:false };
+  if(!geprueft && !(await dokDateiFrei(root, dateiname))){ await dokObjektOrdnerVergessen(objekt.id); return { ok:false }; }
   try{
     const fh=await root.getFileHandle(dateiname,{create:true}); const w=await fh.createWritable(); await w.write(jsonText); await w.close();
     return { ok:true, dateiname:dateiname };
