@@ -801,7 +801,6 @@ function indexBlock(m,ei,mi){
   if(typ==='index'){
     const anz=(m.idxAnpassungen||[]).length;
     const stichtag2=nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, anz);
-    const stichtag1=anz ? m.idxAnpassungen[anz-1].datum : (m.idxEinzug||'');
     const faellig=nkIndexFaellig(stichtag2, heute());
     const bald=nkBaldFaellig(stichtag2, heute(), 3);
     const frist=nkMitteilungsfrist(stichtag2);
