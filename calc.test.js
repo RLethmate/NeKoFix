@@ -1829,6 +1829,22 @@ test("nkVerbrauchLuecke: unvollständiger oder zu hoher Verbrauch wird gemeldet 
   assert.deepEqual(r.punkte.filter(p=>/Wasser/.test(p.text)).map(p=>p.level),["warn"]);
 });
 
+test("Folgejahr: Verbrauch, Gesamtmenge und CO2-Werte beginnen leer (US-124)", () => {
+  const E=[{id:1,name:"EG",flaeche:50,mv:[{id:1,mieter:"M",von:"2020-01-01",laeuft:true}]},{id:2,name:"OG",flaeche:50,mv:[{id:2,mieter:"N",von:"2020-01-01",laeuft:true}]}];
+  const heiz={id:1,bez:"Heizung",typ:"heizung",energieart:"erdgas_kwh",betrag:1000,schluessel:"flaeche",heizwert:1,menge:900,verbrauch:{1:10,2:30},gesamtmenge:40,co2Kg:100,co2Kosten:50,co2Informativ:true,von:"2025-01-01",bis:"2025-06-30",vorschlag:{co2:true,gesamtmenge:true,energieart:true}};
+  const alt={objekt:{von:"2025-01-01",bis:"2025-12-31"},einheiten:E,zahlung:{},kosten:[heiz,{id:2,bez:"Wasser",betrag:100,schluessel:"verbrauch",verbrauch:{1:5,2:5},gesamtmenge:10},{id:3,bez:"Müll",betrag:60,schluessel:"einheit"}]}, vorher=JSON.stringify(alt);
+  const neu=calc.nkVorjahrUebernehmen(alt), [h,w,m]=neu.kosten; assert.equal(JSON.stringify(alt),vorher); // altes Jahr unverändert
+  ["gesamtmenge","menge","co2Kg","co2Kosten","co2Informativ","von","bis"].forEach(f=>assert.ok(!(f in h),f));
+  assert.deepEqual([h.verbrauch,w.verbrauch,h.vorschlag,h.betrag,h.heizwert,w.betrag],[{},{},{energieart:true},1000,1,100]); assert.ok(!("verbrauch" in m));
+  const T=s=>calc.nkPlausibilitaet(s).punkte.filter(p=>p.level!=="ok").map(p=>p.level+" "+p.text);
+  assert.ok(T(neu).some(t=>/^warn .Heizung.*Noch kein Verbrauch/.test(t))); assert.ok(T(neu).some(t=>/^warn .Heizung.*CO₂-Kosten fehlen/.test(t))); assert.ok(T(neu).some(t=>/^fehler .*Wasser.*nicht verteilbar/.test(t)));
+  h.co2Kosten=0; h.verbrauch={1:1,2:1}; w.verbrauch={1:1,2:1}; assert.ok(!T(neu).some(t=>/CO₂|Verbrauch|verteilbar/.test(t)));
+  // Techem: in diesem Jahr eingelesen = Abzug schon enthalten; sonst Hinweis
+  const t={typ:"heizung",energieart:"erdgas_kwh",betrag:5,techem:"x"}; assert.equal(calc.nkCo2Fehlt(t,{techem:[{}]}),false); assert.equal(calc.nkCo2Fehlt(t,{}),true); assert.equal(calc.nkCo2Fehlt({typ:"heizung",energieart:"fernwaerme",betrag:5},{}),false);
+  // ein Heizzeitraum, der ins neue Jahr reicht, bleibt
+  assert.equal(calc.nkJahreswerteLeeren({von:"2025-07-01",bis:"2026-06-30"},"2026-01-01").bis,"2026-06-30");
+});
+
 test("nkDokSegment: dateisystem-sichere Ordnernamen (US-109)", () => {
   assert.equal(calc.nkDokSegment("EG links"), "EG links");
   assert.ok(!/[\/\\:*?"<>|]/.test(calc.nkDokSegment('A/B:C*?"<>|'))); // keine verbotenen Zeichen mehr

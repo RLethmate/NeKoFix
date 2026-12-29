@@ -516,8 +516,8 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.213.0";
-const BUILD_DATE="2026-12-29";
+const APP_VERSION="v-0.214.0";
+const BUILD_DATE="2026-12-30";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 
@@ -937,7 +937,7 @@ async function _auszuegeKlaeren(d){
 /* US-11: Folgejahr aus dem aktiven Objekt anlegen */
 async function neuesJahrAusVorjahr(){
   const jahrAlt=objektJahr(snapshot()); const jahrNeu=jahrAlt?(+jahrAlt+1):'';
-  if(!confirm('Neues Abrechnungsjahr'+(jahrNeu?' '+jahrNeu:'')+' aus „'+objektLabel(snapshot(),aktivIdx)+'" anlegen?\n\nStammdaten, Kostenarten und Verteilerschlüssel werden übernommen. Die Kostenbeträge werden mit den Vorjahreswerten vorbelegt und markiert; sie sind aktiv zu prüfen und zu übernehmen. Ausgezogene Mieter werden nicht übernommen. Ein Einzug im neuen Jahr behält sein Datum.')) return;
+  if(!confirm('Neues Abrechnungsjahr'+(jahrNeu?' '+jahrNeu:'')+' aus „'+objektLabel(snapshot(),aktivIdx)+'" anlegen?\n\nStammdaten, Kostenarten und Verteilerschlüssel werden übernommen. Die Kostenbeträge werden mit den Vorjahreswerten vorbelegt und markiert; sie sind aktiv zu prüfen und zu übernehmen. Verbräuche und CO₂-Werte beginnen leer. Ausgezogene Mieter werden nicht übernommen. Ein Einzug im neuen Jahr behält sein Datum.')) return;
   saveState();
   const quelle=nkClone(snapshot()); if(nkEndeUnklar(quelle).length && !(await _auszuegeKlaeren(quelle))) return;
   const neu=nkVorjahrUebernehmen(quelle);

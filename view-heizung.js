@@ -113,7 +113,7 @@ function heizKarte(k,idx){
      nicht bestätigt ist (ein gemeinsames Flag für beide Felder, da techem.js sie zusammen setzt). */
   const co2Vorschlag = !!(k.vorschlag && k.vorschlag.co2);
   const co2Tri = (feldId)=> co2Vorschlag ? '<button type="button" class="vorschlag-tri" title="CO2-Wert aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="heizCo2VorschlagUebernehmen('+idx+')"></button>' : '';
-  const co2Felder = ea.fossil ? hf('CO₂-Emissionen', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kg-wrap-'+idx+'"><input type="text" inputmode="decimal" value="'+nkFmtZahl(k.co2Kg||0)+' kg" onchange="updHeizNum('+idx+',\'co2Kg\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u')+hf('CO₂-Kosten', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kosten-wrap-'+idx+'"><input type="text" inputmode="decimal" value="'+nkFmtBetrag(k.co2Kosten||0)+' €" onchange="updHeizNum('+idx+',\'co2Kosten\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u') : '';
+  const co2Felder = ea.fossil ? hf('CO₂-Emissionen', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kg-wrap-'+idx+'"><input type="text" inputmode="decimal" '+(k.co2Kg==null?'value="" placeholder="fehlt"':'value="'+nkFmtZahl(k.co2Kg)+' kg"')+' onchange="updHeizNum('+idx+',\'co2Kg\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u')+hf('CO₂-Kosten', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kosten-wrap-'+idx+'"><input type="text" inputmode="decimal" '+(k.co2Kosten==null?'value="" placeholder="fehlt"':'value="'+nkFmtBetrag(k.co2Kosten)+' €"')+' onchange="updHeizNum('+idx+',\'co2Kosten\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u') : '';
   /* Ralf-Feedback 2026-07-06: dieselbe Einheit wie die Summe (Zeile darunter) auch je Einheit im Feld. */
   const vbEinheitenFelder = state.einheiten.filter(x=>nkTeilnahme(x,k)).map(x=>hf(esc(x.name), '<input type="text" inputmode="decimal" '+verbrauchFeldWert(k,x,k.einheit||'kWh')+' onchange="updHeizVerbrauch('+idx+','+x.id+',this.value)">', null, 'hf-1u'));
   const vbFelder = vbEinheitenFelder.join(op('+'))+op('=')+hf('Erfasst', ro(nkFmtBetrag(vsum)+' '+esc(k.einheit||'kWh')), 'Summe der oben je Einheit erfassten Verbräuche – zeigt, wie viele Einheiten schon importiert/erfasst sind.', 'hf-1u');
@@ -201,7 +201,7 @@ function updHeizGrund(idx, val){
   renderHeizung();
 }
 /* US-07: CO2-Felder (kg / €) numerisch setzen, ohne die Heizkostensumme neu zu rechnen. */
-function updHeizNum(idx, field, val){ store.setKostenFeld(idx, field, nkParseBetrag(val)); store.setKostenVorschlagFeld(idx,'co2', false); heizVorjahrBestaetigt(idx); renderHeizung(); }
+function updHeizNum(idx, field, val){ store.setKostenFeld(idx, field, verbrauchEingabe(val)); store.setKostenVorschlagFeld(idx,'co2', false); heizVorjahrBestaetigt(idx); renderHeizung(); }
 function heizCo2VorschlagUebernehmen(idx){ store.setKostenVorschlagFeld(idx,'co2', false); renderHeizung(); }
 /* US-58: Verteilerschlüssel und Verbrauch je Einheit auch im Heizung-Reiter setzen. */
 function setHeizSchluessel(idx, val){ store.setKostenFeld(idx,'schluessel',val); heizVorjahrBestaetigt(idx); renderHeizung(); }
