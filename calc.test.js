@@ -3275,3 +3275,13 @@ test("US-174: Summenblock geht von oben nach unten auf, CO2-Abzug als eigene Zei
   pruefe(d.kosten, true); pruefe(d.kosten.map(k => Object.assign({}, k, { co2Informativ: true })), false); pruefe(d.kosten.map(k => Object.assign({}, k, { co2Kosten: 0 })), false);
   assert.equal(arten.size, 2);
 });
+
+test("US-176: Blockierung nennt nur den Servernamen und erkennt Erweiterungen", () => {
+  const b = (blockedURI, sourceFile) => calc.nkBlockierung({ blockedURI, sourceFile, effectiveDirective: "connect-src" });
+  assert.deepEqual(b("https://fremd.example/pfad?mieter=Muster", "https://app.nekofix.de/core.js"), { ziel: "fremd.example", erweiterung: false, regel: "connect-src" });
+  assert.equal(b("wss://fremd.example:8443/x").ziel, "fremd.example:8443");
+  for (const q of ["chrome-extension://abc/x.js", "moz-extension://abc", "safari-web-extension://abc/x.js", "chrome-extension"]) assert.equal(b("https://fremd.example", q).erweiterung, true);
+  for (const u of ["chrome-extension://abc/f.woff", "moz-extension"]) assert.equal(b(u), null);
+  for (const u of ["inline", "eval", "data", ""]) assert.equal(b(u).ziel, "");
+  assert.equal(calc.nkBlockierung(null).ziel, "");
+});
