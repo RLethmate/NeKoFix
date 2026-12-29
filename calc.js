@@ -261,6 +261,26 @@ function nkVerbrauchGesamt(k, einheiten) {
   const g = +(k && k.gesamtmenge) || 0;
   return g > 0 ? g : nkVerbrauchSumme(k, einheiten);
 }
+/* US-124: Ein nicht erfasster Verbrauch zählt bei der Verteilung als 0. Ohne Gesamtmenge zahlen dann die übrigen
+   Einheiten den Anteil mit, mit Gesamtmenge bleibt er beim Vermieter. Eine eingetragene 0 gilt als erfasst. */
+function nkVerbrauchErfasst(k, e) { const v = ((k && k.verbrauch) || {})[e.id]; return v != null && v !== ""; }
+function nkVerbrauchLuecke(k, einheiten) {
+  if (!k || k.schluessel === "direkt" || !(k.schluessel === "verbrauch" || k.typ === "heizung")) return null;
+  const summe = nkVerbrauchSumme(k, einheiten), gesamt = +k.gesamtmenge || 0;
+  if (!(summe > 0)) { // gar kein Verbrauch: „nicht verteilbar“ meldet die Prüfliste selbst; ein Heizblock, der nach Verbrauch abgerechnet wurde, fiele still auf die Fläche zurück
+    if (k.schluessel === "verbrauch" || !k.verbrauch) return null;
+    return { fehlt: [], zuViel: false, summe, gesamt, text: "Noch kein Verbrauch erfasst. Bisher wird alles nach Fläche verteilt. Bitte Verbrauch je Einheit eintragen." };
+  }
+  const teil = (einheiten || []).filter(e => nkTeilnahme(e, k)), fehlt = teil.filter(e => !nkVerbrauchErfasst(k, e)).map(e => e.name);
+  const zuViel = gesamt > 0 && summe > gesamt * 1.005; // 0,5 % Spielraum für gerundete Ablesewerte
+  if (!fehlt.length && !zuViel) return null;
+  const liste = fehlt.slice(0, 3).join(", ") + (fehlt.length > 3 ? " und " + (fehlt.length - 3) + " weitere" : "");
+  const text = zuViel
+    ? "Die Verbräuche der Einheiten ergeben zusammen mehr als die Gesamtmenge. Damit wird mehr verteilt, als angefallen ist. Bitte Verbräuche und Gesamtmenge prüfen."
+    : "Verbrauch erst für " + (teil.length - fehlt.length) + " von " + teil.length + " Einheiten erfasst, es fehlt: " + liste + ". " +
+      (gesamt > 0 ? "Der fehlende Anteil bleibt bisher bei dir." : "Den fehlenden Anteil zahlen bisher die anderen Mieter mit.") + " Bitte nachtragen, bei keinem Verbrauch eine 0.";
+  return { fehlt, zuViel, summe, gesamt, text };
+}
 /* US-105: auffällig niedrigen Verbrauch je Einheit erkennen. Heuristik: je verbrauchsbasierter
    Position (bzw. Heizblock mit Verbrauch) den Verbrauch je m² bilden und Einheiten melden, deren
    Wert deutlich unter dem Median liegt (Default < 30 %). Nur bei genügend Einheiten (Default ≥ 3),
@@ -274,7 +294,7 @@ function nkVerbrauchAusreisser(einheiten, kosten, opts) {
   (kosten || []).forEach(k => {
     if (!(nkVerbrauchSumme(k, einheiten) > 0)) return;
     const vb = k.verbrauch || {};
-    const teil = (einheiten || []).filter(e => nkTeilnahme(e, k) && (+e.flaeche || 0) > 0);
+    const teil = (einheiten || []).filter(e => nkTeilnahme(e, k) && (+e.flaeche || 0) > 0 && nkVerbrauchErfasst(k, e)); // US-124: fehlende Werte meldet nkVerbrauchLuecke
     if (teil.length < minEinh) return;
     const perQm = teil.map(e => ({ name: e.name, q: (+vb[e.id] || 0) / (+e.flaeche || 1) }));
     const med = median(perQm.map(x => x.q));
@@ -1006,6 +1026,8 @@ function nkPlausibilitaet(s) {
       punkte.push({ level: "warn", text: "Einheit „" + e.name + "“: überschneidende Mietzeiträume – " + tage + " Tag(e) doppelt belegt; Mietverhältnisse prüfen: " + namen + "." });
     }
   });
+  K.forEach(k => { const l = nkVerbrauchLuecke(k, E); if (l) punkte.push({ level: "warn", text: "„" + k.bez + "“: " + l.text });
+    if (nkCo2Fehlt(k, O)) punkte.push({ level: "warn", text: "„" + k.bez + "“: CO₂-Kosten fehlen. Dein Anteil daran wird deshalb nicht abgezogen, die Mieter zahlen zu viel. Bitte von der Brennstoffrechnung übernehmen." }); }); // US-124
   // US-105: auffällig niedriger Verbrauch je Einheit (mögliche Zähler-/Erfassungsfehler) – nur Hinweis.
   nkVerbrauchAusreisser(E, K).forEach(a => {
     punkte.push({ level: "warn", text: "Einheit „" + a.einheit + "“: auffällig niedriger Verbrauch bei „" + a.kostenart + "“ (" + a.perQm + " je m² gegenüber Median " + a.median + "). Bitte Zähler/Erfassung prüfen." });
@@ -1444,10 +1466,25 @@ function nkVorjahrUebernehmen(src) {
   /* US-138/US-139: Belege gehören zu ihrem Jahr (Datei in Belege/<Jahr>/) – nicht ins Folgejahr
      kopieren, sonst zeigte das Folgejahr die Vorjahresbelege, und Löschen dort verschöbe die
      Vorjahresdatei. Die Beleg-Ampel beginnt im neuen Jahr wieder bei „fehlt" (Standard). */
-  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; delete n.betragAusBeleg; delete n.sockel; delete n.doppeltOk; return n; });
+  const kosten = (s.kosten || []).map(k => { const n = Object.assign({}, k, { status: "vorlaeufig", vorjahr: true }); delete n.belege; delete n.verfuegbar; delete n.betragAusBeleg; delete n.sockel; delete n.doppeltOk; return nkJahreswerteLeeren(n, objekt.von); });
   return { objekt, einheiten, kosten, zahlung: Object.assign({}, s.zahlung), abrechnungStatus: "inArbeit", vorjahr: true };
 }
 
+/* US-124: Ablese- und CO2-Werte gelten nur für ihr Jahr. Im Folgejahr beginnen sie leer, sonst rechnete die App nach dem
+   Bestätigen des Betrags unbemerkt mit dem alten Verbrauch. co2Informativ gehört zu den CO2-Werten der Techem-Abrechnung.
+   Ein Heizzeitraum, der vor dem neuen Jahr endet, ergäbe für alle Mieter den Anteil 0. */
+function nkJahreswerteLeeren(k, neuVon) {
+  ["gesamtmenge", "menge", "co2Kg", "co2Kosten", "co2Informativ"].forEach(f => delete k[f]);
+  if (k.verbrauch) k.verbrauch = {};
+  if (k.bis && neuVon && k.bis < neuVon) { delete k.von; delete k.bis; }
+  if (k.vorschlag) { k.vorschlag = Object.assign({}, k.vorschlag); nkVorschlagEntfernen(k, "gesamtmenge"); if (k.vorschlag) nkVorschlagEntfernen(k, "co2"); }
+  return k;
+}
+/* US-124: Fossiler Heizblock mit Betrag, aber ohne CO2-Kosten: Der Vermieteranteil (CO2KostAufG) würde nicht abgezogen.
+   Eine eingetragene 0 gilt als Angabe. Bei eingelesener Techem-Abrechnung ist der Abzug schon enthalten. */
+function nkCo2Fehlt(k, objekt) {
+  return !!(k && k.typ === "heizung" && +k.betrag > 0 && nkEnergieart(k.energieart).fossil && k.co2Kosten == null && !(k.techem && (objekt || {}).techem));
+}
 /* US-90: aus dem Vorjahr vorbelegte, noch NICHT übernommene Kostenpositionen (Plausi-Tor vor PDF + „alle übernehmen"). */
 function nkOffeneVorjahrKosten(kosten) {
   return (kosten || []).filter(k => k && k.vorjahr);
@@ -3627,7 +3664,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkDokSegment,
     nkDokPfadObjekt,
     nkEurProQm,
-    nkVerbrauchAusreisser,
+    nkVerbrauchAusreisser, nkVerbrauchErfasst, nkVerbrauchLuecke, nkJahreswerteLeeren, nkCo2Fehlt,
     nkEurProKwh,
     nkHeizGrundProzent,
     nkHeizSplitAktiv,

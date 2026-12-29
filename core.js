@@ -143,7 +143,7 @@ const store = {
   betragBestaetigen(idx){ nkBetragBestaetigen(state.kosten[idx]); commit(); },
   /* „Der Betrag stimmt so“: Abweichung von den Zahlungen gilt als bewusst erfasster Handteil. */
   betragAlsRichtigMerken(idx,rest){ const k=state.kosten[idx]; nkBetragSetzen(k,k.betrag,'zahlung',{sockel:rest,pruefen:false}); k.doppeltOk=true; commit(); },
-  setKostenVerbrauch(idx,einheitId,val){ const k=state.kosten[idx]; if(!k.verbrauch) k.verbrauch={}; k.verbrauch[einheitId]=+val||0; commit(); }, /* US-57 */
+  setKostenVerbrauch(idx,einheitId,val){ const k=state.kosten[idx]; if(!k.verbrauch) k.verbrauch={}; if(val==null) delete k.verbrauch[einheitId]; else k.verbrauch[einheitId]=+val||0; commit(); }, /* US-57; null = nicht erfasst (US-124) */
   /* Ralf-Vorgabe 2026-07-13: Gesamtmenge (schluessel="verbrauch") aus Techem-Import, noch nicht
      bestätigt (WISO-Stil blaues Eck, wie setZahlungVorschlagFeld). */
   setKostenVorschlagFeld(idx,field,val){ const k=state.kosten[idx]; if(!k.vorschlag) k.vorschlag={}; k.vorschlag[field]=val; commit(); },
