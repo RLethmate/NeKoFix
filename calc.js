@@ -261,6 +261,23 @@ function nkVerbrauchGesamt(k, einheiten) {
   const g = +(k && k.gesamtmenge) || 0;
   return g > 0 ? g : nkVerbrauchSumme(k, einheiten);
 }
+/* US-124: Ein nicht erfasster Verbrauch zählt bei der Verteilung als 0. Ohne Gesamtmenge zahlen dann die übrigen
+   Einheiten den Anteil mit, mit Gesamtmenge bleibt er beim Vermieter. Eine eingetragene 0 gilt als erfasst. */
+function nkVerbrauchErfasst(k, e) { const v = ((k && k.verbrauch) || {})[e.id]; return v != null && v !== ""; }
+function nkVerbrauchLuecke(k, einheiten) {
+  if (!k || k.schluessel === "direkt" || !(k.schluessel === "verbrauch" || k.typ === "heizung")) return null;
+  const summe = nkVerbrauchSumme(k, einheiten), gesamt = +k.gesamtmenge || 0;
+  if (!(summe > 0)) return null; // gar kein Verbrauch: eigene Meldungen (nicht verteilbar, nkHeizOhneVerbrauch)
+  const teil = (einheiten || []).filter(e => nkTeilnahme(e, k)), fehlt = teil.filter(e => !nkVerbrauchErfasst(k, e)).map(e => e.name);
+  const zuViel = gesamt > 0 && summe > gesamt * 1.005; // 0,5 % Spielraum für gerundete Ablesewerte
+  if (!fehlt.length && !zuViel) return null;
+  const liste = fehlt.slice(0, 3).join(", ") + (fehlt.length > 3 ? " und " + (fehlt.length - 3) + " weitere" : "");
+  const text = zuViel
+    ? "Die Verbräuche der Einheiten ergeben zusammen mehr als die Gesamtmenge. Damit wird mehr verteilt, als angefallen ist. Bitte Verbräuche und Gesamtmenge prüfen."
+    : "Verbrauch erst für " + (teil.length - fehlt.length) + " von " + teil.length + " Einheiten erfasst, es fehlt: " + liste + ". " +
+      (gesamt > 0 ? "Der fehlende Anteil bleibt bisher bei dir." : "Den fehlenden Anteil zahlen bisher die anderen Mieter mit.") + " Bitte nachtragen, bei keinem Verbrauch eine 0.";
+  return { fehlt, zuViel, summe, gesamt, text };
+}
 /* US-105: auffällig niedrigen Verbrauch je Einheit erkennen. Heuristik: je verbrauchsbasierter
    Position (bzw. Heizblock mit Verbrauch) den Verbrauch je m² bilden und Einheiten melden, deren
    Wert deutlich unter dem Median liegt (Default < 30 %). Nur bei genügend Einheiten (Default ≥ 3),
@@ -274,7 +291,7 @@ function nkVerbrauchAusreisser(einheiten, kosten, opts) {
   (kosten || []).forEach(k => {
     if (!(nkVerbrauchSumme(k, einheiten) > 0)) return;
     const vb = k.verbrauch || {};
-    const teil = (einheiten || []).filter(e => nkTeilnahme(e, k) && (+e.flaeche || 0) > 0);
+    const teil = (einheiten || []).filter(e => nkTeilnahme(e, k) && (+e.flaeche || 0) > 0 && nkVerbrauchErfasst(k, e)); // US-124: fehlende Werte meldet nkVerbrauchLuecke
     if (teil.length < minEinh) return;
     const perQm = teil.map(e => ({ name: e.name, q: (+vb[e.id] || 0) / (+e.flaeche || 1) }));
     const med = median(perQm.map(x => x.q));
@@ -1006,6 +1023,7 @@ function nkPlausibilitaet(s) {
       punkte.push({ level: "warn", text: "Einheit „" + e.name + "“: überschneidende Mietzeiträume – " + tage + " Tag(e) doppelt belegt; Mietverhältnisse prüfen: " + namen + "." });
     }
   });
+  K.forEach(k => { const l = nkVerbrauchLuecke(k, E); if (l) punkte.push({ level: "warn", text: "„" + k.bez + "“: " + l.text }); }); // US-124
   // US-105: auffällig niedriger Verbrauch je Einheit (mögliche Zähler-/Erfassungsfehler) – nur Hinweis.
   nkVerbrauchAusreisser(E, K).forEach(a => {
     punkte.push({ level: "warn", text: "Einheit „" + a.einheit + "“: auffällig niedriger Verbrauch bei „" + a.kostenart + "“ (" + a.perQm + " je m² gegenüber Median " + a.median + "). Bitte Zähler/Erfassung prüfen." });
@@ -3627,7 +3645,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkDokSegment,
     nkDokPfadObjekt,
     nkEurProQm,
-    nkVerbrauchAusreisser,
+    nkVerbrauchAusreisser, nkVerbrauchErfasst, nkVerbrauchLuecke,
     nkEurProKwh,
     nkHeizGrundProzent,
     nkHeizSplitAktiv,

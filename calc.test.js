@@ -1809,6 +1809,26 @@ test("nkVerbrauchAusreisser: auffällig niedriger Verbrauch je Einheit (US-105)"
   assert.equal(calc.nkVerbrauchAusreisser(E,[{bez:"Grundsteuer",schluessel:"flaeche"}]).length,0);
 });
 
+test("nkVerbrauchLuecke: unvollständiger oder zu hoher Verbrauch wird gemeldet (US-124)", () => {
+  const E=[{id:1,name:"EG",flaeche:50},{id:2,name:"OG",flaeche:50},{id:3,name:"DG",flaeche:50}], L=(k,e)=>calc.nkVerbrauchLuecke(Object.assign({bez:"Wasser",schluessel:"verbrauch"},k),e||E);
+  assert.equal(L({verbrauch:{1:10,2:10,3:10}}),null);
+  assert.equal(L({verbrauch:{1:10,2:10,3:0}}),null); // eingetragene 0 = erfasst
+  assert.equal(L({verbrauch:{}}),null); // gar nichts erfasst: eigene Meldung
+  assert.deepEqual(L({verbrauch:{1:10}}).fehlt,["OG","DG"]);
+  assert.match(L({verbrauch:{1:10}}).text,/1 von 3 Einheiten.*OG, DG.*anderen Mieter/);
+  assert.match(L({verbrauch:{1:10},gesamtmenge:30}).text,/bleibt bisher bei dir/);
+  assert.equal(L({verbrauch:{1:10,2:10},ausgeschlossen:[3]}),null); // nimmt nicht teil
+  assert.equal(L({verbrauch:{1:10,2:10,3:10},gesamtmenge:29.9}),null); // Rundung
+  assert.equal(L({verbrauch:{1:10,2:10,3:10},gesamtmenge:20}).zuViel,true);
+  assert.equal(L({verbrauch:{1:10,2:10,3:10},gesamtmenge:90}),null); // weitere Wohnungen gehören anderen
+  assert.equal(L({schluessel:"flaeche",verbrauch:{1:10}}),null);
+  assert.ok(L({schluessel:"flaeche",typ:"heizung",verbrauch:{1:10}})); // Heizblock teilt nach Verbrauch auf
+  assert.equal(L({schluessel:"direkt",typ:"heizung",verbrauch:{1:10}}),null);
+  // Prüfliste: genau eine Meldung, sie sperrt nicht; fehlende Werte gelten nicht zusätzlich als Ausreißer
+  const E4=E.concat({id:4,name:"Hof",flaeche:50}), r=calc.nkPlausibilitaet({objekt:{},einheiten:E4,kosten:[{bez:"Wasser",schluessel:"verbrauch",verbrauch:{1:10,2:10,3:10}}]});
+  assert.deepEqual(r.punkte.filter(p=>/Wasser/.test(p.text)).map(p=>p.level),["warn"]);
+});
+
 test("nkDokSegment: dateisystem-sichere Ordnernamen (US-109)", () => {
   assert.equal(calc.nkDokSegment("EG links"), "EG links");
   assert.ok(!/[\/\\:*?"<>|]/.test(calc.nkDokSegment('A/B:C*?"<>|'))); // keine verbotenen Zeichen mehr

@@ -49,7 +49,11 @@ function setSchluessel(idx,val){
 function kostenSchluesselVorschlagUebernehmen(idx){ store.setKostenVorschlagFeld(idx,'schluessel', false); renderKosten(); }
 /* US-57: Summe der erfassten Verbräuche (teilnehmende Einheiten) – für Anzeige. */
 function verbrauchSumme(k){ return nkVerbrauchSumme(k, state.einheiten); }
-function updKostenVerbrauch(idx,einheitId,val){ store.setKostenVerbrauch(idx,einheitId, nkParseBetrag(val)); renderKosten(); }
+/* US-124: Nicht erfasste Verbräuche bleiben als leeres Feld sichtbar, eine eingetragene 0 zählt als Wert. */
+function verbrauchEingabe(val){ return /\d/.test(val) ? nkParseBetrag(val) : null; }
+function verbrauchFeldWert(k,x,einheit){ return nkVerbrauchErfasst(k,x) ? 'value="'+nkFmtZahl(k.verbrauch[x.id])+' '+esc(einheit)+'"' : 'value="" placeholder="fehlt"'; }
+function verbrauchHinweisHtml(k){ const l=nkVerbrauchLuecke(k, state.einheiten); return l ? '<div class="leer-hint" data-verbrauch-hinweis style="margin-top:6px;width:100%;">⚠ '+esc(l.text)+'</div>' : ''; }
+function updKostenVerbrauch(idx,einheitId,val){ store.setKostenVerbrauch(idx,einheitId, verbrauchEingabe(val)); renderKosten(); }
 const KOSTEN_KATALOG = [
   "Aufzug",
   "Beleuchtung / Allgemeinstrom",
