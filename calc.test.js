@@ -3263,3 +3263,15 @@ test("US-142: Unmögliche Daten werden abgelehnt und als Fehler gemeldet", () =>
 test("US-142: Beträge lesen", () => {
   [["1234.56", 1234.56], ["1.234,56", 1234.56], ["1234,56", 1234.56], ["1.234", 1234], ["-12,50", -12.5]].forEach(([t, w]) => assert.equal(calc.nkParseBetrag(t), w, t));
 });
+
+test("US-174: Summenblock geht von oben nach unten auf, CO2-Abzug als eigene Zeile", () => {
+  const d = JSON.parse(JSON.stringify(require("./lindenhof-2025.fixture.json"))), c = n => Math.round(n * 100), arten = new Set();
+  const pruefe = (kosten, mitCo2) => calc.nkObjektAbrechnung(d.einheiten, kosten, d.objekt).einheiten.forEach(e => e.mietverhaeltnisse.forEach(m => {
+    const z = calc.nkSummenZeilen(m), co2 = z.filter(x => /CO2/.test(x.text)); arten.add(m.gewerblich);
+    assert.equal(co2.length, mitCo2 ? 1 : 0, m.mieter); if (mitCo2) assert.ok(co2[0].betrag < 0);
+    const start = m.gewerblich ? c(m.netto) : c(m.bruttoVorCo2); assert.equal(start + z.filter(x => x.art === "posten").reduce((s, x) => s + c(x.betrag), 0), c(z[z.length - 1].betrag));
+    assert.equal(c(z[z.length - 1].betrag), c(m.brutto)); if (!mitCo2) assert.equal(z.length, m.gewerblich ? 3 : 1);
+  }));
+  pruefe(d.kosten, true); pruefe(d.kosten.map(k => Object.assign({}, k, { co2Informativ: true })), false); pruefe(d.kosten.map(k => Object.assign({}, k, { co2Kosten: 0 })), false);
+  assert.equal(arten.size, 2);
+});
