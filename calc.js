@@ -3341,12 +3341,28 @@ function nkSicherungFaellig(letzteIso, jetztIso, tage) {
   return (b - a) > t * 86400000;
 }
 
+/* US-173: Ist ein Objekt inhaltlich noch genau die Vorlage (leeres Objekt oder Beispieldaten)? Dann gibt es nichts zu sichern.
+   Verglichen wird der Inhalt ohne IDs, Name und Adresse. */
+function nkObjektUnberuehrt(d, vorlage) {
+  const ohneId = v => Array.isArray(v) ? v.map(ohneId) : (v && typeof v === "object") ? Object.keys(v).filter(k => k !== "id" && v[k] !== undefined).sort().reduce((o, k) => { o[k] = ohneId(v[k]); return o; }, {}) : v;
+  const kern = x => JSON.stringify(ohneId({ e: x.einheiten || [], k: x.kosten || [], a: x.ausgaben || [], z: x.zahlung || {}, u: ((x.objekt || {}).umsaetze || []) }));
+  return !!d && !!vorlage && kern(d) === kern(vorlage);
+}
+/* US-173: Welche Objekte sind nicht (oder nicht mehr aktuell) als Datei gesichert? liste: [{name, unberuehrt, sig, stand:{am,sig}|null}].
+   Entspricht der Inhalt der letzten Datei, ist er gesichert, egal wie alt sie ist. Geänderte Stände fallen nach `tage` auf. */
+function nkUngesichert(liste, jetztIso, tage) {
+  return (liste || []).filter(x => !x.unberuehrt && !(x.stand && x.stand.sig === x.sig) && nkSicherungFaellig(x.stand && x.stand.am, jetztIso, tage))
+    .map(x => ({ name: x.name, nie: !(x.stand && x.stand.am) }));
+}
+
 /* Export nur in Node (für die Tests); im Browser wird dieser Block ignoriert,
    und die Funktionen stehen global zur Verfügung.
    Eine Funktion pro Zeile (mit Komma am Ende) – das entschärft Merge-Konflikte beim
    Hinzufügen neuer Funktionen. */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    nkObjektUnberuehrt,
+    nkUngesichert,
     nkBelegTextErkennen,
     nkBelegXmlErkennen,
     nkBelegWerte,

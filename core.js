@@ -273,25 +273,41 @@ function onStateChange(fn){ _stateChangeListener = fn; }
 function notifyStateChange(){ if(_stateChangeListener) _stateChangeListener(); }
 function aktSig(){ return nkSig(snapshot()); }
 function istGespeichert(){ return savedSigs[aktivIdx] === aktSig(); }
-/* US-76/US-84: Signatur des zuletzt als PC-Datei gesicherten Stands je Objekt (nur im Speicher,
-   sitzungsbasiert). „Gespeichert" (US-84) heißt nur localStorage/In-App – NICHT „als Datei auf
-   dem PC". markDateiGesichert() wird bei erfolgreichem exportObjekt() gesetzt; istDateiGesichert()
-   ist die Bedingung für den Backup-Hinweis nach PDF-Export (US-76). */
-let dateiSigs = [];
-function markDateiGesichert(){ if(objekte.length) dateiSigs[aktivIdx]=aktSig(); }
-function istDateiGesichert(){ return objekte.length ? dateiSigs[aktivIdx]===aktSig() : false; }
+/* US-173: Wann und in welchem Stand liegt ein Objekt zuletzt als Datei vor? Je Objekt und Jahr in diesem Browser gemerkt, damit
+   der Sicherungshinweis jede Datei mitzählt: Objektordner, Einzeldatei, Gesamtsicherung und geöffnete Datei.
+   „Gespeichert" (US-84) heißt dagegen nur: im Browser. */
+const DATEISTAND_KEY="nekofix-dateistand-v1";
+let _dateiStand=null;
+function _dateiStandLaden(){ if(_dateiStand) return _dateiStand; let o=null; try{ o=JSON.parse(localStorage.getItem(DATEISTAND_KEY)); }catch(e){}
+  if(o && typeof o==='object' && !Array.isArray(o)) return _dateiStand=o;
+  _dateiStand={}; let alt=null; try{ alt=localStorage.getItem('nekofix-letzte-sicherung'); }catch(e){} /* bis US-173 gab es nur ein Datum für alle Objekte */
+  if(alt){ objekte.forEach(d=>{ _dateiStand[_dateiStandKey(d)]={am:alt,sig:''}; }); _dateiStandSichern(); }
+  return _dateiStand; }
+function _dateiStandSichern(){ try{ localStorage.setItem(DATEISTAND_KEY, JSON.stringify(_dateiStand)); }catch(e){} }
+function _dateiStandName(d){ return 'name:'+objName(d,0)+'|'+objektJahr(d); }
+function _dateiStandKey(d){ const id=d&&d.objekt&&d.objekt.id; return id ? id+'|'+objektJahr(d) : _dateiStandName(d); }
+function dateiStand(d){ const S=_dateiStandLaden(); return S[_dateiStandKey(d)]||S[_dateiStandName(d)]||null; }
+function dateiStandMerken(d){ _dateiStandLaden()[_dateiStandKey(d)]={ am:new Date().toISOString(), sig:nkSig(d) }; _dateiStandSichern(); if(typeof sicherungBannerAuffrischen==='function') sicherungBannerAuffrischen(); }
+function dateiStandVergessen(d){ const S=_dateiStandLaden(), k=_dateiStandKey(d); if(objekte.some(x=>_dateiStandKey(x)===k)) return; delete S[k]; delete S[_dateiStandName(d)]; _dateiStandSichern(); }
+function markDateiGesichert(){ if(objekte.length) dateiStandMerken(snapshot()); }
+function istDateiGesichert(){ const s=objekte.length?dateiStand(snapshot()):null; return !!s && s.sig===aktSig(); }
+/* Teilen sich zwei Objekte ausnahmsweise ID und Jahr, zählt der gemerkte Stand nur bei exakt gleichem Inhalt. */
+function ungesicherteObjekte(vorlagen){ const alle=objekte.map((d,i)=>i===aktivIdx?snapshot():d), anz={}; alle.forEach(d=>{ const k=_dateiStandKey(d); anz[k]=(anz[k]||0)+1; });
+  return nkUngesichert(alle.map((d,i)=>{ const sig=nkSig(d); let st=dateiStand(d); if(st && anz[_dateiStandKey(d)]>1 && st.sig!==sig) st=null;
+    return { name:objektLabel(d,i), sig, stand:st, unberuehrt:vorlagen.some(v=>nkObjektUnberuehrt(d,v)) }; }), new Date().toISOString(), 30); }
 function markGespeichert(){ if(objekte.length){ objekte[aktivIdx]=snapshot(); savedSigs[aktivIdx]=aktSig(); savedData[aktivIdx]=nkClone(objekte[aktivIdx]); } saveState(); notifyStateChange(); }
 /* Speicher: ungespeicherte Änderungen des aktiven Objekts verwerfen – zurück auf den zuletzt
    gespeicherten Stand (savedData). Ohne gespeicherten Stand (nie gespeichertes neues Objekt)
    bleibt der Arbeitsstand unverändert. */
 function verwerfeAenderungen(){ if(savedData[aktivIdx]){ const d=nkClone(savedData[aktivIdx]); objekte[aktivIdx]=d; ladeDaten(d); ensureIds(); saveState(); notifyStateChange(); } }
 /* US-91: aktuelles Objekt aus der Liste löschen. War es das letzte, wird ein frisches, leeres
-   Objekt geladen. Hält alle Parallel-Listen (savedSigs/savedData/dateiSigs) und die MRU konsistent. */
+   Objekt geladen. Hält alle Parallel-Listen (savedSigs/savedData) und die MRU konsistent. */
 function deleteAktivesObjekt(){ if(!objekte.length) return;
-  const sig = objSignatur(objekte[aktivIdx]);
-  objekte.splice(aktivIdx,1); savedSigs.splice(aktivIdx,1); savedData.splice(aktivIdx,1); dateiSigs.splice(aktivIdx,1);
+  const sig = objSignatur(objekte[aktivIdx]), weg=objekte[aktivIdx];
+  objekte.splice(aktivIdx,1); savedSigs.splice(aktivIdx,1); savedData.splice(aktivIdx,1);
+  dateiStandVergessen(weg);
   mru = mru.filter(s => s !== sig);
-  if(!objekte.length){ objekte=[makeFreshDaten()]; savedSigs=[]; savedData=[]; dateiSigs=[]; }
+  if(!objekte.length){ objekte=[makeFreshDaten()]; savedSigs=[]; savedData=[]; }
   aktivIdx = Math.max(0, Math.min(aktivIdx, objekte.length-1));
   ladeDaten(objekte[aktivIdx]); ensureIds();
   if(savedSigs.length!==objekte.length){ savedSigs = objekte.map(d=>nkSig(d)); }
@@ -315,7 +331,7 @@ let _startwahlOffen=false, _letztesObjektUnklar=false;
 function startwahlOffen(){ return _startwahlOffen; }
 function startwahlBeginnen(){ _startwahlOffen=true; }
 function startwahlAbschliessen(platzhalterVerwerfen){ _startwahlOffen=false;
-  if(platzhalterVerwerfen){ objekte=[]; savedSigs=[]; savedData=[]; dateiSigs=[]; aktivIdx=0; } }
+  if(platzhalterVerwerfen){ objekte=[]; savedSigs=[]; savedData=[]; aktivIdx=0; } }
 function letztesObjektUnklar(){ return _letztesObjektUnklar; }
 function saveState(){ if(_startwahlOffen) return; let ok=true;
   if(_speicherSperre){ if(_persistListener) _persistListener(false); return false; }
@@ -341,7 +357,7 @@ function loadState(){ let raw=null; try{ raw=localStorage.getItem(STORAGE_KEY); 
     _sichereDefektenStand(raw, 'unbekannte Struktur'); return false; }
   catch(e){ if(raw) _sichereDefektenStand(raw, (e&&e.message)||'nicht lesbar'); return false; } }
 /* US-137: alle Objekte gelten als Datei gesichert (nach „Alle Objekte sichern"). */
-function markAlleDateiGesichert(){ if(!objekte.length) return; objekte[aktivIdx]=snapshot(); dateiSigs=objekte.map(d=>nkSig(d)); }
+function markAlleDateiGesichert(){ if(!objekte.length) return; objekte[aktivIdx]=snapshot(); objekte.forEach(dateiStandMerken); }
 /* ---------- US-136: Briefkopf (Logo + Textvorlagen) ----------
    Bewusst GETRENNT vom objektbezogenen `state`/`objekte[]` gespeichert (eigener localStorage-Key,
    analog zu NAV_KEY/DOK_KEY in view-shell.js/docs.js): Logo und Textvorlagen gelten für ALLE

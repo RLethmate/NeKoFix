@@ -490,8 +490,8 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.205.0";
-const BUILD_DATE="2026-12-28";
+const APP_VERSION="v-0.206.0";
+const BUILD_DATE="2026-12-29";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 
@@ -517,7 +517,7 @@ function speicherFehlerMelden(){
   speicherFehlerMelden._gemeldet=true;
   const voll=/quota/i.test(name);
   setTimeout(()=>alert((voll?'Der Speicher dieses Browsers ist voll – deine letzten Änderungen konnten nicht gespeichert werden.':'Deine letzten Änderungen konnten im Browser nicht gespeichert werden ('+name+').')
-    +'\n\nBitte sichere jetzt alle Objekte als Datei (Datei → Alle Objekte sichern…).'+(voll?' Platz schaffen kannst du, indem du nicht mehr benötigte Objekte löschst oder ein kleineres Logo verwendest.':'')),0);
+    +'\n\nBitte sichere jetzt alle Objekte als Datei (Datei → Alle Objekte sichern).'+(voll?' Platz schaffen kannst du, indem du nicht mehr benötigte Objekte löschst oder ein kleineres Logo verwendest.':'')),0);
 }
 /* US-84: expliziter Speicherbefehl – setzt den gespeicherten Stand (Dokument).
    US-141: ist ein Objektordner verknüpft, schreibt „Speichern" die Objektdatei zusätzlich dorthin
@@ -548,7 +548,7 @@ async function speichernUnter(){
   const mitOrdner = typeof dokVerfuegbar==='function' && dokVerfuegbar(); /* US-141: in Chromium immer der Objektordner */
   if(mitOrdner){
     const vorschlag = state.objekt.name || state.objekt.addr || '';
-    openNamensDialog('Speichern unter…', 'Name für dieses Objekt (bestimmt auch den Ordnernamen). Legt aus dem aktuellen Stand ein neues, eigenständiges Objekt an.', vorschlag, 'Speichern', _speichernUnterMitName);
+    openNamensDialog('Speichern unter…', 'Name für dieses Objekt (bestimmt auch den Ordnernamen). Legt aus dem aktuellen Stand ein neues, eigenständiges Objekt an. Falls nötig, wählst du danach den Ordner.'+DOK_ERLAUBNIS_TEXT, vorschlag, 'Speichern', _speichernUnterMitName);
     return;
   }
   const modSnap = nkClone(snapshot());            /* aktueller, evtl. geänderter Stand = die Kopie */
@@ -759,7 +759,7 @@ async function switchObjekt(idx){
 async function neuesObjekt(){
   const v2moeglich = typeof dokVerfuegbar==='function' && dokVerfuegbar();
   if(v2moeglich){
-    openNamensDialog('Neues Objekt anlegen', 'Tipp: eine kurze/verkürzte Anschrift eignet sich gut, z. B. „Lindenhof" oder „Musterstr. 12". Im nächsten Schritt wählst du den Ordner, in dem das Objekt angelegt wird.', '', 'Ordner wählen', _neuesObjektMitName);
+    openNamensDialog('Neues Objekt anlegen', 'Tipp: eine kurze/verkürzte Anschrift eignet sich gut, z. B. „Lindenhof" oder „Musterstr. 12". Im nächsten Schritt wählst du den Ordner, in dem das Objekt angelegt wird.'+DOK_ERLAUBNIS_TEXT, '', 'Ordner wählen', _neuesObjektMitName);
     return;
   }
   if(!confirm('Neues, leeres Objekt anlegen?\n\nDas aktuelle Objekt bleibt erhalten und ist über „Datei → Öffnen" oder „Zuletzt verwendet" wieder erreichbar.')) return;
@@ -782,7 +782,7 @@ async function _neuesObjektMitName(name){
      schreiben (dokJsonSpeichern findet den Root schon im Cache, fragt also nicht erneut). */
   const dateiname = nkObjektDateiname(snapshot());
   const schreibRes = await dokJsonSpeichern(state.objekt, dateiname, JSON.stringify(nkMitHerkunft(snapshot(),UMGEBUNG),null,2));
-  if(schreibRes.ok) markDateiGesichert();
+  if(schreibRes.ok){ markGespeichert(); markDateiGesichert(); } /* US-173: liegt schon als Datei im Ordner, also nichts Ungespeichertes */
   ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   /* Der Browser liefert aus Sicherheitsgründen keinen absoluten Dateisystem-Pfad, nur Ordnernamen –
      daher als Orientierung die Namenskette statt eines echten Pfads. */
@@ -806,56 +806,39 @@ async function objektLoeschen(){
     ? 'Dies ist das einzige Objekt. „Löschen" leert es und lädt ein neues, leeres Objekt.\n\nFortfahren?'
     : 'Objekt „'+name+'" wirklich löschen? Das kann nicht rückgängig gemacht werden.') + ordnerHinweis;
   if(!confirm(msg)) return;
-  deleteAktivesObjekt(); ui.current=0; renderAll(); go(0); neuerVerlauf(); updateSaveStatus();
+  const altId=state.objekt.id; deleteAktivesObjekt(); if(typeof dokObjektOrdnerVergessen==='function') await dokObjektOrdnerVergessen(altId); sicherungBannerAuffrischen(); ui.current=0; renderAll(); go(0); neuerVerlauf(); updateSaveStatus();
 }
 /* US-76/US-84: Backup-Hinweis nach PDF-Export. „Gespeichert" (US-84) bedeutet nur localStorage,
    nicht „als Datei auf dem PC". Daher wird der Hinweis nur eingeblendet, wenn der aktuelle Stand
    NICHT als Datei gesichert ist (istDateiGesichert). Aufruf aus pdf.js; „×" blendet aus. */
 function showBackupHinweis(){ const b=document.getElementById('backup_hinweis'); if(!b) return; b.style.display = istDateiGesichert() ? 'none' : 'flex'; }
 function dismissBackupHinweis(){ const b=document.getElementById('backup_hinweis'); if(b) b.style.display='none'; }
-/* US-65: Objekt als Datei sichern – echter Speicherdialog (File System Access API), wo
-   unterstützt; sonst Download-Fallback. Dateiname wird aus „Objekt/Adresse" vorgeschlagen. */
-/* Speicher: JSON unter einem Vorschlagsnamen als PC-Datei schreiben. File System Access API,
-   wo unterstützt (echter Speicherdialog); sonst Download-Fallback. Liefert {ok, dateiname} –
-   bei Abbruch {ok:false}. dateiname ist der tatsächlich gewählte Name (Picker) bzw. der Vorschlag. */
+/* US-65/US-173: Datei in den Download-Ordner legen. Bewusst ohne den Speicherdialog von Chrome: Er warnt mit „Website kann
+   vorgenommene Änderungen sehen", was dem Versprechen „alle Daten bleiben auf deinem Rechner" zu widersprechen scheint. */
 async function schreibeDatei(json, vorschlag){
-  if(window.showSaveFilePicker){
-    try{
-      const handle=await window.showSaveFilePicker({ suggestedName:vorschlag, types:[{description:'NeKoFix-Objekt (JSON)', accept:{'application/json':['.json']}}] });
-      const w=await handle.createWritable(); await w.write(json); await w.close();
-      return { ok:true, dateiname:handle.name };
-    }catch(e){ if(e && e.name==='AbortError') return { ok:false }; /* vom Nutzer abgebrochen */ }
-  }
-  /* Fallback (Firefox/Safari): Download in den Browser-Download-Ordner. */
   const blob=new Blob([json],{type:'application/json;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=vorschlag;
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
   return { ok:true, dateiname:vorschlag };
 }
-/* US-65/US-76: aktuelles Objekt als Datei sichern (Backup-Hinweis-Button). Dateiname wird aus
-   „Objekt/Adresse" + Jahr vorgeschlagen (nkObjektDateiname – kein doppeltes Jahr). Der Objektname
-   (Header) folgt dem gewählten Dateinamen; das Adressfeld bleibt unberührt. */
+/* US-76/US-173: aktuelles Objekt sichern (Knopf nach dem PDF): in den Objektordner, falls verknüpft, sonst als Download. */
 async function exportObjekt(){
-  const d=snapshot();
-  const res=await schreibeDatei(JSON.stringify(nkMitHerkunft(d,UMGEBUNG),null,2), nkObjektDateiname(d));
-  if(!res.ok) return false;
-  const neuerName=nkNameAusDateiname(res.dateiname);
-  if(neuerName && neuerName!==state.objekt.name){ store.setObjektFeld('name', neuerName); renderObjTitle(); }
-  markDateiGesichert(); /* US-76: aktueller Stand liegt jetzt als PC-Datei vor */
-  merkeLetzteSicherung(); nkSpeicherDauerhaftAnfragen(); /* US-137 */
+  const d=nkClone(snapshot()), r=await dokJsonAutoSpeichern(d, aktivIdx);
+  let wo; if(r.ok) wo='im Objektordner „'+r.ordner+'“'; else { await schreibeDatei(JSON.stringify(nkMitHerkunft(d,UMGEBUNG),null,2), nkObjektDateiname(d)); dateiStandMerken(d); wo='im Download-Ordner deines Browsers'; }
+  nkSpeicherDauerhaftAnfragen(); dismissBackupHinweis(); /* US-137 */
+  alert('Gesichert: „'+nkObjektDateiname(d)+'“ '+wo+'.');
   return true;
 }
-/* US-137: alle Objekte in EINE Sicherungsdatei schreiben (Wiederherstellung über „Aus Datei…"). */
+/* US-137/US-173: alle Objekte in EINE Sicherungsdatei schreiben (Wiederherstellung über „Aus Datei…"), ohne erneute Ordnerwahl:
+   neben die Objektordner, sonst in den Download-Ordner. Die Uhrzeit im Namen verhindert, dass eine Sicherung eine frühere ersetzt. */
 async function exportAlleObjekte(){
   saveState();
-  const heute=new Date(); const d=nkSicherungBauen(objekte, heute.toISOString());
-  const datum=heute.getFullYear()+'-'+String(heute.getMonth()+1).padStart(2,'0')+'-'+String(heute.getDate()).padStart(2,'0');
-  const res=await schreibeDatei(JSON.stringify(nkMitHerkunft(d,UMGEBUNG),null,2), 'NeKoFix-Sicherung-'+datum+'.json');
-  if(!res.ok) return false;
-  markAlleDateiGesichert(); merkeLetzteSicherung(); nkSpeicherDauerhaftAnfragen();
-  const b=document.getElementById('sicherung_banner'); if(b) b.innerHTML='';
-  dismissBackupHinweis();
-  alert('Gesichert: '+objekte.length+' Objekt'+(objekte.length===1?'':'e')+' in „'+res.dateiname+'".\n\nWiederherstellen: Datei → Objekt öffnen… → Aus Datei… (JSON).');
+  const jetzt=new Date(), z=n=>String(n).padStart(2,'0'), stand=nkClone(objekte);
+  const name='NeKoFix-Sicherung-'+jetzt.getFullYear()+'-'+z(jetzt.getMonth()+1)+'-'+z(jetzt.getDate())+'-'+z(jetzt.getHours())+z(jetzt.getMinutes())+z(jetzt.getSeconds())+'.json';
+  const json=JSON.stringify(nkMitHerkunft(nkSicherungBauen(stand, jetzt.toISOString()),UMGEBUNG),null,2);
+  const ordner=await dokInElternordner(name, json); if(!ordner) await schreibeDatei(json, name);
+  stand.forEach(dateiStandMerken); nkSpeicherDauerhaftAnfragen(); dismissBackupHinweis();
+  alert('Gesichert: '+stand.length+' Objekt'+(stand.length===1?'':'e')+' in „'+name+'“ '+(ordner?'im Ordner „'+ordner+'“':'im Download-Ordner deines Browsers')+'.\n\nWiederherstellen: Datei → Objekt öffnen… → Aus Datei… (JSON).');
   return true;
 }
 /* US-165: Vor dem Jahreswechsel klären, wer zum Periodenende auszieht. Setzt „läuft" in der Kopie d;
@@ -990,7 +973,7 @@ function importObjekt(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ 
       if(objekte.some(x=>JSON.stringify(x)===sig) && !confirm('Dieses Objekt ist bereits vorhanden (identische Daten). Trotzdem importieren?')) return;
       const nameAusDatei=nkNameAusDateiname(dateiname); /* Speicher: Header-Name aus Dateiname (ohne .json/NeKoFix-/-JJJJ) */
       if(nameAusDatei){ d.objekt=d.objekt||{}; d.objekt.name=nameAusDatei; }
-      saveState(); startwahlDurchImport(); objekte.push(d); aktivIdx=objekte.length-1; ladeDaten(d); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+      saveState(); startwahlDurchImport(); objekte.push(d); aktivIdx=objekte.length-1; ladeDaten(d); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); markGespeichert(); markDateiGesichert(); updateSaveStatus(); /* US-173: liegt ja als Datei vor */
     }catch(e){ alert('Datei konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
   r.readAsText(f); }
 /* US-137: Sicherungsdatei einlesen – jedes noch nicht (identisch) vorhandene Objekt wird ergänzt;
@@ -1002,8 +985,8 @@ function importSicherung(liste){
   if(!neu.length){ alert('Alle '+liste.length+' Objekte der Sicherung sind bereits vorhanden – nichts zu tun.'); return; }
   if(!confirm('Sicherungsdatei mit '+liste.length+' Objekt'+(liste.length===1?'':'en')+'.\n\n'+neu.length+' werden ergänzt'+(doppelt?', '+doppelt+' sind bereits identisch vorhanden und werden übersprungen':'')+'. Bestehende Objekte bleiben unverändert.\n\nFortfahren?')) return;
   saveState(); startwahlDurchImport();
-  neu.forEach(d=>{ objekte.push(nkClone(d)); savedSigs.push(nkSig(d)); savedData.push(nkClone(d)); });
-  aktivIdx=objekte.length-1; ladeDaten(objekte[aktivIdx]); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
+  neu.forEach(d=>{ objekte.push(nkClone(d)); savedSigs.push(nkSig(d)); savedData.push(nkClone(d)); dateiStandMerken(d); });
+  aktivIdx=objekte.length-1; ladeDaten(objekte[aktivIdx]); ensureIds(); ui.current=0; renderAll(); go(0); neuerVerlauf(); markGespeichert(); markDateiGesichert(); updateSaveStatus();
   alert(neu.length+' Objekt'+(neu.length===1?'':'e')+' wiederhergestellt.');
 }
 
@@ -1096,8 +1079,6 @@ async function nkLadePdfJs(){
 }
 
 /* ---------- US-137: Schutz vor Datenverlust ---------- */
-const SICHERUNG_KEY='nekofix-letzte-sicherung';
-function merkeLetzteSicherung(){ try{ localStorage.setItem(SICHERUNG_KEY, new Date().toISOString()); }catch(e){} }
 /* Browser um dauerhaften Speicher bitten (schützt vor automatischem Aufräumen). Nur nach einer
    ausdrücklichen Sicherungs-Aktion, weil Firefox dafür nachfragt; einmal pro Sitzung. */
 function nkSpeicherDauerhaftAnfragen(){
@@ -1138,13 +1119,16 @@ function zeigeSpeicherHinweise(){
   if(speicherSperre()) zeigeSpeicherSperre();
   renderSicherungBanner();
 }
+function sicherungBannerAuffrischen(){ const b=document.getElementById('sicherung_banner'); if(b && b.innerHTML) renderSicherungBanner(); } /* während der Arbeit nur aktualisieren oder ausblenden, nie neu einblenden */
+/* US-173: nennt die betroffenen Objekte. Leere Objekte und unveränderte Beispieldaten zählen nicht. */
 function renderSicherungBanner(){
   const b=document.getElementById('sicherung_banner'); if(!b) return;
-  let letzte=null; try{ letzte=localStorage.getItem(SICHERUNG_KEY); }catch(e){}
-  if(ui.ersterStart || renderSicherungBanner._weg || !nkSicherungFaellig(letzte, new Date().toISOString(), 30)){ b.innerHTML=''; return; }
+  const offen=(ui.ersterStart || renderSicherungBanner._weg) ? [] : ungesicherteObjekte([makeFreshDaten(), _beispielRoh]);
+  if(!offen.length){ b.innerHTML=''; return; }
+  const n=offen.length, namen=offen.slice(0,3).map(x=>'„'+esc(x.name)+'“').join(', ')+(n>3?' und '+(n-3)+' weitere':''), nie=offen.every(x=>x.nie);
   b.innerHTML='<div class="backup-hinweis" style="display:flex"><span class="bh-text"><b>Datensicherung:</b> '
-    +(letzte?'Deine letzte Sicherung als Datei ist über 30 Tage alt.':'Du hast deine Daten noch nicht als Datei gesichert.')
-    +' Sie liegen nur in diesem Browser und können beim Löschen der Browserdaten verloren gehen.</span>'
-    +'<button class="bh-save act-green" onclick="exportAlleObjekte()">Alle Objekte sichern</button>'
+    +(nie ? 'Von '+namen+' gibt es noch keine Datei auf deinem Rechner, nur den Stand in diesem Browser.' : 'Von '+namen+' gibt es keine aktuelle Datei auf deinem Rechner (älter als 30 Tage oder noch keine).')
+    +' Beim Löschen der Browserdaten ginge '+(n===1?'er':'das')+' verloren.</span>'
+    +'<button class="bh-save act-green" onclick="exportAlleObjekte()">Jetzt sichern</button>'
     +'<button class="bh-x" onclick="renderSicherungBanner._weg=true;renderSicherungBanner()" title="Hinweis ausblenden" aria-label="Hinweis ausblenden">×</button></div>';
 }
