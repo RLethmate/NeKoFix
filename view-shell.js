@@ -512,7 +512,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.210.0";
+const APP_VERSION="v-0.211.0";
 const BUILD_DATE="2026-12-29";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -623,6 +623,19 @@ function _speichernUnterUebernehmen(modSnap){
   renderAll(); neuerVerlauf(); markGespeichert(); markDateiGesichert(); updateSaveStatus();
 }
 /* US-84: PDF/Abrechnung nur aus dem gespeicherten Stand. Bei Änderungen: erst speichern. */
+/* US-177: E-Mail im Standardprogramm öffnen. Ein mailto-Link kann keine Dateien mitgeben. Bewusst als Link in einem neuen Tab: Ist
+   Webmail (z. B. Gmail) das Standardprogramm, lässt es sich in einem unsichtbaren iframe nicht öffnen. */
+function mailOeffnen(url){ const a=document.createElement('a'); a.href=url; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+/* Hinweis nach dem Öffnen: was noch zu tun ist und was hilft, wenn keine E-Mail aufgeht. */
+function mailHinweisHtml(dateien, url){ const n=dateien.length;
+  return (n?'<b>Letzter Schritt:</b> Zieh '+dateien.map(d=>'„'+esc(d)+'“').join(' und ')+' aus deinen Downloads in die geöffnete E-Mail. ':'Die E-Mail öffnet sich in deinem E-Mail-Programm. ')+
+    'Es ist keine aufgegangen? <a href="'+esc(url)+'" target="_blank" rel="noopener">E-Mail noch einmal öffnen</a>. Hilft das nicht, ist auf deinem Gerät kein Standardprogramm für E-Mails eingestellt. Kopiere dann den Text und füge ihn selbst ein.'; }
+/* Teilen-Menü des Betriebssystems, z. B. für AirDrop. Welche Programme dort stehen, bestimmt das System. */
+function kannTeilen(){ try{ return !!(navigator.share&&navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})); }catch(e){ return false; } }
+/* '' = geteilt, sonst eine Meldung */
+async function teilen(files, titel, text){ try{ await navigator.share({files,title:titel,text}); return ''; }
+  catch(e){ return e&&e.name==='AbortError'?'Teilen abgebrochen.':'Das Teilen hat nicht geklappt. Klicke bitte noch einmal darauf oder nimm den Weg über die E-Mail.'; } }
+async function textKopieren(t){ try{ await navigator.clipboard.writeText(t); return true; }catch(e){ return false; } }
 function pdfStandOk(){
   // US-90: Plausi-Tor – kein PDF, solange aus dem Vorjahr vorbelegte Kostenbeträge nicht übernommen sind.
   const offen=nkOffeneVorjahrKosten(state.kosten);

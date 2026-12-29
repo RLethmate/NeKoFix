@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NeKoFix</title>
 <!-- US-176: Der Browser lässt nur Verbindungen zum eigenen Server zu. Muss vor allen Skripten stehen. 'unsafe-inline' ist nötig, weil
-     die Klick-Handler im HTML stehen. mailto: braucht die E-Mail an Interessenten, blob: die PDF-Vorschau und das Öffnen von Belegen.
+     die Klick-Handler im HTML stehen. blob: brauchen die PDF-Vorschau und das Öffnen von Belegen.
      Die Mietspiegel-Karte (mietspiegel/) ist eine eigene Seite, für sie gilt diese Regel nicht: Sie lädt Kartendaten von GitHub. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob: mailto:; object-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <script>
 /* US-176: Blockierungen ab dem ersten Moment sammeln; angezeigt werden sie von zeigeBlockierung (view-shell.js). */
 window._blockiert=[]; document.addEventListener('securitypolicyviolation',function(e){ if(window._blockiert.length<50) window._blockiert.push({blockedURI:e.blockedURI,sourceFile:e.sourceFile,effectiveDirective:e.effectiveDirective}); if(typeof zeigeBlockierung==='function') zeigeBlockierung(); });

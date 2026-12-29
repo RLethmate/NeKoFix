@@ -322,7 +322,7 @@ function renderDoc(){
         (saldo>0?'<br><b>Gesamt offener Betrag: '+eur(saldo+rueck)+'</b>':'')+
         '<br><span class="hint">Der Mietrückstand ist nicht Teil der Nebenkostenabrechnung und wird separat geltend gemacht.</span></div>'
       : '');
-  /* US-52: Versand-Block – E-Mail (im Vertrag gepflegt) anzeigen, Senden via Web Share (Anhang). */
+  /* US-52: Versand-Block – E-Mail (im Vertrag gepflegt) anzeigen, Senden per mailto oder Teilen-Menü (US-177). */
   /* US-59: im Vorjahr-Modus den PDF-Export sperren (Export gilt fürs aktuelle Jahr) – klarer als ein Hinweistext. */
   const ea=document.getElementById('export_actions');
   if(ea) ea.querySelectorAll('button').forEach(b=>{ b.disabled=vjDoc; b.title=vjDoc?'Im Vorjahr-Vergleich deaktiviert (Alt+v zum Zurückschalten)':''; });
@@ -331,9 +331,11 @@ function renderDoc(){
   else if(vb){
     const mail=(m.email||'').trim();
     vb.innerHTML=
-      '<span class="unit-f">E-Mail: '+(mail?esc(mail):'<span class="muted">– im Reiter „Objekt" beim Vertrag eintragen –</span>')+'</span>'+
-      '<button class="btn-primary act-green" onclick="sharePdfAktiv()">Per E-Mail senden</button>'+
-      '<span class="hint">Erzeugt das PDF und öffnet die Teilen-Funktion (mit Anhang, wo unterstützt). Wo nicht möglich, wird das PDF heruntergeladen – dann manuell anhängen.</span>';
+      '<span class="unit-f">E-Mail: '+(mail?esc(mail)+' <button type="button" class="linklike" onclick="versandKopieren(\'an\')" aria-label="E-Mail-Adresse kopieren">kopieren</button>':'<span class="muted">– im Reiter „Mieter &amp; Vertrag“ eintragen –</span>')+'</span>'+
+      '<button class="btn-primary act-green" onclick="emailPdfAktiv()">Per E-Mail senden</button>'+
+      (kannTeilen()?'<button class="btn-ghost" onclick="sharePdfAktiv()">Teilen …</button>':'')+
+      '<button class="btn-ghost" onclick="versandKopieren(\'text\')">Text kopieren</button>'+
+      '<span class="hint" id="versand_status" role="status">Lädt das PDF herunter und öffnet eine ausgefüllte E-Mail. Das PDF ziehst du dann selbst hinein, denn ein Browser darf keine Dateien an E-Mails anhängen.</span>';
   }
 }
 

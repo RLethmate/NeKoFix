@@ -1253,6 +1253,11 @@ const NK_INTERESSENT = {
   absage: { titel: "4. Absage", wann: "An alle anderen, sobald der Vertrag unterschrieben ist" }
 };
 /* Standardtext mit Platzhaltern. anhang = Anzahl angehängter Formulare. */
+/* US-177: mailto-Adresse mit Empfänger, Betreff und Text. Sonderzeichen im Empfänger können keine weiteren Felder (z. B. bcc) einschleusen. */
+function nkMailto(an, betreff, text) {
+  const k = s => encodeURIComponent(String(s == null ? "" : s).replace(/\r?\n/g, "\r\n"));
+  return "mailto:" + k(String(an == null ? "" : an).trim()).replace(/%40/g, "@").replace(/%2C/g, ",") + "?subject=" + k(betreff) + "&body=" + k(text);
+}
 function nkInteressentText(phase, anhang) {
   const n = +anhang || 0, l = { besichtigung: ["vielen Dank für Ihr Interesse an der Wohnung {Wohnung}.", "Gern zeige ich Ihnen die Wohnung. Bitte schreiben Sie mir, wann es Ihnen passt."],
     mietwunsch: ["es freut mich, dass Sie die Wohnung {Wohnung} mieten möchten.", n ? "" : "Ich melde mich bei Ihnen mit den nächsten Schritten."],
@@ -3706,6 +3711,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkProtokoll,
     NK_INTERESSENT,
     nkInteressentText,
+    nkMailto,
     nkVorlageFuellen,
     nkVorlageBilden,
     nkFormularPruefen,
