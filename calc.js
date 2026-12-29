@@ -1108,6 +1108,19 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten, verteilung) {
   };
 }
 
+/* US-174: Summenblock unter der Kostentabelle, gleich für Ansicht und PDF. Der CO2-Abzug steht als eigene Zeile, damit die
+   Spalte von oben nach unten aufgeht. Bei schon verrechnetem CO2-Anteil (Techem) gibt es keinen Abzug und keine Zeile. */
+function nkSummenZeilen(ab) {
+  const z = [], co2 = (ab.co2 && ab.co2.abzug) || 0, mitCo2 = Math.abs(co2) > 0.004;
+  if (ab.gewerblich) {
+    z.push({ text: "Zwischensumme netto", betrag: ab.netto, art: "summe" }, { text: "zzgl. " + NK_UST_SATZ + " % Umsatzsteuer", betrag: ab.ust, art: "posten" });
+    if (mitCo2) z.push({ text: "Zwischensumme brutto", betrag: ab.bruttoVorCo2, art: "summe" });
+  } else if (mitCo2) z.push({ text: "Zwischensumme", betrag: ab.bruttoVorCo2, art: "summe" });
+  if (mitCo2) z.push({ text: "abzüglich CO2-Anteil des Vermieters", betrag: -co2, art: "posten" });
+  z.push({ text: ab.gewerblich ? "Ihr Anteil (brutto)" : "Ihr Anteil an den Gesamtkosten", betrag: ab.brutto, art: "ende" });
+  return z;
+}
+
 /* US-32: Abrechnung des gesamten Objekts – je Einheit die Mietverhältnisse und der
    Leerstand (trägt der Vermieter) plus Objekt-Summen. */
 function nkObjektAbrechnung(einheiten, kosten, objekt) {
@@ -3459,6 +3472,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkFactor,
     nkAnteilOf,
     nkCentRund,
+    nkSummenZeilen,
     nkDatum,
     nkRestcents,
     nkCentVerteilung,

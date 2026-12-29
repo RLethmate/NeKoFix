@@ -207,15 +207,11 @@ function buildTenantPdf(sel){
     });
     doc.setFont(undefined,'bold'); doc.text('Zwischensumme '+rub,L+10,y); doc.text(eur(sub),R,y,{align:'right'}); doc.setFont(undefined,'normal'); y+=15;
   });
+  // US-174: Summenblock mit CO2-Abzug als eigener Zeile; bleibt zusammen auf einer Seite.
+  // US-99: Nebenkosten teilen als Nebenleistung den Satz der Vermietung – einheitlich 19 % auf die Netto-Summe.
+  const summen=nkSummenZeilen(ab); if(y+18+summen.length*14>790){ doc.addPage(); y=64; }
   doc.setFontSize(10); y+=2; doc.line(L,y,R,y); y+=16;
-  if(gew){
-    // US-99: Nebenkosten teilen als Nebenleistung den Satz der Vermietung – einheitlich 19 % auf die Netto-Summe.
-    doc.text('Zwischensumme netto',L,y); doc.text(eur(ab.netto),R,y,{align:'right'}); y+=14;
-    doc.text('zzgl. '+NK_UST_SATZ+' % Umsatzsteuer',L,y); doc.text(eur(ab.ust),R,y,{align:'right'}); y+=16;
-    doc.setFont(undefined,'bold'); doc.text('Ihr Anteil (brutto)',L,y); doc.text(eur(anteil),R,y,{align:'right'}); doc.setFont(undefined,'normal'); y+=16;
-  } else {
-    doc.setFont(undefined,'bold'); doc.text('Ihr Anteil an den Gesamtkosten',L,y); doc.text(eur(anteil),R,y,{align:'right'}); doc.setFont(undefined,'normal'); y+=16;
-  }
+  summen.forEach(s=>{ const ende=s.art==='ende'; if(ende) doc.setFont(undefined,'bold'); doc.text(s.text,L,y); doc.text((s.betrag<0?'– ':'')+eur(Math.abs(s.betrag)),R,y,{align:'right'}); if(ende) doc.setFont(undefined,'normal'); y+=ende?16:14; });
   if(y>765){ doc.addPage(); y=64; } // US-142: der Hinweis hat jetzt drei Zeilen
   doc.setFontSize(8); doc.setTextColor(110);
   doc.text('Gesamtkosten : Gesamteinheiten = Preis je Einheit x Ihre Einheiten = Ihr Anteil (Rechenweg je Kostenart).',L,y); y+=10;

@@ -285,11 +285,7 @@ function renderDoc(){
     const sub=grp.reduce((s,i)=>s+i.wert,0);
     rows+='<tr class="rubrik-subtotal"><td>Zwischensumme '+esc(rub)+'</td>'+leer(8)+(gew?'<td class="num"></td>':'')+'<td class="num">'+eur(sub)+'</td></tr>';
   });
-  const summen = gew
-    ? '<tr class="total-row"><td>Zwischensumme netto</td>'+leer(9)+'<td class="num">'+eur(ab.netto)+'</td></tr>'+
-      '<tr><td>zzgl. '+NK_UST_SATZ+' % Umsatzsteuer</td>'+leer(9)+'<td class="num">'+eur(ab.ust)+'</td></tr>'+
-      '<tr class="total-row"><td>Ihr Anteil (brutto)</td>'+leer(9)+'<td class="num">'+eur(ab.brutto)+'</td></tr>'
-    : '<tr class="total-row"><td>Ihr Anteil an den Gesamtkosten</td>'+leer(8)+'<td class="num">'+eur(ab.brutto)+'</td></tr>';
+  const summen = nkSummenZeilen(ab).map(z=>'<tr'+(z.art==='posten'?'':' class="total-row"')+'><td>'+esc(z.text)+'</td>'+leer(COLS-2)+'<td class="num">'+(z.betrag<0?'– ':'')+eur(Math.abs(z.betrag))+'</td></tr>').join(''); /* US-174 */
   docEl.innerHTML=
     '<h2>Betriebs- und Heizkostenabrechnung</h2>'+
     '<div class="meta">'+esc(src.objekt.addr)+' · Einheit '+esc(e.name)+' · Mieter: <b>'+esc(m.mieter)+'</b>'+(gew?' (gewerblich, umsatzsteuerpflichtig)':'')+'<br>Abrechnungszeitraum: '+(vjDoc?(fmtDatum(src.objekt.von)+'–'+fmtDatum(src.objekt.bis)):zeitraumText())+' · Mietzeit: '+fmtDatum(m.von)+'–'+fmtDatum(nkMvEnde(m,src.objekt.bis))+(m.laeuft?' (läuft)':'')+' ('+Math.round(za*100)+' % des Zeitraums)</div>'+
