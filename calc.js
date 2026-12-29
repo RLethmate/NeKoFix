@@ -734,7 +734,7 @@ function nkPlusJahre(d, n) {
   if (!m) return d;
   const y = (+m[1]) + (Math.floor(+n) || 0);
   let day = +m[3];
-  if (m[2] === "02" && day === 29) day = 28; /* Schaltjahr-Korrektur */
+  if (m[2] === "02" && day === 29 && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0))) day = 28; /* 29.02. nur in Schaltjahren (US-124) */
   return y + "-" + m[2] + "-" + String(day).padStart(2, "0");
 }
 function nkIndexFrequenzGueltig(n) {
@@ -2563,6 +2563,38 @@ function nkAusgabenListe(jahrgaenge, opt) {
 }
 /* US-160: Auswahl der Liste. art "steuer" | "abr" | "alles"; beim Steuerjahr dazu die Zahlungen des Folgemonats,
    die nicht zu diesem Jahr zählen. Summen immer über das ganze Jahr, unabhängig von nurOffen. */
+/* US-132: Belegdateien eines Exports: jede Datei einmal, gleiche Namen aus verschiedenen Jahren mit " (2)".
+   Rückgabe: [{ beleg, name }] und nameVon(beleg) für die Übersichten. */
+function nkExportBelege(auswahl) {
+  const key = b => [b.j, b.jahr, b.dateiname].join("|"), namen = new Map(), dateien = [];
+  [].concat(...["zeilen", "folge", "ungezaehlt"].map(f => [].concat(...(auswahl[f] || []).map(z => z.belege || []))), auswahl.lose || []).forEach(b => {
+    if (!b.dateiname || namen.has(key(b))) return;
+    const name = nkFreierDateiname(b.dateiname, dateien.map(d => d.name));
+    namen.set(key(b), name); dateien.push({ beleg: b, name });
+  });
+  return { dateien, nameVon: b => namen.get(key(b)) || b.dateiname };
+}
+/* US-132: ZIP-Datei ohne Bibliothek. Die Dateien werden nur aneinandergehängt, nicht verkleinert (PDF und Fotos sind
+   es schon). dateien: [{ name, daten: Uint8Array }], zeit: Date. */
+function nkCrc32(daten) {
+  const T = nkCrc32.tabelle || (nkCrc32.tabelle = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }));
+  let c = 0xFFFFFFFF; for (let i = 0; i < daten.length; i++) c = T[(c ^ daten[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function nkZip(dateien, zeit) {
+  const t = zeit || new Date(), uhr = t.getHours() << 11 | t.getMinutes() << 5 | t.getSeconds() >> 1, tag = (t.getFullYear() - 1980) << 9 | (t.getMonth() + 1) << 5 | t.getDate();
+  const L = (dateien || []).map(d => ({ n: new TextEncoder().encode(String(d.name).normalize("NFC")), d: d.daten, crc: nkCrc32(d.daten) }));
+  const groesse = L.reduce((s, x) => s + 76 + 2 * x.n.length + x.d.length, 22);
+  if (groesse > 0xFFFFFFFF || L.length > 65535) throw new Error("Die Belege sind zusammen zu groß für eine ZIP-Datei (Grenze 4 GB).");
+  const out = new Uint8Array(groesse), v = new DataView(out.buffer); let p = 0;
+  const z2 = x => { v.setUint16(p, x, true); p += 2; }, z4 = x => { v.setUint32(p, x, true); p += 4; }, roh = b => { out.set(b, p); p += b.length; };
+  const angaben = x => { z2(20); z2(0x0800); z2(0); z2(uhr); z2(tag); z4(x.crc); z4(x.d.length); z4(x.d.length); z2(x.n.length); z2(0); }; /* 0x0800: Namen in UTF-8 */
+  L.forEach(x => { x.p = p; z4(0x04034b50); angaben(x); roh(x.n); roh(x.d); });
+  const start = p;
+  L.forEach(x => { z4(0x02014b50); z2(20); angaben(x); z2(0); z2(0); z2(0); z4(0); z4(x.p); roh(x.n); });
+  const ende = p; z4(0x06054b50); z2(0); z2(0); z2(L.length); z2(L.length); z4(ende - start); z4(start); z2(0);
+  return out;
+}
 function nkAusgabenAuswahl(liste, w) {
   const feld = w.art === "abr" ? "abr" : "steuer", im = z => w.art === "alles" || z[feld] === +w.jahr, offen = z => z.status === "fehlt" || z.status === "pruefen";
   const alle = liste.zeilen.filter(im), jahr = alle.filter(z => !z.ungezaehlt), summe = l => Math.round(l.reduce((s, z) => s + z.betrag * 100, 0)) / 100;
@@ -3542,6 +3574,9 @@ if (typeof module !== "undefined" && module.exports) {
     nkJahrgaengeDesObjekts,
     nkAusgabenListe,
     nkAusgabenAuswahl,
+    nkExportBelege,
+    nkCrc32,
+    nkZip,
     nkVorjahrKostenMap,
     nkVorjahrEinheit,
     nkVorjahrVmonat,

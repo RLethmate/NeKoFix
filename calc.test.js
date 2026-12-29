@@ -3294,3 +3294,26 @@ test("US-177: Gmail-Adresse füllt Empfänger, Betreff und Text", () => {
   const q = new URL(calc.nkGmailUrl(" a+b@d.example ", "Haus & Hof", "Zeile 1\r\nZeile 2 #1&to=x")).searchParams;
   assert.deepEqual([q.get("to"), q.get("su"), q.get("body"), q.getAll("to").length], ["a+b@d.example", "Haus & Hof", "Zeile 1\nZeile 2 #1&to=x", 1]);
 });
+
+test("US-124: nkPlusJahre behält den 29.02. im Schaltjahr", () => {
+  assert.deepEqual([4, 1, 76].map(n => calc.nkPlusJahre("2024-02-29", n)), ["2028-02-29", "2025-02-28", "2100-02-28"]);
+});
+
+test("US-132: Belegdateien des Exports einmal, gleiche Namen unterscheidbar", () => {
+  const a = { j: 0, jahr: "2025", dateiname: "R.pdf" }, b = { j: 1, jahr: "2026", dateiname: "R.pdf" };
+  const x = calc.nkExportBelege({ zeilen: [{ belege: [a] }, { belege: [a] }], folge: [{ belege: [b] }], ungezaehlt: [], lose: [{ j: 0, jahr: "2025", dateiname: "" }] });
+  assert.deepEqual(x.dateien.map(d => d.name), ["R.pdf", "R (2).pdf"]);
+  assert.equal(x.nameVon(b), "R (2).pdf");
+});
+
+test("US-132: ZIP-Datei mit Prüfsummen, Umlauten und leerer Datei", () => {
+  const enc = s => new TextEncoder().encode(s);
+  assert.equal(calc.nkCrc32(enc("123456789")), 0xCBF43926);
+  const z = calc.nkZip([{ name: "Belege/Müller.txt", daten: enc("Hallo") }, { name: "leer.txt", daten: enc("") }], new Date(2025, 0, 2, 3, 4, 6)), v = new DataView(z.buffer);
+  assert.equal(v.getUint32(0, true), 0x04034b50);
+  assert.equal(v.getUint32(z.length - 22, true), 0x06054b50);
+  assert.equal(v.getUint16(z.length - 12, true), 2);
+  const start = v.getUint32(z.length - 6, true);
+  assert.equal(v.getUint32(start, true), 0x02014b50);
+  assert.equal(start + v.getUint32(z.length - 10, true), z.length - 22);
+});

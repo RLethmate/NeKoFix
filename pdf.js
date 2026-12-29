@@ -20,9 +20,9 @@ function ensurePdfLib(){
 /* US-158: Die eingebaute PDF-Schrift kennt nur westeuropäische Zeichen („Yılmaz“ wurde zu „Y1lmaz“). Arimo hat
    dieselben Zeichenbreiten wie Helvetica und wird mit den verwendeten Zeichen ins PDF eingebettet. Zusammengesetzte
    Zeichen (z. B. u + Punkte, wie sie macOS in Dateinamen schreibt) werden vorher vereinigt. */
-function neuesPdf(einheit){
+function neuesPdf(einheit, quer){
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({unit:einheit||'pt', format:'a4', compress:true});
+  const doc = new jsPDF({unit:einheit||'pt', format:'a4', orientation:quer?'landscape':'portrait', compress:true});
   [['normal','Arimo-Regular.ttf'],['bold','Arimo-Bold.ttf']].forEach(([stil,datei])=>{ doc.addFileToVFS(datei, window.NK_PDF_SCHRIFT[stil]); doc.addFont(datei,'Arimo',stil); });
   doc.setFont('Arimo','normal');
   const nfc=t=>Array.isArray(t)?t.map(nfc):(typeof t==='string'?t.normalize('NFC'):t);
@@ -404,6 +404,30 @@ async function sharePdfAktiv(){ const v=_versandPdf(); if(!v) return; const m=_v
 async function versandKopieren(was){ const sel=abrechnungMV()[ui.activeMieter]; if(!sel) return; const t=_versandMail(sel)[was];
   _versandStatus(await textKopieren(t)?(was==='an'?'E-Mail-Adresse kopiert.':'Text kopiert. Du kannst ihn jetzt in deine E-Mail einfügen.'):'Das Kopieren hat nicht geklappt. Markiere den Text bitte von Hand:<br><span style="white-space:pre-wrap">'+esc(t)+'</span>'); }
 function exportAllTenantPdfs(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const list=abrechnungMV(); list.forEach(sel=> buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+"-"+pdfSafeName(sel.e.name)+".pdf")); if(list.length){ showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
+/* US-132: Übersicht der Ausgaben für den Steuerberater. o = { titel, unter:[Zeilen], teile:[{ titel, hinweis, zeilen:[{ datum, name,
+   bez, jahr, betrag, beleg, offen }] }] }; je Teil eine Tabelle mit Summe. */
+function buildSteuerPdf(o){
+  const doc=neuesPdf('pt',true), L=42, R=800, U=555, S=[['Datum',L,56],['Empfänger',L+60,190],['Zuordnung',L+258,140],['Jahr',L+406,48],['Betrag',L+530,0],['Beleg',L+542,R-L-542]]; let y=52;
+  const zeile=(t,x,g)=>{ doc.setFontSize(g||9); doc.text(t,x,y); };
+  const kopf=()=>{ doc.setFont(undefined,'bold'); doc.setFontSize(9); S.forEach(([t,x])=>doc.text(t,x,y,t==='Betrag'?{align:'right'}:undefined)); doc.setFont(undefined,'normal'); y+=5; doc.line(L,y,R,y); y+=12; };
+  doc.setFont(undefined,'bold'); zeile(o.titel,L,15); doc.setFont(undefined,'normal'); y+=18; o.unter.forEach(t=>doc.splitTextToSize(t,R-L).forEach(z=>{ zeile(z,L); y+=12; }));
+  o.teile.forEach(teil=>{
+    y+=14; if(y>U-70){ doc.addPage(); y=52; }
+    doc.setFont(undefined,'bold'); zeile(teil.titel,L,11); doc.setFont(undefined,'normal'); y+=14;
+    if(teil.hinweis) doc.splitTextToSize(teil.hinweis,R-L).forEach(z=>{ zeile(z,L); y+=12; });
+    y+=2; kopf();
+    teil.zeilen.forEach(z=>{
+      const n=Math.max(pdfZeilen(doc,z.name,S[1][2]),pdfZeilen(doc,z.bez,S[2][2]),pdfZeilen(doc,z.beleg,S[5][2]));
+      if(y+(n-1)*11>U){ doc.addPage(); y=52; kopf(); }
+      doc.text(z.datum,S[0][1],y); pdfZelle(doc,z.name,S[1][1],y,S[1][2],11); pdfZelle(doc,z.bez,S[2][1],y,S[2][2],11); doc.text(z.jahr,S[3][1],y); doc.text(eur(z.betrag),S[4][1],y,{align:'right'});
+      if(z.offen) doc.setFont(undefined,'bold'); pdfZelle(doc,z.beleg,S[5][1],y,S[5][2],11); doc.setFont(undefined,'normal'); y+=n*11+3;
+    });
+    if(y>U){ doc.addPage(); y=52; }
+    doc.line(L,y-6,R,y-6); y+=6; doc.setFont(undefined,'bold'); doc.text('Summe',L,y); doc.text(eur(teil.zeilen.reduce((s,z)=>s+Math.round(z.betrag*100),0)/100),S[4][1],y,{align:'right'}); doc.setFont(undefined,'normal'); y+=12;
+  });
+  const n=doc.getNumberOfPages(); doc.setFontSize(8); for(let i=1;i<=n;i++){ doc.setPage(i); doc.text('Seite '+i+' von '+n,R,578,{align:'right'}); }
+  return doc;
+}
 function exportOwnerOverviewPdf(){
   if(!ensurePdfLib())return; if(!pdfStandOk())return;
   const doc = neuesPdf();
