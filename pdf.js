@@ -397,8 +397,8 @@ function _versandMail(sel){ return { an:(sel.m.email||'').trim(), betreff:'Betri
   text:nkAnrede(sel.m)+",\n\nanbei erhalten Sie die Betriebs- und Heizkostenabrechnung für "+zeitraumSatz()+" als PDF. Bei Fragen stehe ich Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen\n"+((state.zahlung&&state.zahlung.empfaenger)||"") }; }
 function _versandStatus(html){ const s=document.getElementById('versand_status'); if(s) s.innerHTML=html; }
 function _versandPdf(){ if(!ensurePdfLib()||!pdfStandOk()) return null; const sel=abrechnungMV()[ui.activeMieter]; return sel?{sel,doc:buildTenantPdf(sel),name:'Abrechnung-'+pdfSafeName(sel.m.mieter)+'.pdf'}:null; }
-function emailPdfAktiv(){ const v=_versandPdf(); if(!v) return; const m=_versandMail(v.sel), url=nkMailto(m.an,m.betreff,m.text);
-  v.doc.save(v.name); mailOeffnen(url); _versandStatus((m.an?'':'Für diesen Mieter ist keine E-Mail-Adresse hinterlegt, trag sie bitte in der E-Mail ein. ')+mailHinweisHtml([v.name],url)); showBackupHinweis(); zeigeFertigMoment(); }
+async function emailPdfAktiv(){ const v=_versandPdf(); if(!v) return; const m=_versandMail(v.sel), h=await mailSenden(m,[v.name],()=>v.doc.save(v.name)); if(!h) return;
+  _versandStatus((m.an?'':'Für diesen Mieter ist keine E-Mail-Adresse hinterlegt, trag sie bitte in der E-Mail ein. ')+h); showBackupHinweis(); zeigeFertigMoment(); }
 async function sharePdfAktiv(){ const v=_versandPdf(); if(!v) return; const m=_versandMail(v.sel);
   const fehler=await teilen([new File([v.doc.output('blob')],v.name,{type:'application/pdf'})],m.betreff,m.text); _versandStatus(esc(fehler||'Weitergegeben.')); if(!fehler){ showBackupHinweis(); zeigeFertigMoment(); } }
 async function versandKopieren(was){ const sel=abrechnungMV()[ui.activeMieter]; if(!sel) return; const t=_versandMail(sel)[was];

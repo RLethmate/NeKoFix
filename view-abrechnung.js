@@ -335,7 +335,7 @@ function renderDoc(){
       '<button class="btn-primary act-green" onclick="emailPdfAktiv()">Per E-Mail senden</button>'+
       (kannTeilen()?'<button class="btn-ghost" onclick="sharePdfAktiv()">Teilen …</button>':'')+
       '<button class="btn-ghost" onclick="versandKopieren(\'text\')">Text kopieren</button>'+
-      '<span class="hint" id="versand_status" role="status">Lädt das PDF herunter und öffnet eine ausgefüllte E-Mail. Das PDF ziehst du dann selbst hinein, denn ein Browser darf keine Dateien an E-Mails anhängen.</span>';
+      '<span class="hint" id="versand_status" role="status">Lädt das PDF herunter und öffnet eine ausgefüllte E-Mail. Das PDF ziehst du dann selbst hinein, denn ein Browser darf keine Dateien an E-Mails anhängen.'+mailWegHtml()+'</span>';
   }
 }
 

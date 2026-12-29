@@ -3292,3 +3292,8 @@ test("US-177: mailto mit Empfänger, Betreff und Text", () => {
   assert.equal(calc.nkMailto("x@y.example?bcc=z@y.example", "", "").includes("?bcc"), false);
   assert.equal(calc.nkMailto(null, "B", "a\r\nb"), "mailto:?subject=B&body=a%0D%0Ab");
 });
+
+test("US-177: Gmail-Adresse füllt Empfänger, Betreff und Text", () => {
+  const q = new URL(calc.nkGmailUrl(" a+b@d.example ", "Haus & Hof", "Zeile 1\r\nZeile 2 #1&to=x")).searchParams;
+  assert.deepEqual([q.get("to"), q.get("su"), q.get("body"), q.getAll("to").length], ["a+b@d.example", "Haus & Hof", "Zeile 1\nZeile 2 #1&to=x", 1]);
+});

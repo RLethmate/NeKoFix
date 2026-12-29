@@ -86,7 +86,7 @@ function inOeffnen(i){ const d=inz.dateien[i]; if(d) _inHerunterladen(d); }
 /* ---------- E-Mail ----------
    Dateien laden und die E-Mail öffnen; der Nutzer zieht sie hinein (US-177). „Teilen …“ gibt es zusätzlich, wo das System es kann. */
 function _inMail(){ return {text:document.getElementById('in_text').value, betreff:'Wohnung '+nkVorlageFuellen('{Wohnung}',_inWer())}; }
-function inEmail(){ const m=_inMail(), l=_inAnhang(), url=nkMailto('',m.betreff,m.text); l.forEach(_inHerunterladen); mailOeffnen(url); document.getElementById('in_status').innerHTML=mailHinweisHtml(l.map(d=>d.name),url); }
+async function inEmail(){ const m=_inMail(), l=_inAnhang(), h=await mailSenden({an:'',...m},l.map(d=>d.name),()=>l.forEach(_inHerunterladen)), s=document.getElementById('in_status'); if(h&&s) s.innerHTML=h; }
 async function inTeilen(){ const m=_inMail(); _inStatus(await teilen(_inAnhang().map(_inFile),m.betreff,m.text)||'Weitergegeben. Prüfe bitte Empfänger, Text und Anhang.'); }
 /* Lösch-Erinnerung: sechs Monate nach der Absage, als Punkt der laufenden Checkliste (damit auch unter „Termine & Wartung“). */
 function inErinnern(){ const e=state.einheiten[inz.ei], ab=_wxWert('in_absage'), s=document.getElementById('in_est'); if(!e||!e.wechsel) return; if(!nkDatum(ab)){ s.textContent='Bitte das Datum der Absage eintragen.'; return; }
