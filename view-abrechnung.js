@@ -343,15 +343,35 @@ function renderDoc(){
 function monatLabel(key){ const p=String(key).split('-'); const n=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez']; return (n[(+p[1])-1]||'?')+' '+p[0]; }
 /* nkMonatNK nach calc.js verschoben (US-35). */
 /* US-74: Soll je Monat aus der in diesem Monat gültigen Miete; eingefrorenes Soll hat Vorrang. */
-function monatSoll(m, key){
-  const snap=m.sollSnap||{};
-  if(key in snap) return +snap[key];
-  return nkSollMonat(nkMieteAm(m, key+'-01'), nkMonatNK(m, key), m.stellAnzahl, m.stellPreis);
+function monatSoll(m, key){ return nkSollAm(m, key); }
+function monatErhalten(m, key){ return nkErhaltenAm(m, key); }
+/* US-179: Zahltage eines Monats. Klick ordnet die Zahlung einem anderen Monat zu. */
+function zahltageHtml(m,ei,mi,k){
+  const l=(state.objekt.gebucht||[]).map((e,i)=>({e,i})).filter(x=>x.e.art==='mieter'&&x.e.id===m.id&&x.e.monat===k&&x.e.datum).sort((a,b)=>a.e.datum.localeCompare(b.e.datum));
+  return l.map(({e,i})=>{ const bm=e.datum.slice(0,7), art=e.betrag<0?'zurückgebucht':bm<k?'im Voraus':bm>k?'nachgezahlt':'';
+    return '<button type="button" class="zm-tag'+(art==='nachgezahlt'||e.betrag<0?' spaet':'')+'" title="'+esc(eur(e.betrag)+(e.zweck?' · '+e.zweck:''))+' – anderem Monat zuordnen" onclick="zahlungZuordnen('+ei+','+mi+','+i+')">'+(l.length>1?eur(e.betrag)+' ':'')+'am '+fmtDatum(e.datum)+(art?', '+art:'')+'</button>'; }).join('');
 }
-function monatErhalten(m, key, soll){
-  const erh=m.erhalten||{}, bez=m.bezahlt||{};
-  if(key in erh) return +erh[key];
-  return bez[key] ? soll : 0; /* Migration: alte „bezahlt"-Haken gelten als voll bezahlt */
+async function zahlungZuordnen(ei,mi,i){
+  const m=store.mv(ei,mi), e=(state.objekt.gebucht||[])[i]; if(!m||!e) return;
+  if(e.betrag>0 && monatErhalten(m,e.monat)+0.005<e.betrag){ alert('Der Betrag unter „erhalten“ wurde im '+monatLabel(e.monat)+' von Hand geändert. Bitte passe beide Monate von Hand an.'); return; }
+  const bm=e.datum.slice(0,7), p=n=>nkPlusMonate(bm+'-01',n).slice(0,7), monate=[...new Set([p(-2),p(-1),bm,p(1),e.monat])].sort();
+  const w=await frageAuswahl('Für welchen Monat gilt die Zahlung?', eur(e.betrag)+' vom '+fmtDatum(e.datum)+(e.zweck?'\n'+e.zweck:'')+'\n\nBisher zugeordnet: '+monatLabel(e.monat), monate.filter(k=>k!==e.monat).map(k=>({wert:k,text:monatLabel(k)})).concat({wert:'nein',text:'So lassen',haupt:true}), 'nein');
+  if(w==='nein') return; store.setZahlungMonat(ei,mi,i,w); renderZahlungen();
+}
+/* Fällige Monate: ab Mietbeginn, frühestens ab dem Abrechnungszeitraum, bis heute. Gibt es schon ein Folgejahr, gehören
+   spätere Monate dorthin. */
+function _folgejahrDa(){ const n=objName(snapshot(),aktivIdx), b=state.objekt.bis; return !!b && objekte.some((d,i)=>i!==aktivIdx&&d&&d.objekt&&d.objekt.von>b&&objName(d,i)===n); }
+function faelligeMonate(m){
+  const heuteM=aktuellerMonatKey()+'-01', o=state.objekt, ab=[m.von||'',o.von||''].sort().pop(); let ende=m.laeuft?heuteM:(m.bis||heuteM);
+  if(o.bis&&ende>o.bis&&_folgejahrDa()) ende=o.bis;
+  return nkAktiveMonate(ab, ende, ab, heuteM);
+}
+function mietstandHtml(m){
+  const f=faelligeMonate(m); if(!f.length) return '';
+  const s=nkMietstand(m, f, _folgejahrDa()?String(state.objekt.bis).slice(0,7):''), art=s.stand>0.005?'rueck':s.stand<-0.005?'gut':'ok';
+  const namen=s.offen.slice(0,4).map(monatLabel).join(', ')+(s.offen.length>4?' und '+(s.offen.length-4)+' weitere':'');
+  return '<div class="zahl-stand '+art+'"><b>'+(art==='rueck'?'Rückstand '+eur(s.stand):art==='gut'?'Guthaben '+eur(-s.stand):'Ausgeglichen')+'</b> <span>Stand bis '+monatLabel(f[f.length-1])+': Soll '+eur(s.soll)+', erhalten '+eur(s.erhalten)+
+    (art==='rueck'?'. Offen: '+namen:s.offen.length?'. '+namen+(s.offen.length>1?' sind':' ist')+' durch andere Monate gedeckt, die Zuordnung änderst du mit einem Klick auf den Zahltag':'')+'</span></div>';
 }
 /* US-83: Ansicht im Zahlungen-Reiter – „bis aktueller Monat" (nur fällige Monate, Standard)
    oder „ganzes Abrechnungsjahr". */
@@ -369,13 +389,11 @@ function renderZahlungen(){
     let monate=nkAktiveMonate(m.von, nkMvEnde(m,state.objekt.bis), state.objekt.von, state.objekt.bis);
     if(ui.zahlBisAktuell){ /* US-83: offene (ungehakte) Monate von Mietbeginn bis zum aktuellen Monat –
         Gegenwartssicht, bewusst auch über den Abrechnungszeitraum hinaus (z. B. 2025-Objekt, heute 2026). */
-      const curEnd=aktuellerMonatKey()+'-01';
-      const mvEnde=m.laeuft? curEnd : (m.bis || curEnd);
-      monate=nkAktiveMonate(m.von, mvEnde, m.von, curEnd)
+      monate=faelligeMonate(m)
         /* UX-Review 2026-07-15 (Kano): Monate mit unbestätigtem CSV-Import-Vorschlag (blaues Eck)
            bleiben sichtbar, auch wenn sie durch den Import rechnerisch voll beglichen sind – sonst
            verschwände die Markierung aus der Standard-Ansicht, bevor sie jemand prüfen kann. */
-        .filter(k=>{ const soll=monatSoll(m,k); return monatErhalten(m,k,soll)+0.005<soll || (m.erhaltenVorschlag&&m.erhaltenVorschlag[k]); });
+        .filter(k=>{ const soll=monatSoll(m,k); const erh=monatErhalten(m,k); return erh+0.005<soll || erh>soll+0.005 /* US-179: auch Überzahltes zeigen, es erklärt offene Monate */ || (m.erhaltenVorschlag&&m.erhaltenVorschlag[k]); });
     }
     let sumSoll=0, sumErh=0, hatTeil=false;
     const rows=monate.map(k=>{
@@ -403,18 +421,19 @@ function renderZahlungen(){
         '<span class="zm-label">'+monatLabel(k)+'</span>'+
         '<span class="zm-soll"'+(sollTitle?' title="'+sollTitle+'"':'')+'>Soll '+eur(soll)+'</span>'+
         '<label class="zm-erh">erhalten <span class="feld-wrap'+(erhVorschlag?' unbestaetigt':'')+'"><input class="short" type="text" inputmode="decimal" value="'+(erhalten?nkFmtBetrag(erhalten)+' €':'')+'" placeholder="'+nkFmtBetrag(soll)+' €" onchange="updErhalten('+ei+','+mi+',\''+jsArg(k)+'\',this.value)">'+(erhVorschlag?'<button type="button" class="vorschlag-tri" title="Summe aus CSV-Import übernehmen (Bestandswert + importierte Zahlung) – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="erhaltenVorschlagUebernehmen('+ei+','+mi+',\''+jsArg(k)+'\')"></button>':'')+'</span></label>'+
-        diffHtml+
+        diffHtml+zahltageHtml(m,ei,mi,k)+
         '<button class="zm-pruef'+(geprueft?' aktiv':'')+'" title="'+(geprueft?'Geprüft – erneut klicken hebt es auf':'Zahlungseingang als korrekt bestätigen (setzt erhalten = Soll)')+'" onclick="toggleGeprueft('+ei+','+mi+',\''+jsArg(k)+'\')">'+(geprueft?'geprüft':'zu prüfen')+'</button>'+
       '</div>';
     }).join('');
     const offenBetrag=Math.max(0, Math.round((sumSoll-sumErh)*100)/100);
-    const summary='Soll gesamt '+eur(sumSoll)+' · erhalten '+eur(sumErh)+' · '+(offenBetrag>0?'<span style="color:var(--nachzahlung)">offen '+eur(offenBetrag)+' (Mietrückstand – bitte separat einfordern)</span>':'<span style="color:var(--accent)">vollständig</span>');
+    const vorbei=state.objekt.bis && state.objekt.bis<heute(); /* erst nach dem Zeitraum ist Offenes ein Rückstand */
+    const summary='Soll gesamt '+eur(sumSoll)+' · erhalten '+eur(sumErh)+' · '+(offenBetrag>0?'<span'+(vorbei?' style="color:var(--nachzahlung)"':'')+'>offen '+eur(offenBetrag)+(vorbei?' (Mietrückstand – bitte separat einfordern)':' (auch noch nicht fällige Monate)')+'</span>':'<span style="color:var(--accent)">vollständig</span>');
     box.insertAdjacentHTML('beforeend',
       '<div class="unit-card">'+
         '<div class="unit-head"><b>'+esc(m.mieter)+'</b> <span class="pill">'+esc(e.name)+'</span></div>'+
-        '<div class="hint" style="margin:2px 0 6px;">Soll je Monat aus der jeweils gültigen Miete; „erhalten" frei erfassbar (auch Teilzahlungen). Voll bezahlte Monate frieren ihr Soll ein.</div>'+
+        '<div class="hint" style="margin:2px 0 6px;">Soll je Monat aus der jeweils gültigen Miete; „erhalten" frei erfassbar (auch Teilzahlungen). Voll bezahlte Monate frieren ihr Soll ein.</div>'+mietstandHtml(m)+
         '<div class="zahl-monate">'+(rows||'<span class="hint">'+(ui.zahlBisAktuell?'Bis zum aktuellen Monat alles beglichen.':'keine aktiven Monate im Zeitraum')+'</span>')+'</div>'+
-        '<div class="leer-hint" style="margin-top:8px;">'+summary+'</div>'+
+        (ui.zahlBisAktuell?'':'<div class="leer-hint" style="margin-top:8px;">'+summary+'</div>')+
         (hatTeil? '<div class="legal" style="margin-top:6px;">Bei Teilzahlung wird – sofern der Mieter nichts anderes bestimmt – die NK-Vorauszahlung vorrangig vor der Kaltmiete getilgt (§ 366 Abs. 2 BGB; BGH, 21.03.2018, VIII ZR 84/17). Der offene Rest ist daher i. d. R. ein Kaltmieten-Rückstand.</div>' : '')+
       '</div>');
   });
