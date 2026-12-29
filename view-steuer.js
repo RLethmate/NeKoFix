@@ -104,7 +104,7 @@ function _steuerKopfHtml(l, w, a){
     '<div class="st-leiste">'+seg('setSteuerSicht',ui.steuerSicht||'art',[['art','nach Kostenart'],['datum','nach Datum']])+
     '<label><input type="checkbox"'+(w.nurOffen?' checked':'')+' onchange="setSteuerNurOffen(this.checked)"> nur offene</label>'+
     (w.art==='steuer'?'<label><input type="checkbox"'+(ui.steuerOhneFolge?'':' checked')+' onchange="setSteuerFolge(this.checked)"> Folgemonat mitzeigen ('+esc(folgeName)+')</label>':'')+
-    '<button type="button" class="linklike" onclick="exportJahresliste()">Als Excel</button><button type="button" class="linklike" onclick="addAusgabeRow()">+ Ausgabe hinzufügen</button></div>';
+    '<button type="button" class="linklike" onclick="exportJahresliste()">Als Excel</button><button type="button" class="linklike" id="steuer_zip" title="Alle Belege dieser Auswahl mit einer Übersicht als PDF und Excel" onclick="exportSteuerZip()">Für Steuerberater (.zip)</button><button type="button" class="linklike" onclick="addAusgabeRow()">+ Ausgabe hinzufügen</button></div>';
 }
 function _steuerGruppenHtml(l, w, a){
   const auf=ui.steuerAuf||new Set(), summe=(e,s)=>e.filter(z=>z.status===s).reduce((t,z)=>t+z.betrag,0); let h='';
@@ -292,19 +292,74 @@ function addAusgabeRow(){
 /* ---------- Excel: genau die gezeigte Auswahl, Folgemonat auf eigenem Blatt ---------- */
 async function exportJahresliste(){
   if(!(await ensureXlsxLib())) return;
-  const XL=window.XLSX, l=steuerListe(), w=_steuerWahl(l), a=nkAusgabenAuswahl(l,w), wb=XL.utils.book_new();
-  const T={ beleg:'Beleg vorhanden', pruefen:'Beleg prüfen', fehlt:'Beleg fehlt', ohne:'kein Beleg nötig' }, B={ kosten:'Kosten der Abrechnung', ausgabe:'Sonstige Ausgabe', '':'nicht zugeordnet' };
+  const l=steuerListe(), w=_steuerWahl(l);
+  window.XLSX.writeFile(_steuerMappe(l, w, nkAusgabenAuswahl(l,w)), 'Ausgaben-'+_steuerDateiname(w)+'.xlsx');
+}
+function _steuerJahrText(w){ return w.art==='alles'?'alle Jahre':nkJahrName(w.jahr,w.start).replace('/','-'); }
+function _steuerDateiname(w){ return (w.art==='steuer'?'Steuerjahr-':w.art==='abr'?'Abrechnungsjahr-':'')+_steuerJahrText(w).replace(' ','-')+'-'+String(state.objekt.name||'Objekt').replace(/[^\p{L}\p{N}_-]+/gu,'-'); }
+const STEUER_STATUS={ beleg:'Beleg vorhanden', pruefen:'Beleg prüfen', fehlt:'Beleg fehlt', ohne:'kein Beleg nötig' };
+/* belegName: Name einer Belegdatei in der Übersicht (im ZIP kann er abweichen oder die Datei fehlen). */
+function _steuerMappe(l, w, a, belegName){
+  const XL=window.XLSX, wb=XL.utils.book_new(), dn=belegName||(b=>b.dateiname);
+  const T=STEUER_STATUS, B={ kosten:'Kosten der Abrechnung', ausgabe:'Sonstige Ausgabe', '':'nicht zugeordnet' };
   const blatt=(zeilen,name)=>{
     const ws=XL.utils.aoa_to_sheet([['Zahlungsdatum','Empfänger','Verwendungszweck','Betrag (€)','Bereich','Zuordnung','Beleg-Status','Belegdatei','Steuerjahr','Abrechnungsjahr','Quelle','Differenz Beleg − Buchung (€)']].concat(
-      zeilen.map(z=>[z.datum?fmtDatum(z.datum):'', z.name, z.zweck, z.betrag, B[z.bereich], z.bez, T[z.status], z.belege.map(b=>b.dateiname).join('; '), z.steuer?nkJahrName(z.steuer,l.sStart):'', z.abr?nkJahrName(z.abr,l.aStart):'', z.art==='umsatz'?'Konto':'ohne Kontobuchung', z.abgleich&&z.abgleich.differenz?z.abgleich.differenz:'']), [['Summe','','',null]]));
+      zeilen.map(z=>[z.datum?fmtDatum(z.datum):'', z.name, z.zweck, z.betrag, B[z.bereich], z.bez, T[z.status], z.belege.length?z.belege.map(dn).join('; '):(z.ohneDatei?'liegt ohne Datei vor':''), z.steuer?nkJahrName(z.steuer,l.sStart):'', z.abr?nkJahrName(z.abr,l.aStart):'', z.art==='umsatz'?'Konto':'ohne Kontobuchung', z.abgleich&&z.abgleich.differenz?z.abgleich.differenz:'']), [['Summe','','',null]]));
     const n=zeilen.length; ws['D'+(n+2)]={ t:'n', f:n?'SUM(D2:D'+(n+1)+')':'0', v:Math.round(zeilen.reduce((s,z)=>s+z.betrag*100,0))/100 };
     ws['!cols']=[13,32,46,12,22,24,18,48,12,16,20,28].map(x=>({wch:x})); XL.utils.book_append_sheet(wb, ws, name);
   };
-  const jahr=w.art==='alles'?'alle Jahre':nkJahrName(w.jahr,w.start).replace('/','-');
+  const jahr=_steuerJahrText(w);
   blatt(a.zeilen.slice().reverse(), 'Ausgaben '+jahr);
   if(w.art==='steuer' && !ui.steuerOhneFolge) blatt(a.folge, 'Folgemonat '+a.zeitraum.folgeVon.slice(0,7));
   if(a.ungezaehlt.length) blatt(a.ungezaehlt, 'Ohne eigene Kontobuchung');
-  if(a.lose.length){ const w2=XL.utils.aoa_to_sheet([['Belegdatum','Lieferant','Betrag (€)','Zuordnung','Belegdatei']].concat(a.lose.map(b=>[fmtDatum(b.belegdatum), b.lieferant, b.betrag===''?'':+b.betrag, b.bez, b.dateiname]))); w2['!cols']=[12,32,12,24,48].map(x=>({wch:x})); XL.utils.book_append_sheet(wb, w2, 'Belege ohne Buchung'); }
+  if(a.lose.length){ const w2=XL.utils.aoa_to_sheet([['Belegdatum','Lieferant','Betrag (€)','Zuordnung','Belegdatei']].concat(a.lose.map(b=>[fmtDatum(b.belegdatum), b.lieferant, b.betrag===''?'':+b.betrag, b.bez, dn(b)]))); w2['!cols']=[12,32,12,24,48].map(x=>({wch:x})); XL.utils.book_append_sheet(wb, w2, 'Belege ohne Buchung'); }
   if(a.erstattungen.length){ const w3=XL.utils.aoa_to_sheet([['Buchungsdatum','Von','Verwendungszweck','Betrag (€)','Zuordnung']].concat(a.erstattungen.map(e=>[fmtDatum(e.datum), e.name, e.zweck, e.betrag, e.bez||'Sonstige Ausgabe']))); w3['!cols']=[12,32,46,12,24].map(x=>({wch:x})); XL.utils.book_append_sheet(wb, w3, 'Erstattungen'); }
-  XL.writeFile(wb, 'Ausgaben-'+(w.art==='steuer'?'Steuerjahr-':w.art==='abr'?'Abrechnungsjahr-':'')+jahr.replace(' ','-')+'-'+String(state.objekt.name||'Objekt').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.xlsx');
+  return wb;
+}
+
+/* ---------- US-132: alles für den Steuerberater in einer ZIP-Datei ----------
+   Belege der Auswahl, dazu dieselbe Übersicht als PDF und Excel. Der Filter „nur offene“ gilt hier nicht: Wer Unterlagen
+   übergibt, braucht sie vollständig. Fehlende Belege und nicht gefundene Dateien stehen ausdrücklich in der Übersicht. */
+async function exportSteuerZip(){
+  if(ordnerFehlt('Die Belege können hier nicht zusammengestellt werden.')) return;
+  const l=steuerListe(), w=Object.assign(_steuerWahl(l),{nurOffen:false}), a=nkAusgabenAuswahl(l,w); if(ui.steuerOhneFolge) a.folge=[];
+  const x=nkExportBelege(a);
+  if(!a.zeilen.length && !x.dateien.length){ alert('In dieser Auswahl gibt es keine Ausgaben und keine Belege.'); return; }
+  let root=null;
+  if(x.dateien.length){
+    root=await _belegBasisVorhanden();
+    if(!root){ alert('Der Ordner mit den Belegen ist nicht verknüpft. Verknüpfe ihn über „Datei → Objektordner verknüpfen…“ und versuche es dann noch einmal.'); return; }
+    if(!(await _dokPerm(root))){ zeigeDokZugriffDialog(root,{basis:root,fn:exportSteuerZip}); return; }
+  }
+  if(!ensurePdfLib() || !(await ensureXlsxLib())) return;
+  const knopf=t=>{ const b=document.getElementById('steuer_zip'); if(b){ b.disabled=!!t; b.textContent=t||'Für Steuerberater (.zip)'; } };
+  try{
+    const dateien=[], fehlt=new Set();
+    for(const [i,d] of x.dateien.entries()){
+      knopf('Beleg '+(i+1)+' von '+x.dateien.length+' …');
+      try{ const f=await (await (await _dokOrdner(root,nkBelegPfad(d.beleg.jahr),false)).getFileHandle(d.beleg.dateiname)).getFile(); dateien.push({name:'Belege/'+d.name, daten:new Uint8Array(await f.arrayBuffer())}); }
+      catch(e){ fehlt.add(d.name); }
+    }
+    const name=b=>{ const n=x.nameVon(b); return fehlt.has(n)?n+' (Datei nicht gefunden)':n; };
+    const pdf=_steuerPdf(l,w,a,name,b=>fehlt.has(x.nameVon(b))), xl=window.XLSX.write(_steuerMappe(l,w,a,name),{type:'array',bookType:'xlsx'});
+    const zip=nkZip([{name:'Übersicht.pdf',daten:new Uint8Array(pdf.output('arraybuffer'))},{name:'Übersicht.xlsx',daten:new Uint8Array(xl)}].concat(dateien));
+    const url=URL.createObjectURL(new Blob([zip],{type:'application/zip'})), el=document.createElement('a'); el.href=url; el.download='Steuerunterlagen-'+_steuerDateiname(w)+'.zip'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
+    const offen=a.zeilen.filter(z=>z.status==='fehlt'||z.status==='pruefen').length;
+    if(fehlt.size) alert('Die ZIP-Datei ist fertig, aber '+(fehlt.size===1?'eine Belegdatei wurde':fehlt.size+' Belegdateien wurden')+' im Objektordner nicht gefunden:\n\n'+[...fehlt].slice(0,10).join('\n')+(fehlt.size>10?'\n…':'')+'\n\nIn der Übersicht sind sie gekennzeichnet. Wurden sie außerhalb von NeKoFix verschoben oder gelöscht?');
+    else zeigeRueckgaengig('ZIP-Datei erstellt: '+dateien.length+(dateien.length===1?' Beleg':' Belege')+(offen?', '+offen+(offen===1?' Ausgabe':' Ausgaben')+' noch ohne geprüften Beleg':'')+'.', null);
+  }catch(e){ alert('Die ZIP-Datei konnte nicht erstellt werden: '+((e&&e.message)||e)); }
+  finally{ knopf(''); }
+}
+function _steuerPdf(l, w, a, belegName, istWeg){
+  const zeile=z=>({ datum:z.datum?fmtDatum(z.datum):'ohne', name:z.name||z.zweck||'', bez:z.bez||'nicht zugeordnet', jahr:w.art==='abr'?(z.abr?nkJahrName(z.abr,l.aStart):''):(z.steuer?nkJahrName(z.steuer,l.sStart):''), betrag:z.betrag,
+    offen:z.status==='fehlt'||z.status==='pruefen'||z.belege.some(istWeg), beleg:(z.status==='pruefen'?'Bitte prüfen: ':'')+(z.belege.length?z.belege.map(belegName).join('; '):z.ohneDatei?'liegt ohne Datei vor':STEUER_STATUS[z.status]) });
+  const alt=a.zeilen.slice().reverse(), teile=STEUER_BEREICHE.map(([b,titel])=>({titel, zeilen:alt.filter(z=>z.bereich===b).map(zeile)})).filter(t=>t.zeilen.length);
+  if(a.folge.length) teile.push({ titel:'Folgemonat', hinweis:'Zur Prüfung, nicht in der Gesamtsumme enthalten.', zeilen:a.folge.map(zeile) });
+  if(a.ungezaehlt.length) teile.push({ titel:'Kosten ohne eigene Kontobuchung', hinweis:'Nicht in der Gesamtsumme enthalten, weil sie in einer der Buchungen stecken können.', zeilen:a.ungezaehlt.map(zeile) });
+  if(a.lose.length) teile.push({ titel:'Belege ohne passende Buchung', hinweis:'Nicht in der Gesamtsumme enthalten.', zeilen:a.lose.map(b=>({ datum:b.belegdatum?fmtDatum(b.belegdatum):'ohne', name:b.lieferant, bez:b.bez, jahr:'', betrag:+b.betrag||0, beleg:belegName(b), offen:istWeg(b) })) });
+  if(a.erstattungen.length) teile.push({ titel:'Erstattungen', hinweis:'In der Gesamtsumme nicht abgezogen.', zeilen:a.erstattungen.map(e=>({ datum:fmtDatum(e.datum), name:e.name||e.zweck||'', bez:e.bez||'Sonstige Ausgabe', jahr:'', betrag:+e.betrag||0, beleg:'' })) });
+  const s=a.summen, zr=w.art==='alles'?'':(w.art==='steuer'?'Steuerjahr ':'Abrechnungsjahr ')+nkJahrName(w.jahr,w.start), z=w.art==='alles'?null:nkJahrZeitraum(w.jahr,w.start);
+  return buildSteuerPdf({ titel:'Ausgaben und Belege'+(zr?' – '+zr:''), teile,
+    unter:[[state.objekt.name,state.objekt.addr].filter(Boolean).join(', '), (z?'Zeitraum '+fmtDatum(z.von)+' bis '+fmtDatum(z.bis)+' · ':'')+'erstellt am '+fmtDatum(heute()),
+      'Gesamtsumme '+eur(s.gesamt)+': '+eur(s.beleg)+' belegt, '+eur(s.pruefen)+' zu prüfen, '+eur(s.fehlt)+' ohne Beleg, '+eur(s.ohne)+' kein Beleg nötig'] });
 }
