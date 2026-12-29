@@ -42,6 +42,7 @@ if(!_geladen) zeigeWillkommen(); /* US-147: nur beim ersten Start; danach direkt
 else if(objekte.length>1 && letztesObjektUnklar()) openObjektDialog(); /* US-147: zuletzt geöffnetes Objekt nicht feststellbar */
 neuerVerlauf(); /* US-82: Verlauf-Baseline auf den geladenen Anfangszustand setzen */
 saveState();
+zeigeBlockierung(); /* US-176: was schon beim Laden blockiert wurde */
 zeigeSpeicherHinweise(); /* US-137: Ladeprobleme, Speicher-Sperre, fällige Sicherung */
 updateSaveStatus(); /* US-84: Anfangsstatus „✓ Gespeichert" anzeigen */
 /* US-54: Versand-Ampel live aktualisieren, sobald sich Eingaben ändern. */

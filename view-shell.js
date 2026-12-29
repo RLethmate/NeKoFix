@@ -152,6 +152,36 @@ function zeigeUmgebung(){
   s.innerHTML=test?'<b>TESTINSTANZ</b><span>Nur Testdaten eingeben – deine Live-Daten sind hier nicht vorhanden.</span>':'<b>LOKALE ENTWICKLUNG</b>';
   s.hidden=false;
 }
+/* US-176: Hat der Browser eine Verbindung zu einem fremden Server blockiert, erklärt ein Hinweis Ursache und Lösung.
+   Je Server ein Hinweis; „Nicht mehr hinweisen“ merkt sich den Server in diesem Browser. */
+const BLOCKADE_KEY='nekofix-blockade-stumm';
+let _blockadeAktuell=null; const _blockadeGesehen=new Set();
+function _blockadeStumm(){ try{ const l=JSON.parse(localStorage.getItem(BLOCKADE_KEY)||'[]'); return Array.isArray(l)?l:[]; }catch(e){ return []; } }
+function zeigeBlockierung(){
+  const box=document.getElementById('blockade_hinweis'); if(!box||_blockadeAktuell) return;
+  const stumm=_blockadeStumm();
+  while(window._blockiert.length){
+    const b=nkBlockierung(window._blockiert.shift()); if(!b||_blockadeGesehen.has(b.ziel)||stumm.includes(b.ziel)) continue;
+    _blockadeGesehen.add(b.ziel); _blockadeAktuell=b;
+    const was=b.ziel?'eine Verbindung zu „'+esc(b.ziel)+'“':'fremden Programmcode';
+    box.innerHTML='<b>Dein Browser hat '+was+' blockiert.</b>'+
+      '<p>'+(b.ziel?'Diese Verbindung ist in NeKoFix nicht vorgesehen. Es wurde nichts darüber übertragen.':'Dieser Code gehört nicht zu NeKoFix und wurde nicht ausgeführt.')+' Deine Eingaben sind nicht verloren.</p>'+
+      '<p><b>'+(b.erweiterung?'Ursache ist eine Browser-Erweiterung.':'Häufigste Ursache ist eine Browser-Erweiterung')+'</b>'+(b.erweiterung?'':', zum Beispiel ein Übersetzer oder eine Schreibhilfe.')+' So behebst du es:</p>'+
+      '<ol><li>Schalte Erweiterungen und die automatische Übersetzung für '+esc(location.hostname||'NeKoFix')+' aus.</li><li>Lade die Seite neu.</li>'+
+      '<li>Kommt der Hinweis wieder oder funktioniert etwas nicht? Kopiere die Angaben und schick sie über das <a href="https://nekofix.de/#pricing" target="_blank" rel="noopener">Feedback-Formular</a> („Feedback &amp; Problem melden“). Sie enthalten keine Objektdaten.</li></ol>'+
+      '<div class="bl-knoepfe"><button type="button" class="linklike" onclick="blockadeKopieren(this)">Angaben kopieren</button><button type="button" class="linklike" onclick="blockadeZu(true)">Dazu nicht mehr hinweisen</button><button type="button" class="linklike" onclick="blockadeZu()">Schließen</button></div>';
+    box.hidden=false; return;
+  }
+}
+function blockadeZu(stumm){
+  if(stumm&&_blockadeAktuell) try{ localStorage.setItem(BLOCKADE_KEY, JSON.stringify(_blockadeStumm().concat(_blockadeAktuell.ziel))); }catch(e){}
+  _blockadeAktuell=null; document.getElementById('blockade_hinweis').hidden=true; zeigeBlockierung();
+}
+async function blockadeKopieren(knopf){
+  const b=_blockadeAktuell; if(!b) return;
+  const t='NeKoFix '+APP_VERSION+' ('+BUILD_DATE+')\nBlockiert: '+(b.ziel||'Programmcode')+'\nRegel: '+b.regel+'\nErweiterung: '+(b.erweiterung?'ja':'unklar')+'\nBrowser: '+navigator.userAgent;
+  try{ await navigator.clipboard.writeText(t); knopf.textContent='Kopiert'; }catch(e){ prompt('Bitte diese Angaben kopieren:', t.replace(/\n/g,' | ')); }
+}
 const NAV_KEY="nekofix-nav-collapsed";
 function updateNavToggleGlyph(){ const s=document.getElementById('sidenav'); const b=s&&s.querySelector('.nav-toggle'); if(b) b.textContent = s.classList.contains('collapsed')?'»':'«'; }
 function toggleNav(){ const s=document.getElementById('sidenav'); if(!s) return; s.classList.toggle('collapsed'); try{ localStorage.setItem(NAV_KEY, s.classList.contains('collapsed')?'1':'0'); }catch(e){} updateNavToggleGlyph(); }
@@ -242,9 +272,8 @@ const RENDERERS = {
   9: () => { const el=document.getElementById('z_frist'); if(el) autoGrow(el); renderBriefkopf(); /* US-136 */ },
   /* Mietspiegel (Index 10): RentMap-iframe erst beim ersten Öffnen laden, damit der
      externe Prototyp nicht bei jedem App-Start angefragt wird.
-     Quelle: bevorzugt das mit ausgelieferte statische Bundle unter mietspiegel/ (Produktiv-
-     Einbettung; einmal per HEAD erkannt und in nkMsBase gemerkt), nur wenn es fehlt, der
-     Dev-Server aus data-src (localhost:3001).
+     Quelle: das mit ausgelieferte statische Bundle unter mietspiegel/. Der frühere Rückfall auf einen
+     Dev-Server (localhost:3001) ist mit der Verbindungssperre entfallen (US-176).
      Die Objektadresse (state.objekt.addr) wird als ?address=... mitgegeben - RentMap fliegt sie
      automatisch an; embed=1 startet dort mit eingeklappter Einstellungs-Lasche. Der src wird nur
      bei geänderten Parametern neu gesetzt, sonst würde das iframe bei jedem Reiterwechsel neu laden. */
@@ -276,17 +305,10 @@ const RENDERERS = {
         catch(e){ f.setAttribute('src','about:blank'); setTimeout(()=>f.setAttribute('src',src),0); }
       }
     };
-    if(nkMsBase){ apply(nkMsBase); return; }
-    /* Verzeichnis-URL mit Slash: nur so bleiben die relativen Pfade des Bundles intakt
-       (z. B. redirectet "serve" .../index.html auf eine Extension-lose URL ohne Slash). */
-    fetch('mietspiegel/',{method:'HEAD'})
-      .then(r=>{ nkMsBase = r.ok ? 'mietspiegel/' : f.dataset.src; apply(nkMsBase); })
-      .catch(()=>{ nkMsBase=f.dataset.src; apply(nkMsBase); });
+    apply('mietspiegel/'); /* mit Slash: nur so bleiben die relativen Pfade des Bundles intakt */
   },
   11: () => renderSteuerBelege(), /* US-135: Sonstige Ausgaben + reiterübergreifende Beleg-Übersicht */
 };
-/* Erkannte RentMap-Quelle (eingebettetes Bundle oder Dev-Server), einmal pro Sitzung. */
-let nkMsBase=null;
 function go(i){
   /* Sichtbarkeit ZUERST umschalten, dann rendern: RENDERERS[9] misst scrollHeight (autoGrow für
      z_frist) – auf einem noch display:none-Panel liefert das einen falschen (zu kleinen) Wert
@@ -490,7 +512,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.209.0";
+const APP_VERSION="v-0.210.0";
 const BUILD_DATE="2026-12-29";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });

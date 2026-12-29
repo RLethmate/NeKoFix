@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NeKoFix</title>
+<!-- US-176: Der Browser lässt nur Verbindungen zum eigenen Server zu. Muss vor allen Skripten stehen. 'unsafe-inline' ist nötig, weil
+     die Klick-Handler im HTML stehen. mailto: braucht die E-Mail an Interessenten, blob: die PDF-Vorschau und das Öffnen von Belegen.
+     Die Mietspiegel-Karte (mietspiegel/) ist eine eigene Seite, für sie gilt diese Regel nicht: Sie lädt Kartendaten von GitHub. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob: mailto:; object-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<script>
+/* US-176: Blockierungen ab dem ersten Moment sammeln; angezeigt werden sie von zeigeBlockierung (view-shell.js). */
+window._blockiert=[]; document.addEventListener('securitypolicyviolation',function(e){ if(window._blockiert.length<50) window._blockiert.push({blockedURI:e.blockedURI,sourceFile:e.sourceFile,effectiveDirective:e.effectiveDirective}); if(typeof zeigeBlockierung==='function') zeigeBlockierung(); });
+</script>
 <link rel="icon" href="favicon.ico?v=1" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=1">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=1">
@@ -746,6 +754,8 @@
   .undo-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;border-radius:8px;padding:8px 14px;font-size:var(--fs-s);box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:min(640px,92vw);}
   .ordner-hinweis{position:fixed;right:20px;bottom:20px;z-index:70;width:min(380px,calc(100vw - 40px));background:#fff4e5;color:var(--ink);border:1px solid #f0b46b;border-radius:10px;padding:12px 14px;font-size:var(--fs-s);line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.18);display:flex;gap:12px;align-items:flex-start;}
   .ordner-hinweis[hidden]{display:none;}
+  .blockade-hinweis{bottom:auto;top:50px;z-index:71;width:min(460px,calc(100vw - 40px));display:block;max-height:calc(100vh - 80px);overflow:auto;}
+  .blockade-hinweis ol{margin:6px 0 10px;padding-left:20px;} .blockade-hinweis p{margin:6px 0;} .blockade-hinweis .bl-knoepfe{display:flex;gap:14px;flex-wrap:wrap;}
   .ordner-hinweis-zahl{color:var(--muted);font-size:var(--fs-s);}
   .start-wahl{display:flex;flex-direction:column;gap:8px;margin:8px 18px 16px;}
   .start-wahl[hidden],#willkommen_fuss[hidden]{display:none;}
@@ -1187,6 +1197,7 @@
        Sichtbarkeit wird in go() (view-shell.js) an "Kosten" (3) und "Steuer & Belege" (11) geknüpft. -->
   <!-- US-139: Hinweis mit „Rückgängig" nach dem Löschen (zeigeRueckgaengig, docs.js) -->
   <div id="ordner_hinweis" class="ordner-hinweis" hidden role="status"><div id="ordner_hinweis_text"></div><button type="button" class="linklike" onclick="this.parentNode.hidden=true">Schließen</button></div>
+  <div id="blockade_hinweis" class="ordner-hinweis blockade-hinweis" hidden role="alert"></div><!-- US-176, s. zeigeBlockierung -->
   <div id="undo_toast" class="undo-toast" hidden role="status"><span id="undo_toast_text"></span> <button type="button" id="undo_toast_btn" class="linklike" onclick="rueckgaengigAusfuehren()">Rückgängig</button></div>
   <div id="beleg_aktionsstreifen" class="beleg-aktionsstreifen" hidden>
     <!-- US-138: Beleg-Eingang – Text/Zähler setzt eingangStatusAktualisieren() (docs.js). -->
@@ -1259,13 +1270,13 @@
 
   <!-- Step: Mietspiegel (Index 10, Ralf-Vorgabe 2026-07-13). Nur im Debug-Modus (?debug=1)
        in der Navigation sichtbar (DEBUG_ONLY_STEPS in view-shell.js). Bettet den separat
-       entwickelten RentMap-Prototyp (Repo RentMap-Heatmap, npm run dev, Port 3001) als iframe
+       entwickelten RentMap-Prototyp (Repo RentMap-Heatmap) als Bundle aus mietspiegel/ per iframe
        ein - bewusst keine Code-Integration, solange RentMap selbst noch Prototyp ist.
-       Das iframe-src wird erst beim ersten Oeffnen gesetzt (RENDERERS[10]), Quelle in data-src. -->
+       Das iframe-src wird erst beim ersten Oeffnen gesetzt (RENDERERS[10]). -->
   <section class="panel" data-step="10">
     <h1>Mietspiegel</h1>
     <p class="sub">Mietpreis-Einordnung fürs eigene Objekt: Adresse suchen, Kaltmiete eintragen – liegt die Miete unter, in oder über der marktüblichen Spanne? Datengrundlagen: Zensus 2022, Mietspiegel, Grundstücksmarktberichte.</p>
-    <iframe id="ms_frame" data-src="http://localhost:3001" title="RentMap Mietspiegel-Karte"
+    <iframe id="ms_frame" title="RentMap Mietspiegel-Karte"
             style="width:100%; height:calc(100vh - 220px); min-height:520px; border:1px solid var(--line, #d8dee6); border-radius:12px; background:#fff;"></iframe>
   </section>
 

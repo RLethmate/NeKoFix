@@ -3377,6 +3377,16 @@ function nkUmgebung(hostname) {
   if (h === "" || h === "localhost" || h.endsWith(".localhost") || h === "127.0.0.1" || h === "[::1]") return "lokal";
   return "test";
 }
+/* US-176: Wertet eine vom Browser gemeldete Blockierung aus. ziel = nur der Servername (nie die ganze Adresse, sie könnte Daten
+   enthalten), "" bei blockiertem Programmcode. erweiterung = eine Browser-Erweiterung hat den Zugriff ausgelöst.
+   null = nichts zu melden: Dateien, die eine Erweiterung aus sich selbst lädt, verlassen den Rechner nicht. */
+function nkBlockierung(ev) {
+  const erw = /^[a-z-]+-extension(:|$)/i, uri = String((ev && ev.blockedURI) || "");
+  if (erw.test(uri)) return null;
+  let ziel = "";
+  try { const u = new URL(uri); if (/^(https?|wss?):$/.test(u.protocol)) ziel = u.host; } catch (e) { /* "inline", "eval", "data" */ }
+  return { ziel, erweiterung: erw.test(String((ev && ev.sourceFile) || "")), regel: String((ev && ev.effectiveDirective) || "") };
+}
 /* US-144: Herkunftsvermerk für geschriebene Objekt-/Sicherungsdateien. Bewusst nur in der Datei und
    nicht im State, sonst gälten alle bestehenden Objekte als „ungespeichert geändert". */
 function nkMitHerkunft(d, umgebung) { return Object.assign({ herkunft: umgebung }, d); }
@@ -3451,6 +3461,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkAufgaben,
     nkAufgabenErgaenzen,
     nkUmgebung,
+    nkBlockierung,
     nkNamePasst,
     nkBelegeZuUmsaetzen,
     nkBelegListe,
