@@ -963,7 +963,7 @@
       <div class="menu-sep"></div>
       <button onclick="speichern();toggleDateiMenu(true)">Speichern<span class="menu-kbd">Strg+S</span></button>
       <button onclick="speichernUnter();toggleDateiMenu(true)">Speichern unter…</button>
-      <button onclick="exportAlleObjekte();toggleDateiMenu(true)" title="Alle Objekte in eine Sicherungsdatei schreiben – wiederherstellen über „Objekt öffnen… → Aus Datei…“">Alle Objekte sichern…</button>
+      <button onclick="exportAlleObjekte();toggleDateiMenu(true)" title="Alle Objekte in eine Sicherungsdatei auf deinem Rechner schreiben – wiederherstellen über „Objekt öffnen… → Aus Datei…“">Alle Objekte sichern</button>
       <button onclick="objektLoeschen();toggleDateiMenu(true)">Objekt löschen…</button>
       <div class="menu-sep"></div>
       <button onclick="neuesJahrAusVorjahr();toggleDateiMenu(true)">Neues Jahr aus Objekt…</button>
@@ -1413,8 +1413,8 @@
       <li>Zahlungsmodalitäten: Frist, Bankverbindung, Verwendungszweck</li>
     </ul>
     <div id="backup_hinweis" class="backup-hinweis" style="display:none">
-      <span class="bh-text"><b>Wichtig – Datensicherung:</b> Deine Daten liegen nur in diesem Browser. Beim Leeren des Browser-Caches gehen sie unwiderruflich verloren. Sichere sie jetzt als Datei auf deinem PC.</span>
-      <button class="bh-save act-green" onclick="exportObjekt()">Jetzt Projektdatei auf dem PC sichern</button>
+      <span class="bh-text"><b>Datensicherung:</b> Den aktuellen Stand dieses Objekts gibt es nur in diesem Browser. Beim Löschen der Browserdaten ginge er verloren.</span>
+      <button class="bh-save act-green" onclick="exportObjekt()">Jetzt sichern</button>
       <button class="bh-x" onclick="dismissBackupHinweis()" title="Hinweis ausblenden" aria-label="Hinweis ausblenden">×</button>
     </div>
     <div id="freischalt_box" class="freischalt-box"></div>

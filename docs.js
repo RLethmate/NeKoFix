@@ -50,6 +50,19 @@ async function _dokObjektRootSetzen(objektId, handle){ await _dokIdbSet(_dokObje
    Papierkorb über die File System Access API verfügbar, removeEntry() löscht endgültig – s.
    objektLoeschen() in view-shell.js) – nur der Name für den Warnhinweis, kein Zugriff/Berechtigung
    nötig (reine Anzeige). */
+/* US-173: Nach dem Löschen eines Objekts die Verknüpfung vergessen (Ordner und Dateien bleiben unberührt). Objekt-IDs werden
+   wiederverwendet; ein neues Objekt würde sonst in den Ordner des gelöschten schreiben. */
+async function dokObjektOrdnerVergessen(objektId){ if(!objektId || objekte.some(d=>d.objekt&&d.objekt.id===objektId)) return;
+  delete _dokObjektRootCache[objektId]; try{ await _dokIdbSet(_dokObjektRootKey(objektId), null); }catch(e){} }
+/* US-173: Der Browser fragt nach einer Ordnerwahl mit eigenem, nicht änderbarem Text um Erlaubnis („Website kann …"). */
+const DOK_ERLAUBNIS_TEXT=' Dein Browser fragt danach, ob diese Website den Ordner bearbeiten darf. Damit erlaubst du NeKoFix nur, dort auf deinem Rechner zu speichern – es wird nichts ins Internet übertragen.';
+/* US-173: Datei in den Ordner schreiben, in dem die Objektordner liegen. null = nicht möglich, der Aufrufer weicht aus. */
+async function dokInElternordner(dateiname, text){
+  if(!dokVerfuegbar()) return null;
+  try{ const eltern=await _dokIdbGet('eltern'); if(!eltern || !(await _dokPerm(eltern))) return null;
+    const fh=await eltern.getFileHandle(dateiname,{create:true}), w=await fh.createWritable(); await w.write(text); await w.close(); return eltern.name;
+  }catch(e){ return null; }
+}
 async function dokObjektOrdnerName(objektId){
   const cached = _dokObjektRootCache[objektId];
   if(cached) return cached.name;
@@ -74,7 +87,7 @@ async function _dokOrdnerFuerNamenAnlegen(name){
   try{ root=await eltern.getDirectoryHandle(ordnername,{create:true}); }
   catch(e){ alert('Ordner „'+ordnername+'" konnte nicht angelegt werden: '+((e&&e.message)||e)); return null; }
   try{ await _dokStandardOrdner(root); }catch(e){ /* Unterordner entstehen sonst beim ersten Gebrauch */ }
-  try{ await _dokIdbSet('eltern', eltern); }catch(e){ /* nur Vorschlag für den Ordner „Formulare“ (US-169) */ }
+  try{ await _dokIdbSet('eltern', eltern); }catch(e){ /* Vorschlag für „Formulare“ (US-169) und Ziel der Gesamtsicherung (US-173) */ }
   return { eltern:eltern, root:root, ordnername:ordnername };
 }
 /* Liefert den Stammordner des übergebenen Objekts (mit Id-Cache); fragt beim allerersten Mal
@@ -846,7 +859,7 @@ async function dokJsonAutoSpeichern(daten, idx){
   const dateiname=nkObjektDateiname(daten);
   try{
     const fh=await root.getFileHandle(dateiname,{create:true}); const w=await fh.createWritable(); await w.write(JSON.stringify(nkMitHerkunft(daten,UMGEBUNG),null,2)); await w.close();
-    if(objekte[idx] && objekte[idx].objekt && objekte[idx].objekt.id===oid) dateiSigs[idx]=nkSig(daten);
+    dateiStandMerken(daten);
     return { ok:true, dateiname:dateiname, ordner:root.name };
   }catch(e){ return { ok:false, grund:'fehler', ordner:root.name, fehler:(e&&e.message)||String(e) }; }
 }
@@ -893,7 +906,7 @@ async function dokOrdnerUmziehen(){
   const bezeichnung = '„'+quelle.name+'" (Objekt „'+(state.objekt.name||state.objekt.addr)+'")';
   openBestaetigDialog(
     'Objektordner umziehen',
-    'Alle Dateien aus '+bezeichnung+' in einen neuen Ordner verschieben?\n\nDanach ist der neue Ordner aktiv; der bisherige wird geleert.',
+    'Alle Dateien aus '+bezeichnung+' in einen neuen Ordner verschieben?\n\nDanach ist der neue Ordner aktiv; der bisherige wird geleert.'+DOK_ERLAUBNIS_TEXT,
     'Ordner wählen',
     function(){ return _dokOrdnerUmziehenWeiter(quelle, bezeichnung); }
   );

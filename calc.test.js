@@ -3189,3 +3189,20 @@ test("US-172: Beleg eintragen – neue Position, Summe, Buchung verknüpft", () 
   assert.deepEqual([d.ausgaben.length, d.ausgaben[0].belege.length, neu.belege], [1, 1, undefined]);
   assert.equal(calc.nkBelegEintragen(d, { art: "kosten", posId: 77, beleg: {} }), null);
 });
+
+test("US-173: Vorlage erkannt, Eingaben nicht; IDs und Name zählen nicht", () => {
+  const leer = () => ({ objekt: { name: "Neues Objekt" }, einheiten: [{ name: "EG", mv: [{ mieter: "Mieter 1", grundmiete: 0 }] }], kosten: [], zahlung: { iban: "" } });
+  const d = leer(); d.objekt = { id: 4, name: "Musterweg" }; d.einheiten[0].id = 1; d.einheiten[0].mv[0].id = 2; d.ausgaben = [];
+  assert.equal(calc.nkObjektUnberuehrt(d, leer()), true);
+  d.einheiten[0].mv[0].grundmiete = 500; assert.equal(calc.nkObjektUnberuehrt(d, leer()), false);
+  const u = leer(); u.objekt.umsaetze = [{ id: 1 }]; assert.equal(calc.nkObjektUnberuehrt(u, leer()), false);
+});
+test("US-173: Sicherungshinweis nennt nur Objekte ohne aktuelle Datei", () => {
+  const jetzt = "2026-12-29T12:00:00Z", neu = "2026-12-20T00:00:00Z", alt = "2026-10-01T00:00:00Z";
+  const f = x => calc.nkUngesichert([Object.assign({ name: "A", sig: "1", stand: null, unberuehrt: false }, x)], jetzt, 30);
+  assert.deepEqual(f({}), [{ name: "A", nie: true }]);
+  assert.deepEqual(f({ unberuehrt: true }), []);
+  assert.deepEqual(f({ stand: { am: alt, sig: "1" } }), []);
+  assert.deepEqual(f({ stand: { am: neu, sig: "0" } }), []);
+  assert.deepEqual(f({ stand: { am: alt, sig: "0" } }), [{ name: "A", nie: false }]);
+});

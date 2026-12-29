@@ -3,6 +3,7 @@
 
 /* ---------- Init ---------- */
 zeigeUmgebung(); /* US-144: zuerst, damit die Kennzeichnung auch bei Ladeproblemen steht */
+ensureIds(); const _beispielRoh=nkClone(snapshot()); /* US-173: unveränderte Beispieldaten samt ergänzter Felder, vor dem Laden */
 const _geladen=loadState();
 loadBriefkopf(); /* US-136: Logo/Textvorlagen – global, unabhängig vom objektbezogenen Stand */
 /* US-147: Erster Start – fragen statt ungefragt Beispieldaten zu laden. Die Website-Knöpfe geben die
