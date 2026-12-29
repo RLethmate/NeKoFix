@@ -1028,6 +1028,8 @@ function nkPlausibilitaet(s) {
   });
   K.forEach(k => { const l = nkVerbrauchLuecke(k, E); if (l) punkte.push({ level: "warn", text: "„" + k.bez + "“: " + l.text });
     if (nkCo2Fehlt(k, O)) punkte.push({ level: "warn", text: "„" + k.bez + "“: CO₂-Kosten fehlen. Dein Anteil daran wird deshalb nicht abgezogen, die Mieter zahlen zu viel. Bitte von der Brennstoffrechnung übernehmen." }); }); // US-124
+  const ak = K.filter(nkArbeitskostenOffen).map(k => "„" + k.bez + "“");
+  if (ak.length) punkte.push({ level: "warn", text: "Arbeitskosten (§ 35a) fehlen bei " + ak.slice(0, 3).join(", ") + (ak.length > 3 ? " und " + (ak.length - 3) + " weiteren" : "") + ". Im Vorjahr waren sie erfasst. Ohne sie fehlt den Mietern der Betrag für die Steuererklärung. Bitte aus der Rechnung übernehmen, ohne Arbeitskosten eine 0." });
   // US-105: auffällig niedriger Verbrauch je Einheit (mögliche Zähler-/Erfassungsfehler) – nur Hinweis.
   nkVerbrauchAusreisser(E, K).forEach(a => {
     punkte.push({ level: "warn", text: "Einheit „" + a.einheit + "“: auffällig niedriger Verbrauch bei „" + a.kostenart + "“ (" + a.perQm + " je m² gegenüber Median " + a.median + "). Bitte Zähler/Erfassung prüfen." });
@@ -1476,10 +1478,13 @@ function nkVorjahrUebernehmen(src) {
 function nkJahreswerteLeeren(k, neuVon) {
   ["gesamtmenge", "menge", "co2Kg", "co2Kosten", "co2Informativ"].forEach(f => delete k[f]);
   if (k.verbrauch) k.verbrauch = {};
+  if (+k.arbeitskosten || k.arbeitskosten === null) k.arbeitskosten = null; else delete k.arbeitskosten; // null = im Vorjahr ausgefüllt, jetzt offen
   if (k.bis && neuVon && k.bis < neuVon) { delete k.von; delete k.bis; }
   if (k.vorschlag) { k.vorschlag = Object.assign({}, k.vorschlag); nkVorschlagEntfernen(k, "gesamtmenge"); if (k.vorschlag) nkVorschlagEntfernen(k, "co2"); }
   return k;
 }
+/* US-124: Im Vorjahr war ein Arbeitskostenanteil (§ 35a EStG) erfasst, für dieses Jahr noch nicht. Eine 0 gilt als Angabe. */
+function nkArbeitskostenOffen(k) { return !!(k && k.arbeitskosten === null && +k.betrag > 0 && nkP35aKategorie(k)); }
 /* US-124: Fossiler Heizblock mit Betrag, aber ohne CO2-Kosten: Der Vermieteranteil (CO2KostAufG) würde nicht abgezogen.
    Eine eingetragene 0 gilt als Angabe. Bei eingelesener Techem-Abrechnung ist der Abzug schon enthalten. */
 function nkCo2Fehlt(k, objekt) {
@@ -3664,7 +3669,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkDokSegment,
     nkDokPfadObjekt,
     nkEurProQm,
-    nkVerbrauchAusreisser, nkVerbrauchErfasst, nkVerbrauchLuecke, nkJahreswerteLeeren, nkCo2Fehlt,
+    nkVerbrauchAusreisser, nkVerbrauchErfasst, nkVerbrauchLuecke, nkJahreswerteLeeren, nkCo2Fehlt, nkArbeitskostenOffen,
     nkEurProKwh,
     nkHeizGrundProzent,
     nkHeizSplitAktiv,

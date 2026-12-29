@@ -1845,6 +1845,16 @@ test("Folgejahr: Verbrauch, Gesamtmenge und CO2-Werte beginnen leer (US-124)", (
   assert.equal(calc.nkJahreswerteLeeren({von:"2025-07-01",bis:"2026-06-30"},"2026-01-01").bis,"2026-06-30");
 });
 
+test("Folgejahr: Arbeitskosten (§ 35a) beginnen leer und werden angemahnt (US-124)", () => {
+  const K=[{id:1,bez:"Gartenpflege",betrag:300,arbeitskosten:200,p35a:"dienstleistung",schluessel:"einheit"},{id:2,bez:"Grundsteuer",betrag:100,arbeitskosten:0,schluessel:"einheit"},{id:3,bez:"Aufzug",betrag:50,arbeitskosten:20,p35a:"keine",schluessel:"einheit"}];
+  const alt={objekt:{von:"2025-01-01",bis:"2025-12-31"},einheiten:[{id:1,name:"EG",flaeche:50,mv:[]}],zahlung:{},kosten:K}, neu=calc.nkVorjahrUebernehmen(alt), k=neu.kosten;
+  assert.equal(K[0].arbeitskosten,200); assert.equal(k[0].arbeitskosten,null); assert.ok(!("arbeitskosten" in k[1]));
+  const W=s=>calc.nkPlausibilitaet(s).punkte.filter(p=>/Arbeitskosten/.test(p.text));
+  assert.equal(W(alt).length,0); assert.deepEqual(W(neu).map(p=>p.level),["warn"]); assert.match(W(neu)[0].text,/„Gartenpflege“\. Im Vorjahr/); // „keine“ und nie erfasste werden nicht genannt
+  assert.equal(W(calc.nkVorjahrUebernehmen(neu)).length,1); // bleibt über ein weiteres Jahr offen
+  k[0].arbeitskosten=0; assert.equal(W(neu).length,0);
+});
+
 test("nkDokSegment: dateisystem-sichere Ordnernamen (US-109)", () => {
   assert.equal(calc.nkDokSegment("EG links"), "EG links");
   assert.ok(!/[\/\\:*?"<>|]/.test(calc.nkDokSegment('A/B:C*?"<>|'))); // keine verbotenen Zeichen mehr
