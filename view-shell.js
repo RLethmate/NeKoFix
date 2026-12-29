@@ -512,7 +512,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.210.0";
+const APP_VERSION="v-0.211.0";
 const BUILD_DATE="2026-12-29";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -623,6 +623,33 @@ function _speichernUnterUebernehmen(modSnap){
   renderAll(); neuerVerlauf(); markGespeichert(); markDateiGesichert(); updateSaveStatus();
 }
 /* US-84: PDF/Abrechnung nur aus dem gespeicherten Stand. Bei Änderungen: erst speichern. */
+/* US-177: ausgefüllte E-Mail öffnen; Dateien kann ein Browser nicht anhängen, die zieht der Nutzer hinein. Ob ein mailto-Link ankommt,
+   kann die App nicht erkennen (ohne eingerichtetes Programm bleibt eine weiße Seite). Deshalb fragt sie einmal und merkt sich die Antwort.
+   Immer als Link in einem neuen Tab: in einem unsichtbaren iframe lässt sich Webmail nicht öffnen. */
+const MAILWEG_KEY='nekofix-mailweg', MAILWEGE={gmail:'Gmail im Browser',programm:'Mailprogramm auf diesem Gerät',kopieren:'anderer Anbieter, Text kopieren'};
+function mailWeg(){ let w=''; try{ w=localStorage.getItem(MAILWEG_KEY)||''; }catch(e){} return MAILWEGE[w]?w:''; }
+async function mailWegFragen(){
+  const w=await frageAuswahl('Womit schreibst du deine E-Mails?','NeKoFix öffnet dann eine ausgefüllte E-Mail. Bei Gmail gehen Empfänger, Betreff und Text dabei direkt an Google, das PDF erst, wenn du es hineinziehst. Die Antwort gilt für diesen Browser und lässt sich später ändern.',
+    [{wert:'gmail',text:'Gmail im Browser',haupt:true},{wert:'programm',text:'Mailprogramm auf diesem Gerät, z. B. Apple Mail oder Outlook'},{wert:'kopieren',text:'Anderer Anbieter, z. B. GMX oder WEB.DE: Text kopieren'}],'');
+  if(w) try{ localStorage.setItem(MAILWEG_KEY,w); }catch(e){} return w; }
+function mailWegHtml(){ const w=mailWeg(); return w?' <span class="mailweg">Eingestellt: '+MAILWEGE[w]+'. <button type="button" class="linklike" onclick="mailWegAendern(this)">Ändern</button></span>':''; }
+async function mailWegAendern(knopf){ const o=knopf.parentNode; if(await mailWegFragen()) o.outerHTML=mailWegHtml(); }
+function mailOeffnen(url){ const a=document.createElement('a'); a.href=url; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+/* m={an,betreff,text}; laden() lädt die Dateien herunter. Zuerst die E-Mail öffnen: Safari erlaubt den neuen Tab nur unmittelbar nach dem
+   Klick. Liefert den Hinweis als HTML, '' bei Abbruch. */
+async function mailSenden(m, dateien, laden){
+  const w=mailWeg()||await mailWegFragen(); if(!w) return '';
+  const namen=dateien.map(d=>'„'+esc(d)+'“').join(' und '), zieh=namen?'<b>Letzter Schritt:</b> Zieh '+namen+' aus deinen Downloads in die E-Mail. ':'';
+  if(w==='kopieren'){ const ok=await textKopieren(m.text); laden();
+    return (ok?'Der Text ist kopiert. Öffne eine neue E-Mail und füge ihn ein. ':'Das Kopieren hat nicht geklappt. Nutze bitte „Text kopieren“. ')+'Betreff: „'+esc(m.betreff)+'“. '+zieh+mailWegHtml(); }
+  const url=w==='gmail'?nkGmailUrl(m.an,m.betreff,m.text):nkMailto(m.an,m.betreff,m.text); mailOeffnen(url); laden();
+  return zieh+'Keine E-Mail aufgegangen oder nur eine weiße Seite? <a href="'+esc(url)+'" target="_blank" rel="noopener">E-Mail noch einmal öffnen</a>'+(w==='gmail'?'.':' oder unter „Ändern“ einen anderen Weg wählen.')+mailWegHtml(); }
+/* Teilen-Menü des Betriebssystems, z. B. für AirDrop. Welche Programme dort stehen, bestimmt das System. */
+function kannTeilen(){ try{ return !!(navigator.share&&navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.pdf',{type:'application/pdf'})]})); }catch(e){ return false; } }
+/* '' = geteilt, sonst eine Meldung */
+async function teilen(files, titel, text){ try{ await navigator.share({files,title:titel,text}); return ''; }
+  catch(e){ return e&&e.name==='AbortError'?'Teilen abgebrochen.':'Das Teilen hat nicht geklappt. Klicke bitte noch einmal darauf oder nimm den Weg über die E-Mail.'; } }
+async function textKopieren(t){ try{ await navigator.clipboard.writeText(t); return true; }catch(e){ return false; } }
 function pdfStandOk(){
   // US-90: Plausi-Tor – kein PDF, solange aus dem Vorjahr vorbelegte Kostenbeträge nicht übernommen sind.
   const offen=nkOffeneVorjahrKosten(state.kosten);

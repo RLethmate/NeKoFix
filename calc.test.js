@@ -3285,3 +3285,15 @@ test("US-176: Blockierung nennt nur den Servernamen und erkennt Erweiterungen", 
   for (const u of ["inline", "eval", "data", ""]) assert.equal(b(u).ziel, "");
   assert.equal(calc.nkBlockierung(null).ziel, "");
 });
+
+test("US-177: mailto mit Empfänger, Betreff und Text", () => {
+  const u = calc.nkMailto(" a.b+c@d.example ", "Abrechnung & Mehr", "Zeile 1\nZeile 2 100% ?");
+  assert.equal(u, "mailto:a.b%2Bc@d.example?subject=Abrechnung%20%26%20Mehr&body=Zeile%201%0D%0AZeile%202%20100%25%20%3F");
+  assert.equal(calc.nkMailto("x@y.example?bcc=z@y.example", "", "").includes("?bcc"), false);
+  assert.equal(calc.nkMailto(null, "B", "a\r\nb"), "mailto:?subject=B&body=a%0D%0Ab");
+});
+
+test("US-177: Gmail-Adresse füllt Empfänger, Betreff und Text", () => {
+  const q = new URL(calc.nkGmailUrl(" a+b@d.example ", "Haus & Hof", "Zeile 1\r\nZeile 2 #1&to=x")).searchParams;
+  assert.deepEqual([q.get("to"), q.get("su"), q.get("body"), q.getAll("to").length], ["a+b@d.example", "Haus & Hof", "Zeile 1\nZeile 2 #1&to=x", 1]);
+});

@@ -391,27 +391,18 @@ function buildMieterhoehungPdf(a){
   nl(bkText('mh_grussformel',{})); y+=18; nl(String(a.vermieter||''));
   return doc;
 }
-/* US-52: Abrechnungs-PDF erzeugen und teilen (Web Share API mit Datei) – Anhang, wo unterstützt;
-   sonst Fallback: herunterladen und manuell anhängen. */
-async function sharePdfAktiv(){
-  if(!ensurePdfLib()) return;
-  const sel=abrechnungMV()[ui.activeMieter]; if(!sel) return;
-  const doc=buildTenantPdf(sel);
-  const fname="Abrechnung-"+pdfSafeName(sel.m.mieter)+".pdf";
-  const email=(sel.m.email||"").trim();
-  const titel="Betriebs- und Heizkostenabrechnung "+state.objekt.addr;
-  const text=nkAnrede(sel.m)+",\n\nanbei erhalten Sie die Betriebs- und Heizkostenabrechnung für "+zeitraumSatz()+" als PDF. Bei Fragen stehe ich Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen\n"+((state.zahlung&&state.zahlung.empfaenger)||"");
-  let file=null;
-  try{ file=new File([doc.output("blob")], fname, {type:"application/pdf"}); }catch(e){ file=null; }
-  if(file && navigator.canShare && navigator.canShare({files:[file]})){
-    try{ await navigator.share({files:[file], title:titel, text:text}); showBackupHinweis(); zeigeFertigMoment(); } /* wie die Export-Wege (US-76/Kano) – nur nach tatsächlichem Teilen */
-    catch(e){ /* vom Nutzer abgebrochen – nichts tun */ }
-  } else {
-    doc.save(fname);
-    alert("Teilen mit Anhang wird hier nicht unterstützt. Das PDF wurde heruntergeladen – bitte manuell an eine E-Mail"+(email?" an "+email:"")+" anhängen.");
-    showBackupHinweis(); zeigeFertigMoment(); /* US-76/Kano: bisher der einzige Export-Weg ohne Backup-Hinweis */
-  }
-}
+/* US-52/US-177: Abrechnung an den Mieter schicken. „Per E-Mail senden“ lädt das PDF und öffnet die ausgefüllte E-Mail; das PDF zieht der
+   Nutzer hinein. „Teilen …“ öffnet das Teilen-Menü des Systems. */
+function _versandMail(sel){ return { an:(sel.m.email||'').trim(), betreff:'Betriebs- und Heizkostenabrechnung '+state.objekt.addr,
+  text:nkAnrede(sel.m)+",\n\nanbei erhalten Sie die Betriebs- und Heizkostenabrechnung für "+zeitraumSatz()+" als PDF. Bei Fragen stehe ich Ihnen gern zur Verfügung.\n\nMit freundlichen Grüßen\n"+((state.zahlung&&state.zahlung.empfaenger)||"") }; }
+function _versandStatus(html){ const s=document.getElementById('versand_status'); if(s) s.innerHTML=html; }
+function _versandPdf(){ if(!ensurePdfLib()||!pdfStandOk()) return null; const sel=abrechnungMV()[ui.activeMieter]; return sel?{sel,doc:buildTenantPdf(sel),name:'Abrechnung-'+pdfSafeName(sel.m.mieter)+'.pdf'}:null; }
+async function emailPdfAktiv(){ const v=_versandPdf(); if(!v) return; const m=_versandMail(v.sel), h=await mailSenden(m,[v.name],()=>v.doc.save(v.name)); if(!h) return;
+  _versandStatus((m.an?'':'Für diesen Mieter ist keine E-Mail-Adresse hinterlegt, trag sie bitte in der E-Mail ein. ')+h); showBackupHinweis(); zeigeFertigMoment(); }
+async function sharePdfAktiv(){ const v=_versandPdf(); if(!v) return; const m=_versandMail(v.sel);
+  const fehler=await teilen([new File([v.doc.output('blob')],v.name,{type:'application/pdf'})],m.betreff,m.text); _versandStatus(esc(fehler||'Weitergegeben.')); if(!fehler){ showBackupHinweis(); zeigeFertigMoment(); } }
+async function versandKopieren(was){ const sel=abrechnungMV()[ui.activeMieter]; if(!sel) return; const t=_versandMail(sel)[was];
+  _versandStatus(await textKopieren(t)?(was==='an'?'E-Mail-Adresse kopiert.':'Text kopiert. Du kannst ihn jetzt in deine E-Mail einfügen.'):'Das Kopieren hat nicht geklappt. Markiere den Text bitte von Hand:<br><span style="white-space:pre-wrap">'+esc(t)+'</span>'); }
 function exportAllTenantPdfs(){ if(!ensurePdfLib())return; if(!pdfStandOk())return; const list=abrechnungMV(); list.forEach(sel=> buildTenantPdf(sel).save("Abrechnung-"+pdfSafeName(sel.m.mieter)+"-"+pdfSafeName(sel.e.name)+".pdf")); if(list.length){ showBackupHinweis(); zeigeFertigMoment(); } } /* US-76: Backup-Hinweis nach Export; UX-Review 2026-07-15 (Kano): einmaliger "Fertig!"-Moment */
 function exportOwnerOverviewPdf(){
   if(!ensurePdfLib())return; if(!pdfStandOk())return;
