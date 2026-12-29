@@ -45,10 +45,16 @@
           "bis": "2025-12-31",
           "laeuft": true,
           "vmonat": 120,
+          "vorausAb": [
+            {
+              "ab": "2025-07",
+              "betrag": 130
+            }
+          ],
           "vmonate": 12,
-          "vjahr": 1440,
+          "vjahr": 1500,
           "einmal": 0,
-          "voraus": 1440,
+          "voraus": 1500,
           "grundmiete": 580,
           "stellAnzahl": 0,
           "stellPreis": 45,

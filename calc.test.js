@@ -1740,12 +1740,12 @@ test("Golden-Master: Lindenhof-Abrechnung bleibt stabil (US-115)", () => {
     }))
   };
   const erwartet = {
-    summeAnteil: 14064.34, summeVoraus: 6820, summeSaldo: 7244.34,
+    summeAnteil: 14064.34, summeVoraus: 6880, summeSaldo: 7184.34, // US-64: Yilmaz ab Juli 130 statt 120 € (+60 € Vorauszahlung)
     einheiten: [
       { name: "EG links", unitShare: 3508.86, leerstandBetrag: 0, mv: [
         { mieter: "Familie Brandt", gewerblich: false, netto: 3508.86, ust: 0, brutto: 3443.11, saldo: 1643.11 } ] },
       { name: "EG rechts", unitShare: 2679.44, leerstandBetrag: 0, mv: [
-        { mieter: "Frau Yilmaz", gewerblich: false, netto: 2679.45, ust: 0, brutto: 2629.48, saldo: 1189.48 } ] },
+        { mieter: "Frau Yilmaz", gewerblich: false, netto: 2679.45, ust: 0, brutto: 2629.48, saldo: 1129.48 } ] },
       { name: "1. OG", unitShare: 4337.2, leerstandBetrag: 356.49, mv: [
         { mieter: "Herr Novak", gewerblich: false, netto: 2887.5, ust: 0, brutto: 2834, saldo: 1474 },
         { mieter: "Familie Schäfer", gewerblich: false, netto: 1093.21, ust: 0, brutto: 1072.95, saldo: 532.95 } ] },
@@ -1766,6 +1766,7 @@ test("US-115: Lindenhof-Fixture deckt die abrechnungsrelevanten Pfade ab", () =>
   assert.ok(d.einheiten.length >= 3, "mehrere Einheiten");
   assert.ok(mvs.some(m => m.gewerblich), "mindestens ein gewerblicher Mieter (USt-Pfad)");
   assert.ok(d.einheiten.some(e => (e.mv || []).length > 1), "Mieterwechsel/unterjähriges Mietverhältnis");
+  assert.ok(mvs.some(m => calc.nkVorausListe(m).length), "Vorauszahlung ändert sich im Jahr (US-64)");
   const heiz = d.kosten.filter(k => k.typ === "heizung");
   assert.ok(heiz.some(k => calc.nkHeizSplitAktiv(k, d.einheiten)), "Heizblock mit aktivem Grund-/Verbrauchs-Split");
   assert.ok(heiz.some(k => (+k.gesamtmenge || 0) > 0), "Verbrauchsposition mit Techem-Import-Gesamtmenge (nkVerbrauchGesamt-Pfad)");
@@ -1774,6 +1775,29 @@ test("US-115: Lindenhof-Fixture deckt die abrechnungsrelevanten Pfade ab", () =>
   /* US-142: Es gibt Positionen, die mit einfachem Runden nicht aufgingen – sonst prüfte der Golden-Master die Restcents nicht. */
   const c = n => Math.round(n * 100), K = calc.nkExpandHeizSplit(d.kosten, d.einheiten);
   assert.ok(K.some(k => { const ex = d.einheiten.map(e => k.betrag * calc.nkFaktorFuer(e, k, d.einheiten)); return Math.abs(ex.reduce((a, x) => a + x, 0) - k.betrag) < 1e-6 && ex.reduce((a, x) => a + c(x), 0) !== c(k.betrag); }), "Restcent-Pfad (US-142)");
+});
+
+test("Vorauszahlung ändert sich ab einem Monat (US-64)", () => {
+  const O={von:"2025-01-01",bis:"2025-12-31"}, M=x=>Object.assign({mieter:"M",von:"2025-01-01",bis:"2025-12-31",vmonat:150,vmonate:12,voraus:1800,einmal:0,grundmiete:800},x);
+  assert.equal(calc.nkVorausSumme(M(),O),1800); assert.equal(calc.nkMonatNK(M(),"2025-07"),150); // ohne Änderung wie bisher
+  const m=calc.nkVorausAendern(M(),[{ab:"2025-10",betrag:200},{ab:"2025-07",betrag:180}],O);
+  assert.deepEqual([m.voraus,m.vjahr,m.vmonate],[6*150+3*180+3*200,2040,12]); assert.deepEqual(m.vorausAb.map(a=>a.ab),["2025-07","2025-10"]);
+  assert.deepEqual(["2025-06","2025-07","2025-10"].map(k=>calc.nkMonatNK(m,k)),[150,180,200]); assert.equal(calc.nkMonatNK(m),200);
+  assert.equal(calc.nkVorausSumme(Object.assign({},m,{einmal:100}),O),2140); // Einmalzahlung zählt weiter mit
+  assert.equal(calc.nkVorausSumme(Object.assign({},m,{bis:"2025-08-31",laeuft:false}),O),6*150+2*180); // Auszug
+  assert.equal(calc.nkVorausSumme(Object.assign({},m,{von:"2025-08-15"}),O),2*180+3*200); // Einzug nach der ersten Änderung
+  assert.equal(calc.nkMieterAbrechnung({id:1,name:"E",flaeche:1,mv:[m]},m,[],O,[{id:1,name:"E",flaeche:1,mv:[m]}]).vorauszahlung,2040);
+  assert.equal(calc.nkMietrueckstand(m,"2025-12-31",O.von,O.bis),12*800+2040);
+  // Änderung auf 0 und von 0
+  assert.equal(calc.nkVorausAendern(M(),[{ab:"2025-07",betrag:0}],O).voraus,900); assert.equal(calc.nkVorausAendern(M({vmonat:0,voraus:0}),[{ab:"2025-07",betrag:50}],O).voraus,300);
+  // rückwirkend: eingefrorenes Soll wandert mit, Gezahltes bleibt
+  const r=calc.nkVorausAendern(M({erhalten:{"2025-06":950,"2025-07":950},sollSnap:{"2025-06":950,"2025-07":950},bezahlt:{"2025-08":true}}),[{ab:"2025-07",betrag:180}],O);
+  assert.deepEqual([r.sollSnap,r.erhalten],[{"2025-06":950,"2025-07":980},{"2025-06":950,"2025-07":950,"2025-08":950}]);
+  const z=calc.nkVorausAendern(r,[],O); assert.deepEqual([z.voraus,"vorausAb" in z,z.sollSnap["2025-07"]],[1800,false,950]); // Löschen stellt alles zurück
+  // Folgejahr beginnt mit dem zuletzt gültigen Betrag
+  const neu=calc.nkVorjahrUebernehmen({objekt:O,einheiten:[{id:1,name:"E",mv:[m]}],kosten:[],zahlung:{}}).einheiten[0].mv[0];
+  assert.deepEqual([neu.vmonat,neu.voraus,"vorausAb" in neu],[200,2400,false]); assert.equal(m.vmonat,150);
+  assert.equal(calc.nkVorjahrVmonat({einheiten:[{name:"E",mv:[m]}]},"E","M"),200);
 });
 
 test("nkColLetter: Spaltenbuchstabe für Excel-Formeln (US-117)", () => {

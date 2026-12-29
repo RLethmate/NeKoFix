@@ -291,7 +291,7 @@ function renderDoc(){
     '<div class="meta">'+esc(src.objekt.addr)+' · Einheit '+esc(e.name)+' · Mieter: <b>'+esc(m.mieter)+'</b>'+(gew?' (gewerblich, umsatzsteuerpflichtig)':'')+'<br>Abrechnungszeitraum: '+(vjDoc?(fmtDatum(src.objekt.von)+'–'+fmtDatum(src.objekt.bis)):zeitraumText())+' · Mietzeit: '+fmtDatum(m.von)+'–'+fmtDatum(nkMvEnde(m,src.objekt.bis))+(m.laeuft?' (läuft)':'')+' ('+Math.round(za*100)+' % des Zeitraums)</div>'+
     '<div class="headline-box">'+  /* US-62: kompakter Ergebnis-Block (Messdienst-Stil) */
       '<div class="hl-row"><span>Ihr Anteil an den Gesamtkosten</span><span>'+eur(anteil)+'</span></div>'+
-      '<div class="hl-row"><span>Ihre Vorauszahlung</span><span>'+eur(+m.voraus||0)+'</span></div>'+
+      '<div class="hl-row"><span>Ihre Vorauszahlung</span><span>'+eur(nkVorausSumme(m,src.objekt))+'</span></div>'+
       '<div class="hl-row hl-result"><span>'+(saldo>0?'Ihre Nachzahlung':'Ihr Guthaben')+'</span><span>'+eur(Math.abs(saldo))+'</span></div>'+
     '</div>'+
     '<table><thead><tr><th>Kostenart</th><th class="num">Gesamtkosten</th><th class="op-col"></th><th class="num">Gesamteinheiten</th><th class="op-col"></th><th class="num">Preis/Einh.</th><th class="op-col"></th><th class="num">Ihre Einheiten</th><th class="op-col"></th>'+(gew?'<th class="num ust-col">USt.</th>':'')+'<th class="num">'+(gew?'Ihr Anteil (netto)':'Ihr Anteil')+'</th></tr></thead><tbody>'+
@@ -346,7 +346,7 @@ function monatLabel(key){ const p=String(key).split('-'); const n=['Jan','Feb','
 function monatSoll(m, key){
   const snap=m.sollSnap||{};
   if(key in snap) return +snap[key];
-  return nkSollMonat(nkMieteAm(m, key+'-01'), nkMonatNK(m), m.stellAnzahl, m.stellPreis);
+  return nkSollMonat(nkMieteAm(m, key+'-01'), nkMonatNK(m, key), m.stellAnzahl, m.stellPreis);
 }
 function monatErhalten(m, key, soll){
   const erh=m.erhalten||{}, bez=m.bezahlt||{};
@@ -387,7 +387,7 @@ function renderZahlungen(){
       /* US-97: Differenz zum Soll – bei Unterzahlung rot („offener Betrag"), bei Überzahlung blau. */
       const diffBetrag=Math.round((soll-erhalten)*100)/100; /* >0 offen, <0 Überzahlung */
       /* US-77: Zusammensetzung des Solls als Tooltip (im jeweiligen Monat gültige Werte). */
-      const teile=nkSollTeile(nkMieteAm(m, k+'-01'), nkMonatNK(m), m.stellAnzahl, m.stellPreis);
+      const teile=nkSollTeile(nkMieteAm(m, k+'-01'), nkMonatNK(m, k), m.stellAnzahl, m.stellPreis);
       const sollTitle=teile.length? eur(soll)+' = '+teile.map(t=>eur(t.betrag)+' '+t.label).join(' + ') : '';
       const geprueft=(st==='bezahlt'||st==='ueberzahlt');
       const diffHtml = st==='teilweise'
@@ -425,7 +425,7 @@ function updErhalten(ei,mi,key,val){
   const mv0=store.mv(ei,mi); if(mv0.erhaltenVorschlag&&mv0.erhaltenVorschlag[key]) store.setErhaltenVorschlag(ei,mi,key,false); /* manuelle Eingabe bestätigt einen offenen CSV-Vorschlag zugleich (Kano/blaue Ecke) */
   const m=store.mv(ei,mi); const snap=m.sollSnap||{};
   if(!(key in snap)){ /* Soll einfrieren, sobald der Monat voll beglichen ist (bezahlt oder überzahlt) */
-    const soll=nkSollMonat(nkMieteAm(m, key+'-01'), nkMonatNK(m), m.stellAnzahl, m.stellPreis);
+    const soll=nkSollMonat(nkMieteAm(m, key+'-01'), nkMonatNK(m, key), m.stellAnzahl, m.stellPreis);
     if(betrag+0.005>=soll && soll>0) store.setSollSnap(ei,mi,key, soll);
   }
   renderZahlungen();
