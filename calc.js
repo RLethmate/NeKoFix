@@ -653,16 +653,53 @@ function nkMietrueckstand(m, mvBis, pVon, pBis) {
   const snap = m.sollSnap || {}, erh = m.erhalten || {}, bez = m.bezahlt || {};
   let sumSoll = 0, sumErh = 0;
   for (const k of monate) {
-    const soll = (k in snap) ? +snap[k] : nkSollMonat(nkMieteAm(m, k + "-01"), nkMonatNK(m), m.stellAnzahl, m.stellPreis);
+    const soll = (k in snap) ? +snap[k] : nkSollMonat(nkMieteAm(m, k + "-01"), nkMonatNK(m, k), m.stellAnzahl, m.stellPreis);
     sumSoll += soll;
     sumErh += (k in erh) ? +erh[k] : (bez[k] ? soll : 0);
   }
   return Math.max(0, Math.round((sumSoll - sumErh) * 100) / 100);
 }
 /* US-35: monatliche NK-Vorauszahlung eines Mietverhältnisses – Monatsbetrag, sonst aus
-   Jahressumme ÷ Monate gerundet. Reine Funktion (aus view.js nach calc.js verschoben). */
-function nkMonatNK(m) {
+   Jahressumme ÷ Monate gerundet. Reine Funktion (aus view.js nach calc.js verschoben).
+   US-64: mit monat ("JJJJ-MM") der in diesem Monat gültige Betrag, ohne der zuletzt vereinbarte. */
+function nkMonatNK(m, monat) {
+  if (nkVorausListe(m).length) return monat ? nkVorausAm(m, monat) : nkVorausStand(m);
   return (+m.vmonat) || Math.round((+m.voraus || 0) / (m.vmonate || 12));
+}
+/* ---------- US-64: Vorauszahlung ändert sich im Laufe des Jahres ----------
+   m.vmonat gilt ab Beginn, m.vorausAb = [{ab:"JJJJ-MM", betrag}] ab dem jeweiligen Monat. */
+function nkVorausListe(m) {
+  return ((m && m.vorausAb) || []).filter(a => a && /^\d{4}-\d{2}$/.test(a.ab)).slice().sort((a, b) => a.ab.localeCompare(b.ab));
+}
+function nkVorausAm(m, monat) {
+  return nkVorausListe(m).reduce((v, a) => a.ab <= monat ? (+a.betrag || 0) : v, +(m && m.vmonat) || 0);
+}
+function nkVorausStand(m) {
+  const l = nkVorausListe(m); return l.length ? (+l[l.length - 1].betrag || 0) : (+(m && m.vmonat) || 0);
+}
+/* Vorauszahlung im Abrechnungszeitraum. Ohne Änderung gilt wie bisher der gespeicherte Wert. */
+function nkVorausSumme(m, objekt) {
+  const o = objekt || {}, gespeichert = +(m && m.voraus) || 0;
+  if (!nkVorausListe(m).length) return gespeichert;
+  const monate = nkAktiveMonate(m.von, nkMvEnde(m, o.bis), o.von, o.bis);
+  return monate.length ? nkCentRund(monate.reduce((s, k) => s + nkVorausAm(m, k), 0) + (+m.einmal || 0)) : gespeichert;
+}
+/* Änderungen setzen. Eingefrorene Soll-Beträge bezahlter Monate wandern um den Unterschied mit, sonst zeigte ein
+   rückwirkend geänderter Monat weiter das alte Soll und der fehlende Rest bliebe unbemerkt. */
+function nkVorausAendern(m, liste, objekt) {
+  const alt = { vmonat: m.vmonat, vorausAb: m.vorausAb }, neu = nkVorausListe({ vorausAb: liste });
+  if (neu.length) m.vorausAb = neu; else delete m.vorausAb;
+  const diff = k => nkVorausAm(m, k) - nkVorausAm(alt, k);
+  Object.keys(m.bezahlt || {}).forEach(k => { /* alte Haken ohne Betrag: Der damals gezahlte Betrag bleibt */
+    if (!m.bezahlt[k] || (m.erhalten && k in m.erhalten) || !diff(k)) return;
+    const soll = (m.sollSnap && k in m.sollSnap) ? +m.sollSnap[k] : nkSollMonat(nkMieteAm(m, k + "-01"), nkVorausAm(alt, k), m.stellAnzahl, m.stellPreis);
+    m.erhalten = Object.assign({}, m.erhalten, { [k]: soll });
+  });
+  Object.keys(m.sollSnap || {}).forEach(k => { if (diff(k)) m.sollSnap[k] = nkCentRund(+m.sollSnap[k] + diff(k)); });
+  const n = nkMvMonate(m, objekt); if (n != null) m.vmonate = n;
+  if (neu.length) m.voraus = nkVorausSumme(m, objekt); else m.voraus = nkVorauszahlungGesamt(m.vmonat, m.vmonate, m.einmal);
+  m.vjahr = m.voraus - (+m.einmal || 0);
+  return m;
 }
 function nkAktiveMonate(mvVon, mvBis, pVon, pBis) {
   const a1 = nkDatum(mvVon), e1 = nkDatum(mvBis), a2 = nkDatum(pVon), e2 = nkDatum(pBis);
@@ -1113,7 +1150,7 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten, verteilung) {
   });
   const betrag = nkMieterBetrag(zeilen, gewerblich); // liest .anteil und .vorsteuer
   const bruttoNachCo2 = nkCentRund(betrag.brutto - co2AbzugAktiv); // US-07: Vermieteranteil entlastet den Mieter (nur wo noch nicht anderweitig verrechnet)
-  const vorauszahlung = nkCentRund(m.voraus);
+  const vorauszahlung = nkCentRund(nkVorausSumme(m, objekt)); // US-64
   return {
     einheit: e.name, mieter: m.mieter, gewerblich: gewerblich,
     von: m.von, bis: mvBis, zeitanteil: za, zeilen: zeilen,
@@ -1448,18 +1485,22 @@ function nkVorjahrUebernehmen(src) {
   const einheiten = (s.einheiten || []).map(e => {
     const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis > altBis || (m.bis === altBis && m.laeuft !== false));
     const mv = aktive.map(m => {
-      const monat = +m.vmonat || 0;
+      const start = String(objekt.von || "").slice(0, 7), monat = nkVorausAm(m, start), ab = nkVorausListe(m).filter(a => a.ab > start); // US-64
       const von = m.von > objekt.von ? m.von : objekt.von;
       const bis = !m.laeuft && m.bis > altBis && m.bis < objekt.bis ? m.bis : objekt.bis;
       const monate = von === objekt.von && bis === objekt.bis ? 12 : nkAktiveMonate(von, bis, objekt.von, objekt.bis).length;
-      return Object.assign({}, m, {
-        von: von, bis: bis,
+      const neu = Object.assign({}, m, {
+        von: von, bis: bis, vmonat: m.vmonat == null ? m.vmonat : monat,
         vmonate: monate, vjahr: monat * monate, voraus: monat * monate,
         bezahlt: nkMonatMapFuerZeitraum(m.bezahlt, objekt.von, objekt.bis),
         erhalten: nkMonatMapFuerZeitraum(m.erhalten, objekt.von, objekt.bis),
         sollSnap: nkMonatMapFuerZeitraum(m.sollSnap, objekt.von, objekt.bis),
         vorjahr: true
       });
+      if (m.vmonat == null) delete neu.vmonat;
+      delete neu.vorausAb;
+      if (ab.length) { neu.vorausAb = ab; neu.voraus = nkVorausSumme(Object.assign({}, neu, { einmal: 0 }), objekt); neu.vjahr = neu.voraus; }
+      return neu;
     });
     return Object.assign({}, e, { mv, vorjahr: true });
   });
@@ -2026,7 +2067,7 @@ function nkVorjahrVmonat(snap, einheitName, mieterName) {
   if (!e || !e.mv || !e.mv.length) return null;
   const mk = nkNormName(mieterName);
   const m = (mk && e.mv.find(x => nkNormName(x && x.mieter) === mk)) || e.mv[0];
-  return (m && m.vmonat != null) ? (+m.vmonat || 0) : null;
+  return (m && m.vmonat != null) ? nkVorausStand(m) : null;
 }
 
 /* US-59: Mietverhältnis im Vorjahr über Einheit-Name und Position (Index). null, wenn nichts passt.
@@ -3602,7 +3643,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkSollMonat,
     nkSollTeile,
     nkMietrueckstand,
-    nkMonatNK,
+    nkMonatNK, nkVorausListe, nkVorausAm, nkVorausStand, nkVorausSumme, nkVorausAendern,
     nkAktiveMonate,
     nkBaldFaellig,
     nkPlausibilitaet,

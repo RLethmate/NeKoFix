@@ -93,6 +93,7 @@ const store = {
   // Mietverhältnisse
   removeMv(ei,mi){ const mv=state.einheiten[ei].mv; if(mv.length>1){ this._verweiseLoesen('mieter', mv[mi].id); mv.splice(mi,1); commit(); } },
   setMvFeld(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=val; commit(); },
+  setVorausAb(ei,mi,liste){ nkVorausAendern(state.einheiten[ei].mv[mi], liste, state.objekt); commit(); }, /* US-64 */
   setMvNum(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=+val; commit(); },
   setVertragFeld(ei,mi,field,val,num){ state.einheiten[ei].mv[mi][field]= num?(+val):val; commit(); },
   setBezahlt(ei,mi,key,checked){ const m=state.einheiten[ei].mv[mi]; if(!m.bezahlt)m.bezahlt={}; m.bezahlt[key]=checked; commit(); },

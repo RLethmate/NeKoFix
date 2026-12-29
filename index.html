@@ -540,6 +540,9 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   .dd-footer .sonstige-input{flex:1 1 100%;min-width:0;}
   .op-col{text-align:center;color:var(--muted);font-weight:600;padding:0 2px;width:1%;white-space:nowrap;}
   #tbl_voraus td:last-child{max-width:170px;}
+  #tbl_voraus .voraus-ab td{border-top:0;padding-top:0;} #tbl_voraus .voraus-ab select{width:auto;}
+  #tbl_voraus tr:has(+ .voraus-ab) td,#tbl_voraus tr:has(+ .voraus-fuss) td{border-bottom:0;}
+  #tbl_voraus .voraus-fuss td{max-width:none;padding-top:0;font-size:var(--fs-s);} #tbl_voraus .voraus-fuss span{margin-right:16px;}
   #tbl_voraus textarea.notiz-cell{resize:vertical;width:100%;max-width:100%;min-width:90px;min-height:38px;height:38px;box-sizing:border-box;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;vertical-align:middle;}
   /* US-89/Aufräumen: Drag-Griff links in der Kostenzeile (× bleibt rechts, klar getrennt) */
   .bez-wrap{display:flex;align-items:center;gap:4px;}
