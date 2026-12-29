@@ -443,7 +443,7 @@ test("Objektabrechnung: Summe inkl. Leerstand, Leerstandanteil (US-32)", () => {
   // OG: ~halbes Jahr belegt → Leerstand ~0,5, Leerstandbetrag ~ 500 × 0,5
   const og = ab.einheiten[1];
   assert.ok(og.leerstandZeitanteil > 0.4 && og.leerstandZeitanteil < 0.6);
-  assert.ok(Math.abs(og.leerstandBetrag - og.unitShare * og.leerstandZeitanteil) < 1e-9);
+  assert.ok(Math.abs(og.leerstandBetrag - og.unitShare * og.leerstandZeitanteil) < 0.01); // US-142: Leerstand in ganzen Cent
   assert.ok(Math.abs(ab.summeSaldo - (ab.summeAnteil - ab.summeVoraus)) < 1e-9);
 });
 
@@ -977,11 +977,12 @@ test("Verbrauch: Messdienst-Abnahmebeispiel (Einheit EG) trifft centgenau", () =
     { bez: "Gerätewartung KW", betrag: 105.63, schluessel: "verbrauch", verbrauch: vb(eg.kw, total.kw) },
     { bez: "Verbrauchserfassung KW", betrag: 137.61, schluessel: "verbrauch", verbrauch: vb(eg.kw, total.kw) }
   ];
+  /* Techem rechnet mit gerundetem Einzelpreis (137,70); exakt sind es 137,7057, seit US-142 also 137,71. Toleranz daher 1 Cent. */
   const erwartet = [1928.92, 137.70, 159.95, 155.47, 23.99, 31.25];
   const o = { von: "2024-05-01", bis: "2025-04-30" };
   const m = { mieter: "EG", von: "2024-05-01", bis: "2025-04-30", voraus: 0 };
   const ab = calc.nkMieterAbrechnung(E[0], m, K, o, E);
-  ab.zeilen.forEach((z, i) => assert.ok(Math.abs(z.anteil - erwartet[i]) < 0.01, z.bez + ": " + z.anteil.toFixed(2) + " ≠ " + erwartet[i]));
+  ab.zeilen.forEach((z, i) => assert.ok(Math.abs(z.anteil - erwartet[i]) < 0.0101, z.bez + ": " + z.anteil.toFixed(2) + " ≠ " + erwartet[i]));
 });
 
 /* ---------- Indexmiete (US-68, § 557b) ---------- */
@@ -1727,7 +1728,9 @@ test("nkVorjahrHeizblock: Heizblock über Bezeichnung", () => {
    Pfad, s. nkVerbrauchGesamt) – bewusst höher als die Summe der vier erfassten Einzelverbräuche
    (46000), wie es bei einem Hauptzähler ggü. den Wohnungszählern real vorkommt. Dadurch verteilt
    der Verbrauchs-Split nur noch 46000/48000 statt 100 % des Blocks – die neuen `erwartet`-Werte
-   sind niedriger als zuvor. */
+   sind niedriger als zuvor.
+   2026-12-29 (US-142): centgenaue Verteilung. Jede Kostenposition geht auf den Cent auf, Endsummen sind die Summe der
+   gedruckten Zeilen. Dadurch verschieben sich Mieterbeträge um höchstens 2 Cent; Verteilungsregeln sind unverändert. */
 test("Golden-Master: Lindenhof-Abrechnung bleibt stabil (US-115)", () => {
   const d = require("./lindenhof-2025.fixture.json");
   const r2 = n => Math.round((+n || 0) * 100) / 100;
@@ -1740,17 +1743,17 @@ test("Golden-Master: Lindenhof-Abrechnung bleibt stabil (US-115)", () => {
     }))
   };
   const erwartet = {
-    summeAnteil: 14064.36, summeVoraus: 6820, summeSaldo: 7244.36,
+    summeAnteil: 14064.34, summeVoraus: 6820, summeSaldo: 7244.34,
     einheiten: [
       { name: "EG links", unitShare: 3508.86, leerstandBetrag: 0, mv: [
         { mieter: "Familie Brandt", gewerblich: false, netto: 3508.86, ust: 0, brutto: 3443.11, saldo: 1643.11 } ] },
       { name: "EG rechts", unitShare: 2679.44, leerstandBetrag: 0, mv: [
-        { mieter: "Frau Yilmaz", gewerblich: false, netto: 2679.44, ust: 0, brutto: 2629.47, saldo: 1189.47 } ] },
-      { name: "1. OG", unitShare: 4337.2, leerstandBetrag: 356.48, mv: [
-        { mieter: "Herr Novak", gewerblich: false, netto: 2887.51, ust: 0, brutto: 2834.01, saldo: 1474.01 },
-        { mieter: "Familie Schäfer", gewerblich: false, netto: 1093.21, ust: 0, brutto: 1072.96, saldo: 532.96 } ] },
+        { mieter: "Frau Yilmaz", gewerblich: false, netto: 2679.45, ust: 0, brutto: 2629.48, saldo: 1189.48 } ] },
+      { name: "1. OG", unitShare: 4337.2, leerstandBetrag: 356.49, mv: [
+        { mieter: "Herr Novak", gewerblich: false, netto: 2887.5, ust: 0, brutto: 2834, saldo: 1474 },
+        { mieter: "Familie Schäfer", gewerblich: false, netto: 1093.21, ust: 0, brutto: 1072.95, saldo: 532.95 } ] },
       { name: "DG", unitShare: 3569.74, leerstandBetrag: 0, mv: [
-        { mieter: "Herr Petersen", gewerblich: true, netto: 3185.28, ust: 605.2, brutto: 3728.33, saldo: 2048.33 } ] }
+        { mieter: "Herr Petersen", gewerblich: true, netto: 3185.27, ust: 605.2, brutto: 3728.31, saldo: 2048.31 } ] }
     ]
   };
   assert.deepEqual(snap, erwartet);
@@ -1771,6 +1774,9 @@ test("US-115: Lindenhof-Fixture deckt die abrechnungsrelevanten Pfade ab", () =>
   assert.ok(heiz.some(k => (+k.gesamtmenge || 0) > 0), "Verbrauchsposition mit Techem-Import-Gesamtmenge (nkVerbrauchGesamt-Pfad)");
   const saetze = new Set(d.kosten.map(k => +k.vorsteuer || 0));
   [0, 7, 19].forEach(s => assert.ok(saetze.has(s), "Vorsteuersatz " + s + " % in den Kosten vertreten"));
+  /* US-142: Es gibt Positionen, die mit einfachem Runden nicht aufgingen – sonst prüfte der Golden-Master die Restcents nicht. */
+  const c = n => Math.round(n * 100), K = calc.nkExpandHeizSplit(d.kosten, d.einheiten);
+  assert.ok(K.some(k => { const ex = d.einheiten.map(e => k.betrag * calc.nkFaktorFuer(e, k, d.einheiten)); return Math.abs(ex.reduce((a, x) => a + x, 0) - k.betrag) < 1e-6 && ex.reduce((a, x) => a + c(x), 0) !== c(k.betrag); }), "Restcent-Pfad (US-142)");
 });
 
 test("nkColLetter: Spaltenbuchstabe für Excel-Formeln (US-117)", () => {
@@ -3205,4 +3211,55 @@ test("US-173: Sicherungshinweis nennt nur Objekte ohne aktuelle Datei", () => {
   assert.deepEqual(f({ stand: { am: alt, sig: "1" } }), []);
   assert.deepEqual(f({ stand: { am: neu, sig: "0" } }), []);
   assert.deepEqual(f({ stand: { am: alt, sig: "0" } }), [{ name: "A", nie: false }]);
+});
+
+/* ---------- US-142: centgenaue Verteilung ---------- */
+const c142 = n => Math.round((+n || 0) * 100);
+test("US-142: Restcents nach größtem Rest, bei Gleichstand nach Reihenfolge", () => {
+  assert.deepEqual(calc.nkRestcents([33.4, 33.3, 33.3], 100), [34, 33, 33]);
+  assert.deepEqual(calc.nkRestcents([10000 / 3, 10000 / 3, 10000 / 3], 10000), [3334, 3333, 3333]);
+  assert.deepEqual(calc.nkRestcents([0, 50.5, 49.5], 100), [0, 51, 49]);
+  assert.deepEqual(calc.nkRestcents([-33.4, -33.3, -33.3], -100), [-34, -33, -33]);
+  assert.deepEqual(calc.nkRestcents([], 0), []);
+  assert.equal(calc.nkCentRund(1.005), 1.01); assert.equal(calc.nkCentRund(-1.005), -1.01);
+});
+test("US-142: Drei gleiche Wohnungen teilen 100 € auf 33,34 / 33,33 / 33,33", () => {
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, E = [1, 2, 3].map(id => ({ id, name: "W" + id, flaeche: 50, personen: 1, mv: [{ id: id + 10, mieter: "M" + id, von: o.von, bis: o.bis }] }));
+  const ab = calc.nkObjektAbrechnung(E, [{ bez: "Müll", betrag: 100, schluessel: "einheit" }], o);
+  assert.deepEqual(ab.einheiten.map(e => e.mietverhaeltnisse[0].brutto), [33.34, 33.33, 33.33]); assert.equal(ab.summeAnteil, 100);
+  assert.equal(calc.nkMieterAbrechnung(E[0], E[0].mv[0], [{ bez: "Müll", betrag: 100, schluessel: "einheit" }], o, E).brutto, 33.34); // Einzelabruf (PDF) = Gesamtabruf
+});
+test("US-142: 400 Zufallsobjekte – jede Kostenart geht auf, jede Abrechnung ist nachrechenbar", () => {
+  let z = 4711; const rnd = n => { z = (z * 1103515245 + 12345) % 2147483648; return z % n; };
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, schl = ["flaeche", "beheizt", "person", "einheit", "verbrauch", "direkt"];
+  for (let t = 0; t < 400; t++) {
+    const E = Array.from({ length: 1 + rnd(7) }, (_, i) => { const id = i + 1, mm = 2 + rnd(9), tag = n => "2025-" + String(n).padStart(2, "0") + "-01", ende = calc.nkDatum(tag(mm)); ende.setUTCDate(0);
+      const mv = [[{ von: o.von, laeuft: true }], [{ von: o.von, bis: ende.toISOString().slice(0, 10) }, { von: tag(mm), bis: o.bis }], [{ von: tag(mm), bis: o.bis }], []][rnd(4)];
+      return { id, name: "W" + id, flaeche: 20 + rnd(9000) / 100, personen: 1 + rnd(4), mv: mv.map((m, j) => Object.assign({ id: id * 10 + j, mieter: "M", gewerblich: rnd(5) === 0, voraus: rnd(200000) / 100 }, m)) }; });
+    const K = Array.from({ length: 1 + rnd(8) }, (_, i) => { const heiz = rnd(4) === 0, vb = {}; E.forEach(e => { vb[e.id] = 1 + rnd(5000); });
+      return { id: i, bez: "K" + i, betrag: (rnd(10) === 0 ? -1 : 1) * rnd(900000) / 100, schluessel: schl[rnd(6)], direktEinheit: E[rnd(E.length)].id, vorsteuer: [0, 7, 19][rnd(3)], verbrauch: vb, typ: heiz ? "heizung" : undefined, energieart: heiz ? "gas" : undefined, co2Kosten: heiz ? rnd(20000) / 100 : 0, co2Kg: heiz ? rnd(9000) : 0 }; });
+    const X = calc.nkExpandHeizSplit(K, E), V = calc.nkCentVerteilung(X, E, o);
+    X.forEach((k, i) => { assert.equal(V[i].mv.flat().concat(V[i].leer).reduce((s, x) => s + c142(x), 0), c142(k.betrag), "Objekt " + t + ", " + k.bez);
+      V[i].mv.forEach((l, ei) => l.forEach((x, mi) => { const m = E[ei].mv[mi], ex = k.betrag * calc.nkFaktorFuer(E[ei], k, E) * calc.nkZeitanteil(m.von, calc.nkMvEnde(m, o.bis), o.von, o.bis); assert.ok(Math.abs(x - ex) < 0.01 + 1e-6, "höchstens 1 Cent neben dem exakten Anteil"); })); });
+    assert.equal(X.reduce((s, k) => s + c142(k.betrag), 0), K.reduce((s, k) => s + c142(k.betrag), 0));
+    const ab = calc.nkObjektAbrechnung(E, K, o); let brutto = 0;
+    ab.einheiten.forEach((e, ei) => { brutto += c142(e.leerstandBetrag); e.mietverhaeltnisse.forEach((m, mi) => { brutto += c142(m.brutto);
+      assert.equal(m.zeilen.reduce((s, x) => s + c142(x.wert), 0), c142(m.netto), "Zeilen = Zwischensumme"); assert.equal(c142(m.netto) + c142(m.ust), c142(m.bruttoVorCo2)); assert.equal(c142(m.bruttoVorCo2) - c142(m.co2.abzug), c142(m.brutto)); assert.equal(c142(m.brutto) - c142(m.vorauszahlung), c142(m.saldo));
+      const einzeln = calc.nkMieterAbrechnung(E[ei], E[ei].mv[mi], K, o, E); assert.equal(einzeln.saldo, m.saldo, "PDF = Übersicht"); }); });
+    assert.equal(brutto, c142(ab.summeAnteil));
+  }
+});
+test("US-142: Hauptzähler größer als Wohnungszähler – der Rest wird niemandem zugeschlagen", () => {
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, E = [1, 2].map(id => ({ id, name: "W" + id, flaeche: 50, mv: [{ mieter: "M" + id, von: o.von, bis: o.bis }] }));
+  const V = calc.nkCentVerteilung([{ bez: "Wasser", betrag: 100, schluessel: "verbrauch", verbrauch: { 1: 30, 2: 30 }, gesamtmenge: 90 }], E, o)[0];
+  assert.deepEqual(V.mv, [[33.34], [33.33]]); assert.deepEqual(V.leer, [0, 0]);
+});
+test("US-142: Unmögliche Daten werden abgelehnt und als Fehler gemeldet", () => {
+  ["2025-02-31", "2025-13-01", "2025-02-29", "2025-04-31", "2025-00-10"].forEach(d => assert.equal(calc.nkDatum(d), null, d));
+  assert.ok(calc.nkDatum("2024-02-29") && calc.nkDatum("2025-12-31"));
+  const p = calc.nkPlausibilitaet({ objekt: { von: "2025-01-01", bis: "2025-12-31" }, einheiten: [{ id: 1, name: "EG", flaeche: 50, mv: [{ mieter: "Beispiel", von: "2025-02-31", bis: "2025-12-31" }] }], kosten: [], zahlung: {} });
+  assert.ok(p.punkte.some(x => x.level === "fehler" && /Beispiel.*2025-02-31 gibt es nicht/.test(x.text)));
+});
+test("US-142: Beträge lesen", () => {
+  [["1234.56", 1234.56], ["1.234,56", 1234.56], ["1234,56", 1234.56], ["1.234", 1234], ["-12,50", -12.5]].forEach(([t, w]) => assert.equal(calc.nkParseBetrag(t), w, t));
 });

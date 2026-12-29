@@ -68,14 +68,14 @@ async function exportExcel(){
       const hatAus=Array.isArray(part.ausgeschlossen)&&part.ausgeschlossen.length>0;
       const formelBar=(!hatAus)&&(schl in einCol || schl==="einheit");
       let betragF="Kosten!C"+kr; /* Betrag verweist auf „Kosten" (Split anteilig) */
-      if(part._split==="grund") betragF="Kosten!C"+kr+"*"+nkHeizGrundProzent(k)+"/100";
-      else if(part._split==="verbrauch") betragF="Kosten!C"+kr+"*"+(100-nkHeizGrundProzent(k))+"/100";
+      if(part._split==="grund") betragF="ROUND(Kosten!C"+kr+"*"+nkHeizGrundProzent(k)+"/100,2)";
+      else if(part._split==="verbrauch") betragF="Kosten!C"+kr+"-ROUND(Kosten!C"+kr+"*"+nkHeizGrundProzent(k)+"/100,2)";
       verAoa.push([String(part.bez||""), String(schl||""), null].concat(E.map(()=>null)).concat([null]));
       verForm.push({r:vr,c:2,f:betragF,v:betrag});
       let zsum=0;
       for(let j=0;j<n;j++){ const c=3+j;
         const faktor=(typeof nkFaktorFuer==="function")?nkFaktorFuer(E[j],part,E):0;
-        const val=Math.round(betrag*faktor*100)/100; zsum+=val;
+        const val=Math.round(betrag*faktor*100)/100; zsum+=formelBar?betrag*faktor:val;
         if(formelBar){ const f=(schl==="einheit")?("C"+rr+"/"+n):("C"+rr+"*"+OE+"!"+einCol[schl]+(j+2)+"/"+OE+"!"+einTot[schl]); verForm.push({r:vr,c:c,f:f,v:val}); }
         else verAoa[verAoa.length-1][c]=val;
       }
@@ -98,7 +98,7 @@ async function exportExcel(){
         er0++; const rr=er0+1;
         ergAoa.push([null, String(m.mieter||""), m.gewerblich?"ja":"nein", r2(m.netto), r2(m.ust), r2(m.brutto), r2(m.vorauszahlung), null]);
         ergForm.push({r:er0,c:0,t:'s',f:OE+"!A"+oeRow,v:String(er.name||"")}); /* Einheit-Name aus „Objekt & Einheiten" */
-        if(m.gewerblich) ergForm.push({r:er0,c:4,f:"D"+rr+"*0.19",v:r2(m.ust)}); /* USt = 19 % Netto */
+        if(m.gewerblich) ergForm.push({r:er0,c:4,f:"ROUND(D"+rr+"*0.19,2)",v:r2(m.ust)}); /* USt = 19 % Netto */
         ergForm.push({r:er0,c:7,f:"F"+rr+"-G"+rr,v:r2(m.saldo)}); /* Saldo = Brutto − Vorauszahlung */
       });
       if(er.leerstandZeitanteil>0.0001){ er0++; ergAoa.push([String(er.name||""), "Leerstand (Vermieter)", "", "", "", r2(er.leerstandBetrag), "", ""]); }
@@ -107,7 +107,7 @@ async function exportExcel(){
     ergAoa.push(["Summe","","","","", r2(ab.summeAnteil), r2(ab.summeVoraus), null]);
     ergForm.push({r:er0,c:7,f:"F"+sr+"-G"+sr,v:r2(ab.summeSaldo)});
     ergAoa.push([]);
-    ergAoa.push(["Hinweis","Netto/Brutto inkl. Zeitanteil und CO2-Abzug (US-07); USt-Spalte = 19 % vom Netto (nur gewerblich); Saldo = Brutto − Vorauszahlung."]);
+    ergAoa.push(["Hinweis","Netto/Brutto inkl. Zeitanteil und CO2-Abzug (US-07); USt-Spalte = 19 % vom Netto (nur gewerblich); Saldo = Brutto − Vorauszahlung. Restcents sind so verteilt, dass alle Anteile zusammen die Gesamtkosten ergeben; der Reiter „Nebenkosten-Saldo“ zeigt die ungerundete Verteilung je Einheit."]);
   }
   XL.utils.book_append_sheet(wb, mkSheet(ergAoa, ergForm), "Abrechnung");
 

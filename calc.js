@@ -306,7 +306,7 @@ function nkExpandHeizSplit(kosten, einheiten) {
   (kosten || []).forEach(k => {
     if (!nkHeizSplitAktiv(k, einheiten)) { out.push(k); return; }
     const g = nkHeizGrundProzent(k), gf = g / 100, vf = 1 - gf;
-    const betrag = +k.betrag || 0, grundBetrag = betrag * gf;
+    const betrag = +k.betrag || 0, grundBetrag = nkCentRund(betrag * gf); // US-142: beide Teile in ganzen Cent, Summe bleibt der Betrag
     const teil = (suffix, frac, schluessel, neuBetrag) => Object.assign({}, k, {
       _split: suffix,
       bez: k.bez + (suffix === "grund" ? " – Grundkosten (" + g + " %)" : " – Verbrauch (" + (100 - g) + " %)"),
@@ -361,6 +361,42 @@ function nkAusschlussNamen(k, einheiten) {
   const aus = (k && k.ausgeschlossen) || [];
   if (!aus.length) return [];
   return (einheiten || []).filter(e => aus.indexOf(e.id) >= 0).map(e => e.name);
+}
+
+/* US-142: kaufmännisch auf ganze Cent; die winzige Korrektur gleicht Rechenungenauigkeiten wie 1,005 → 1,00499… aus. */
+function nkCentRund(n) { const v = (+n || 0) * 100; return (Math.sign(v) * Math.round(Math.abs(v) + 1e-6)) / 100 || 0; }
+/* US-142: Größte-Reste-Verfahren. Verteilt zielCent auf die exakten Cent-Werte: erst abrunden, dann bekommen die größten
+   Reste je einen Cent. Bei gleichem Rest gewinnt die frühere Stelle. Wer nichts zu tragen hat (0), bekommt keinen Restcent. */
+function nkRestcents(exakt, zielCent) {
+  const w = exakt.map(x => Math.round((+x || 0) * 1e6) / 1e6), aus = w.map(Math.floor);
+  let rest = zielCent - aus.reduce((s, x) => s + x, 0);
+  const rang = w.map((x, i) => ({ i: i, r: Math.round((x - aus[i]) * 1e6), aktiv: x !== 0 })).filter(x => x.aktiv).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (let n = 0; rest > 0 && rang.length; n++, rest--) aus[rang[n % rang.length].i]++;
+  return aus;
+}
+/* US-142: centgenaue Verteilung jeder Kostenposition auf alle Mietverhältnisse und den Leerstand (Vermieter).
+   K = Positionen NACH nkExpandHeizSplit. Liefert je Position { mv: [je Einheit][je Mietverhältnis] in €, leer: [je Einheit] in € }.
+   Reihenfolge bei gleichem Rest: Einheiten wie erfasst, darin die Mietverhältnisse, zuletzt der Leerstand.
+   Ziel ist der Betrag der Position. Geht rechnerisch nicht alles auf (Hauptzähler größer als die Summe der Wohnungszähler,
+   überschneidende Mietzeiten, eigener Heizzeitraum), ist es die auf Cent gerundete Summe der exakten Anteile. */
+function nkCentVerteilung(K, einheiten, objekt) {
+  const o = objekt || {}, E = einheiten || [];
+  return (K || []).map(k => {
+    const gesamt = +k.betrag || 0, exakt = [], orte = [], leere = [];
+    E.forEach((e, ei) => {
+      const voll = gesamt * nkFaktorFuer(e, k, E) * 100; let belegt = 0;
+      (e.mv || []).forEach((m, mi) => {
+        const bis = nkMvEnde(m, o.bis), za = nkZeitanteil(m.von, bis, o.von, o.bis); belegt += za;
+        exakt.push(voll * ((k.von && k.bis) ? nkZeitanteil(m.von, bis, k.von, k.bis) : za)); orte.push([ei, mi]);
+      });
+      leere.push([ei, voll * Math.max(0, 1 - belegt)]);
+    });
+    leere.forEach(l => { exakt.push(l[1]); orte.push([l[0], -1]); });
+    const summe = exakt.reduce((s, x) => s + x, 0), ziel = Math.round(nkCentRund(Math.abs(summe / 100 - gesamt) < 1e-6 ? gesamt : summe / 100) * 100);
+    const cent = nkRestcents(exakt, ziel), aus = { mv: E.map(() => []), leer: E.map(() => 0) };
+    orte.forEach((p, i) => { if (p[1] < 0) aus.leer[p[0]] = cent[i] / 100; else aus.mv[p[0]][p[1]] = cent[i] / 100; });
+    return aus;
+  });
 }
 
 function nkAnteilOf(e, kosten, einheiten) {
@@ -433,7 +469,7 @@ function nkVorschlagVorsteuer(bez) {
    summieren, am Ende einheitlich 19 % aufschlagen. items: [{anteil, vorsteuer}]. */
 function nkMieterBetrag(items, gewerblich) {
   if (!gewerblich) {
-    const b = (items || []).reduce((s, i) => s + (+i.anteil || 0), 0);
+    const b = nkCentRund((items || []).reduce((s, i) => s + (+i.anteil || 0), 0));
     return { netto: b, ust: 0, brutto: b, gewerblich: false };
   }
   // US-99/US-20: Nebenkosten sind bei umsatzsteueroptierter Gewerbevermietung eine unselbständige
@@ -441,9 +477,10 @@ function nkMieterBetrag(items, gewerblich) {
   // Vorsteuersatz der Eingangskosten (auch 7 %-Positionen wie Wasser und USt-freie wie Grundsteuer).
   // Also: je Position den Netto-Wert bilden (Vorsteuer der Kostenart herausrechnen, da der Vermieter
   // sie zieht) und auf die Netto-Summe 19 % USt aufschlagen. (BGH; Haufe/IVD.)
-  const netto = (items || []).reduce((s, i) => s + nkNetto(i.anteil, i.vorsteuer), 0);
-  const ust = netto * (NK_UST_SATZ / 100);
-  return { netto: netto, ust: ust, brutto: netto + ust, gewerblich: true };
+  // US-142: jede Zeile und die Umsatzsteuer in ganzen Cent, damit die gedruckten Beträge aufgehen.
+  const netto = nkCentRund((items || []).reduce((s, i) => s + nkCentRund(nkNetto(i.anteil, i.vorsteuer)), 0));
+  const ust = nkCentRund(netto * (NK_UST_SATZ / 100));
+  return { netto: netto, ust: ust, brutto: nkCentRund(netto + ust), gewerblich: true };
 }
 
 /* Eigentümer-Gesamtübersicht (US-18): je Mieter Anteil, Vorauszahlung, Saldo plus Summen. */
@@ -638,7 +675,8 @@ function nkDatum(s) {
   const p = String(s).split("-");
   if (p.length !== 3) return null;
   const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
-  return isNaN(d.getTime()) ? null : d;
+  /* US-142: Tage, die es nicht gibt (31.02.), ablehnen statt still in den nächsten Monat zu rechnen. */
+  return isNaN(d.getTime()) || d.getUTCMonth() !== +p[1] - 1 || d.getUTCDate() !== +p[2] ? null : d;
 }
 function nkTageInklusive(von, bis) {
   const a = nkDatum(von), b = nkDatum(bis);
@@ -954,6 +992,8 @@ function nkPlausibilitaet(s) {
   if (ohneName) punkte.push({ level: "fehler", text: ohneName + " Mietverhältnis(se) ohne Mieternamen." });
   const nu = K.filter(k => !nkUmlageInfo(k.bez).umlagefaehig);
   if (nu.length) punkte.push({ level: "warn", text: nu.length + " nicht umlagefähige Position(en) enthalten (z. B. „" + nu[0].bez + "“)." });
+  /* US-142: Ein unmögliches Datum ergäbe einen Zeitanteil von 0 – der Anteil fiele unbemerkt dem Vermieter zu. */
+  E.forEach(e => (e.mv || []).forEach(m => { const falsch = [m.von, nkMvEnde(m, O.bis)].filter(d => d && !nkDatum(d)); if (falsch.length) punkte.push({ level: "fehler", text: "Mietverhältnis „" + (m.mieter || "(ohne Name)") + "“: Das Datum " + falsch.join(", ") + " gibt es nicht." }); }));
   let leer = false;
   E.forEach(e => { const z = (e.mv || []).reduce((a, m) => a + nkZeitanteil(m.von, nkMvEnde(m, O.bis), O.von, O.bis), 0); if (z < 0.999) leer = true; });
   if (leer) punkte.push({ level: "warn", text: "Leerstand vorhanden – dieser Anteil trägt der Vermieter." });
@@ -984,12 +1024,17 @@ function nkEsc(s) {
 /* US-32: zentrale, getestete Abrechnung eines einzelnen Mietverhältnisses.
    `t` sind die Objekt-Totals (nkTotals über ALLE Einheiten). Liefert alles, was
    Bildschirm, PDF und Rechenweg brauchen – eine Quelle der Wahrheit. */
-function nkMieterAbrechnung(e, m, kosten, objekt, einheiten) {
+function nkMieterAbrechnung(e, m, kosten, objekt, einheiten, verteilung) {
   const o = objekt || {};
   const mvBis = nkMvEnde(m, o.bis); // US-75: „läuft" → Ende des Abrechnungszeitraums
   const za = nkZeitanteil(m.von, mvBis, o.von, o.bis);
   const gewerblich = !!m.gewerblich;
   const K = nkExpandHeizSplit(kosten || [], einheiten || []); // US-94: Heizblöcke in Grund-/Verbrauchsanteil aufteilen
+  /* US-142: Der Cent-Anteil hängt von allen Beteiligten ab, deshalb über das ganze Objekt verteilen und hier nur ablesen.
+     Ist das Mietverhältnis nicht Teil von `einheiten`, wird sein Anteil einzeln gerundet. */
+  const EL = einheiten || [], finde = (l, x) => { const i = l.indexOf(x); return i >= 0 || x.id == null ? i : l.findIndex(y => y.id === x.id); };
+  const ei = finde(EL, e), mi = ei >= 0 ? finde(EL[ei].mv || [], m) : -1;
+  const V = mi >= 0 ? (verteilung || nkCentVerteilung(K, EL, o)) : null;
   // US-07: gebäudeweite CO2-Grundgrößen und effektiver Vermieteranteil dieses Mietverhältnisses.
   const flaecheSumme = nkTotals(einheiten || []).flaeche;
   const spezCo2 = nkSpezCo2(nkCo2KgSumme(K), flaecheSumme);
@@ -1009,17 +1054,17 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten) {
      CO2-Anteil fließt weiterhin in `kostenMieter`/`abzug` (Anzeige/Erläuterung) ein, aber NICHT in
      `abzugAktiv`, das tatsächlich vom Mieterbetrag abgezogen wird. Bei manuell erfassten Heizkosten
      (ohne diese Vorverrechnung) bleibt der Abzug unverändert aktiv. */
-  let co2KostenMieter = 0, co2Abzug = 0, co2AbzugAktiv = 0;
+  let co2Aktiv = 0, co2Info = 0; // Mieteranteil an den CO2-Kosten: noch abzuziehen / schon verrechnet
   (kosten || []).forEach(k => {
     const istFossilCo2 = k.typ === "heizung" && nkEnergieart(k.energieart).fossil && (+k.co2Kosten || 0) > 0;
     if (!istFossilCo2) return;
     const zaL = (k.von && k.bis) ? nkZeitanteil(m.von, mvBis, k.von, k.bis) : za;
     const co2Anteil = (+k.co2Kosten) * nkHeizBlockMieterProzent(k, e, einheiten) * zaL;
-    co2KostenMieter += co2Anteil;
-    const abzugAnteil = co2Anteil * co2Prozent / 100;
-    co2Abzug += abzugAnteil;
-    if (!k.co2Informativ) co2AbzugAktiv += abzugAnteil;
+    if (k.co2Informativ) co2Info += co2Anteil; else co2Aktiv += co2Anteil;
   });
+  /* US-142: Abzug aus dem gedruckten (gerundeten) Anteil rechnen, damit der Mieter ihn nachrechnen kann. */
+  co2Aktiv = nkCentRund(co2Aktiv); co2Info = nkCentRund(co2Info);
+  const co2KostenMieter = nkCentRund(co2Aktiv + co2Info), co2AbzugAktiv = nkCentRund(co2Aktiv * co2Prozent / 100), co2Abzug = nkCentRund(co2AbzugAktiv + nkCentRund(co2Info * co2Prozent / 100));
   let p35aDienst = 0, p35aHandw = 0; // US-32: begünstigte Arbeitskosten je Kategorie (Mieteranteil)
   const p35aPosten = []; // US-62: je Position eine Zeile (für die Volltabellen)
   const zeilen = nkLineItemsFor(e, K, einheiten).map((i, ix) => {
@@ -1027,11 +1072,11 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten) {
     // US-06: hat die Position einen eigenen Zeitraum (Heizblock), Zeitanteil über DIESE Periode,
     // sonst über den Abrechnungszeitraum.
     const zaL = (i.von && i.bis) ? nkZeitanteil(m.von, mvBis, i.von, i.bis) : za;
-    const anteil = i.anteil * zaL;
-    const wert = gewerblich ? nkNetto(anteil, i.vorsteuer) : anteil; // Anzeige je Zeile
+    const anteil = V ? V[ix].mv[ei][mi] : nkCentRund(i.anteil * zaL);
+    const wert = gewerblich ? nkCentRund(nkNetto(anteil, i.vorsteuer)) : anteil; // Anzeige je Zeile
     // US-32: Mieteranteil am begünstigten Arbeitskosten-Anteil dieser Position (gleiche Verteilung).
     const p35aKat = nkP35aKategorie(k);
-    const p35aMieter = ((+k.arbeitskosten || 0) > 0 && p35aKat && i.gesamt > 0) ? (+k.arbeitskosten) * (anteil / i.gesamt) : 0;
+    const p35aMieter = ((+k.arbeitskosten || 0) > 0 && p35aKat && i.gesamt > 0) ? nkCentRund((+k.arbeitskosten) * (i.anteil * zaL / i.gesamt)) : 0;
     if (p35aKat === "dienstleistung") p35aDienst += p35aMieter;
     else if (p35aKat === "handwerker") p35aHandw += p35aMieter;
     if (p35aMieter > 0) p35aPosten.push({ bez: i.bez, schluessel: i.schluessel, kategorie: p35aKat, gesamt: i.gesamt, arbeitskosten: +k.arbeitskosten || 0, anteil: p35aMieter }); // US-62
@@ -1043,8 +1088,8 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten) {
     };
   });
   const betrag = nkMieterBetrag(zeilen, gewerblich); // liest .anteil und .vorsteuer
-  const bruttoNachCo2 = betrag.brutto - co2AbzugAktiv; // US-07: Vermieteranteil entlastet den Mieter (nur wo noch nicht anderweitig verrechnet)
-  const vorauszahlung = +m.voraus || 0;
+  const bruttoNachCo2 = nkCentRund(betrag.brutto - co2AbzugAktiv); // US-07: Vermieteranteil entlastet den Mieter (nur wo noch nicht anderweitig verrechnet)
+  const vorauszahlung = nkCentRund(m.voraus);
   return {
     einheit: e.name, mieter: m.mieter, gewerblich: gewerblich,
     von: m.von, bis: mvBis, zeitanteil: za, zeilen: zeilen,
@@ -1056,10 +1101,10 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten) {
       aktiv: co2KostenMieter > 0, informativ: co2Abzug - co2AbzugAktiv > 1e-9
     },
     p35a: { // US-32/US-62: nur für private Haushalte relevant
-      dienstleistung: p35aDienst, handwerker: p35aHandw, posten: p35aPosten,
+      dienstleistung: nkCentRund(p35aDienst), handwerker: nkCentRund(p35aHandw), posten: p35aPosten,
       gewerblich: gewerblich, aktiv: !gewerblich && (p35aDienst + p35aHandw) > 0
     },
-    vorauszahlung: vorauszahlung, nkMonat: nkMonatNK(m), saldo: bruttoNachCo2 - vorauszahlung
+    vorauszahlung: vorauszahlung, nkMonat: nkMonatNK(m), saldo: nkCentRund(bruttoNachCo2 - vorauszahlung)
   };
 }
 
@@ -1068,20 +1113,22 @@ function nkMieterAbrechnung(e, m, kosten, objekt, einheiten) {
 function nkObjektAbrechnung(einheiten, kosten, objekt) {
   const E = einheiten || [], K = kosten || [];
   let summeAnteil = 0, summeVoraus = 0;
-  const eRows = E.map(e => {
+  const V = nkCentVerteilung(nkExpandHeizSplit(K, E), E, objekt); // US-142
+  const eRows = E.map((e, ei) => {
     const unitShare = nkAnteilOf(e, K, E);
     let sumZa = 0;
     const mietverhaeltnisse = (e.mv || []).map(m => {
-      const ab = nkMieterAbrechnung(e, m, K, objekt, E);
+      const ab = nkMieterAbrechnung(e, m, K, objekt, E, V);
       sumZa += ab.zeitanteil; summeAnteil += ab.brutto; summeVoraus += ab.vorauszahlung;
       return ab;
     });
     const leerstandZeitanteil = Math.max(0, 1 - sumZa);
-    const leerstandBetrag = unitShare * leerstandZeitanteil;
+    const leerstandBetrag = nkCentRund(V.reduce((s, p) => s + p.leer[ei], 0));
     summeAnteil += leerstandBetrag;
     return { name: e.name, unitShare: unitShare, mietverhaeltnisse: mietverhaeltnisse, leerstandZeitanteil: leerstandZeitanteil, leerstandBetrag: leerstandBetrag };
   });
-  return { totals: nkTotals(E), einheiten: eRows, summeAnteil: summeAnteil, summeVoraus: summeVoraus, summeSaldo: summeAnteil - summeVoraus };
+  summeAnteil = nkCentRund(summeAnteil); summeVoraus = nkCentRund(summeVoraus);
+  return { totals: nkTotals(E), einheiten: eRows, summeAnteil: summeAnteil, summeVoraus: summeVoraus, summeSaldo: nkCentRund(summeAnteil - summeVoraus) };
 }
 
 /* US-11: ISO-Datum um ein Jahr verschieben (29.02. → 28.02. im Folgejahr). */
@@ -3411,6 +3458,10 @@ if (typeof module !== "undefined" && module.exports) {
     nkTotals,
     nkFactor,
     nkAnteilOf,
+    nkCentRund,
+    nkDatum,
+    nkRestcents,
+    nkCentVerteilung,
     nkHeizBlockMieterProzent,
     nkLineItemsFor,
     nkOwnerOverview,

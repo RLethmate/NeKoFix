@@ -132,6 +132,7 @@ function nkRechenweg(){
   state.kosten.forEach(k=>{ L.push('- '+k.bez+': '+eur(k.betrag)+' · '+schluesselAnzeige(k)+(nkUmlageInfo(k.bez).umlagefaehig?'':' · NICHT umlagefähig')); });
   L.push('');
   L.push('## Herleitung je Mietverhältnis');
+  L.push('Alle Anteile sind so auf Cent gerundet, dass sie zusammen genau die Gesamtkosten ergeben. Abweichungen von 1 Cent beim Nachrechnen sind möglich.');
   const ab=nkObjektAbrechnung(state.einheiten, state.kosten, state.objekt);
   ab.einheiten.forEach(er=>{
     er.mietverhaeltnisse.forEach(mv=>{
@@ -301,7 +302,7 @@ function renderDoc(){
     rows+
     summen+
     '</tbody></table>'+
-    '<p class="hint" style="margin:4px 0 10px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Ihre Einheiten = Ihr Anteil (Rechenweg je Kostenart).</p>'+
+    '<p class="hint" style="margin:4px 0 10px;">Gesamtkosten : Gesamteinheiten = Preis je Einheit &times; Ihre Einheiten = Ihr Anteil (Rechenweg je Kostenart). Alle Anteile sind so auf Cent gerundet, dass sie zusammen genau die Gesamtkosten ergeben. Abweichungen von 1 Cent beim Nachrechnen sind möglich.</p>'+
     (ab.co2.aktiv && !vjDoc
       ? '<div class="pay"><h3>CO2-Kostenaufteilung (CO2KostAufG)</h3>'+
         'CO2-Kosten gesamt (Gebäude): '+eur(co2KostenGesamt())+' · Ihr Anteil: '+eur(ab.co2.kostenMieter)+'<br>'+
