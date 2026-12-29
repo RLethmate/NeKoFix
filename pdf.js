@@ -216,8 +216,10 @@ function buildTenantPdf(sel){
   } else {
     doc.setFont(undefined,'bold'); doc.text('Ihr Anteil an den Gesamtkosten',L,y); doc.text(eur(anteil),R,y,{align:'right'}); doc.setFont(undefined,'normal'); y+=16;
   }
+  if(y>765){ doc.addPage(); y=64; } // US-142: der Hinweis hat jetzt drei Zeilen
   doc.setFontSize(8); doc.setTextColor(110);
-  doc.text('Gesamtkosten : Gesamteinheiten = Preis je Einheit x Ihre Einheiten = Ihr Anteil (Rechenweg je Kostenart).',L,y); doc.setFontSize(10); doc.setTextColor(0); y+=14;
+  doc.text('Gesamtkosten : Gesamteinheiten = Preis je Einheit x Ihre Einheiten = Ihr Anteil (Rechenweg je Kostenart).',L,y); y+=10;
+  doc.splitTextToSize('Alle Anteile sind so auf Cent gerundet, dass sie zusammen genau die Gesamtkosten ergeben. Abweichungen von 1 Cent beim Nachrechnen sind möglich.', W).forEach((l,n)=>{ if(n) y+=10; doc.text(l,L,y); }); doc.setFontSize(10); doc.setTextColor(0); y+=14;
   // US-07: CO2-Kostenaufteilung ausweisen (Anteil enthält den Abzug bereits).
   if(ab.co2 && ab.co2.aktiv){
     doc.setFontSize(9); doc.setTextColor(90);
