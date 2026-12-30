@@ -123,6 +123,7 @@ function _steuerGruppenHtml(l, w, a){
 }
 function renderJahresliste(){
   const box=document.getElementById('jahresliste_inhalt'); if(!box || ui.current!==11) return;
+  const anl=document.getElementById('ziel_anleitung'); if(anl && !anl.firstChild) anl.innerHTML=zielAnleitungHtml(); /* US-189 */
   /* Fokus im Bearbeiten-Formular über das Neuzeichnen retten (z. B. nach dem Umbenennen der Belegdatei). */
   const ae=document.activeElement, form=ae&&ae.closest&&ae.closest('.ausg-form'), merk=form?{ id:form.id, n:[...form.querySelectorAll('input')].indexOf(ae), v:ae.value, s:ae.type==='text'?ae.selectionStart:null }:null;
   const l=steuerListe(), w=_steuerWahl(l), a=nkAusgabenAuswahl(l,w);
@@ -185,8 +186,8 @@ function umsatzPrivat(z){
   const inKosten=[...new Set(weg.filter(x=>x.pos).map(x=>x.bez))];
   if(!confirm((weg.length===1?'Diese Buchung':'Alle '+weg.length+' Buchungen')+' von „'+(z.name||'ohne Name')+'“ als privat entfernen?\n\nKünftige Kontoauszüge behandeln diesen Empfänger ebenfalls als privat. Beim Import kannst du das wieder ändern.'+
     (inKosten.length?'\n\nAchtung: Der bereits übernommene Betrag bei „'+inKosten.join('“, „')+'“ bleibt stehen. Bitte dort anpassen.':''))) return;
-  jg.forEach(g=>steuerAendern(g.j, d=>{ const o=d.objekt;
-    o.importRegeln=nkRegelUpsert(o.importRegeln||[], u, {art:'privat'});
+  jg.forEach(g=>steuerAendern(g.j, d=>{ const o=d.objekt, fps=new Set((o.umsaetze||[]).filter(trifft).map(nkUmsatzFingerprint));
+    o.importRegeln=nkRegelUpsert((o.importRegeln||[]).filter(r=>!(r.typ==='buchung'&&fps.has(r.schluessel))), u, {art:'privat'}); /* US-189: Ausnahmen je Buchung gelten dann nicht mehr */
     if(o.umsaetze) o.umsaetze=o.umsaetze.filter(x=>!trifft(x)); if(o.erstattungen) o.erstattungen=o.erstattungen.filter(x=>!trifft(x)); }));
 }
 /* Position hinter einer Zeile bearbeiten; liegt sie in einem anderen Jahrgang, zuerst dorthin wechseln. */

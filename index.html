@@ -945,6 +945,10 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   .rechts-info>summary:after{content:"▸";}
   .rechts-info[open]>summary:after{content:"▾";}
   .rechts-info>div{margin-top:6px;background:var(--soft);border-left:3px solid var(--primary);border-radius:6px;padding:8px 12px;}
+  .ziel-anleitung{border-collapse:collapse;margin:0 0 8px;width:100%;font-size:var(--fs-s);} .ziel-anleitung td:nth-child(2){white-space:nowrap;}
+  .csv-table .feld-wrap.unbestaetigt{padding-right:16px;} .csv-table .feld-wrap .vorschlag-tri{top:4px;} .ziel-anleitung th,.ziel-anleitung td{font-size:var(--fs-s);text-align:left;vertical-align:top;padding:4px 10px 4px 0;border-bottom:1px solid #d9e2ec;color:#41505f;}
+  .csv-einzel{display:block;font-size:var(--fs-xs);color:#7a8593;margin-top:2px;white-space:nowrap;} .csv-einzel input{width:auto;margin:0 4px 0 0;vertical-align:middle;}
+  .csv-vorschlag-hinweis{margin:0 0 8px;font-size:var(--fs-s);} .csv-offene-merken{display:block;margin:0 0 10px;font-size:var(--fs-s);color:#41505f;}
   .rechts-info p{margin:0 0 6px;} .rechts-info p:last-child{margin:0;}
   .leer-hint.neutral{color:var(--muted);margin:0;padding:12px;}
   .schnellstart-banner{margin:0 0 14px;}
@@ -1379,6 +1383,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
            onclick="belegAuswaehlenNeu()">Beleg hierher ziehen, um eine neue Ausgabe anzulegen</div>
     </div>
 
+    <div id="ziel_anleitung"></div>
     <!-- US-160: alle Ausgaben und Belege in einer Liste (view-steuer.js) -->
     <datalist id="dienstleister_liste"></datalist>
     <div id="jahresliste_inhalt"></div>

@@ -3550,3 +3550,75 @@ test("US-188: Zeichensatz einer CSV-Datei erkennen", () => {
   assert.equal(calc.nkCsvText(u16).replace(/^\uFEFF/, ""), t, "UTF-16");
   assert.ok(calc.nkCsvText(Uint8Array.from([...new TextEncoder().encode(t), 0xc3])).startsWith(t), "ein zerschnittenes Zeichen");
 });
+
+/* US-189: Ziele vorschlagen, Einzelbuchungen, Buchungen ohne Empfänger */
+const B189 = (datum, name, zweck, betrag, iban, buchungstext) => ({ datum, buchungstag: datum, name, zweck, betrag, iban: iban || "", buchungstext: buchungstext || "" });
+test("US-189: Kontoabschluss ohne Name und IBAN bekommt eine Regel am Text", () => {
+  const a = B189("2025-03-31", "", "Abschluss per 31.03.2025", -12.9), b = B189("2025-06-30", "", "Abschluss per 30.06.2025", -11), x = B189("2025-06-30", "", "Sonstiges", -1);
+  const r = calc.nkRegelUpsert([], a, { art: "ausgabe" });
+  assert.deepStrictEqual(calc.nkMatchRegel(b, r), { art: "ausgabe" });
+  assert.strictEqual(calc.nkMatchRegel(x, r), null);
+  assert.strictEqual(calc.nkRegelSchluessel(B189("2025-01-01", "", "4711", -1)).typ, "buchung");
+  assert.strictEqual(calc.nkRegelText({ zweck: "Kontoführung September 2025" }), "kontofuehrung");
+});
+test("US-189: Ziel für eine einzelne Buchung geht der Empfängerregel vor", () => {
+  const h = B189("2025-04-05", "Heizungsbau Muster", "Rechnung 1", -18000, "DE03"), w = B189("2025-09-09", "Heizungsbau Muster", "Rechnung 2", -180, "DE03");
+  let r = calc.nkRegelUpsert([], h, { art: "ausgabe" }); r = calc.nkRegelUpsert(r, w, { art: "kosten", bez: "Heizung" }, true);
+  assert.strictEqual(calc.nkMatchRegel(h, r).art, "ausgabe"); assert.strictEqual(calc.nkMatchRegel(w, r).bez, "Heizung");
+  assert.strictEqual(calc.nkMatchRegel(w, calc.nkRegelUpsert(r, w, null, true)).art, "ausgabe");
+});
+const E189 = [{ id: 1, mv: [{ id: 11, mieter: "Jan Petersen", von: "2020-01-01", bis: "2025-06-30", grundmiete: 700, vmonat: 100 }, { id: 12, mieter: "Familie Schäfer", von: "2025-07-01", laeuft: true, grundmiete: 800, vmonat: 100 }] },
+  { id: 2, mv: [{ id: 21, mieter: "Anna Brandt", von: "2020-01-01", laeuft: true, grundmiete: 500, vmonat: 50 }, { id: 22, mieter: "Mieter 1", von: "2020-01-01", laeuft: true }] }, { id: 3, mv: [{ id: 31, mieter: "Tom Brandt", von: "2020-01-01", laeuft: true, grundmiete: 600, vmonat: 50 }] }];
+test("US-189: Mieter am Namen erkennen, bei Mehrdeutigkeit kein Vorschlag", () => {
+  const m = (...a) => { const v = calc.nkMieterVorschlag(B189(...a), E189); return v ? v.m.id : null; };
+  assert.strictEqual(m("2025-02-01", "Petersen, Jan", "Dauerauftrag", 800), 11);
+  assert.strictEqual(m("2025-08-01", "SCHAEFER, FAMILIE", "x", 900), 12);
+  assert.strictEqual(m("2025-08-01", "Maria Petersen", "Miete", 800), 11);
+  assert.strictEqual(m("2025-08-01", "Maria Petersen", "Geschenk", 20), null);
+  assert.strictEqual(m("2025-08-01", "Jobcenter", "Miete Schaefer August", 900), 12);
+  assert.strictEqual(m("2025-08-01", "Brandt", "Miete", 700), null);
+  assert.strictEqual(m("2025-08-01", "Eva Brandt", "Miete", 650), 31);
+  assert.strictEqual(m("2025-08-01", "Mieter 1", "Miete", 650), null);
+});
+test("US-189: Kostenart und Sonstige Ausgabe am Text erkennen", () => {
+  const K = [{ bez: "Hausmeister" }, { bez: "Heizung & Warmwasser" }], o = { addr: "Am Wasserwerk 3", name: "Haus Abfall" };
+  const v = (name, zweck, betrag = -10, bt = "") => { const x = calc.nkTextVorschlag(B189("2025-01-01", name, zweck, betrag, "", bt), K, o); return x ? x.ziel.bez || x.ziel.art : null; };
+  assert.strictEqual(v("Stadt", "Grundbesitzabgaben Grundsteuer Q4"), "Grundsteuer");
+  assert.strictEqual(v("Stadt", "Grundsteuer, Abfall- und Abwassergebühren"), null);
+  assert.strictEqual(v("Service GmbH", "Hausmeister Januar"), "Hausmeister");
+  assert.strictEqual(v("Versorger", "Abschlag Gas Q4"), "Heizung & Warmwasser");
+  assert.strictEqual(v("Muster", "Rechnung Am Wasserwerk 3"), null);
+  assert.strictEqual(v("Dachdeckerei", "Dachreparatur"), "ausgabe");
+  assert.strictEqual(v("Muster", "Wartung und Reparatur Heizung"), null);
+  assert.strictEqual(v("Heizungsbau", "Wartung Heizung"), "Heizung & Warmwasser");
+  assert.strictEqual(v("1K5", "RN 1.1", -10000, "Waermepumpe Abschlag 1"), "ausgabe");
+  assert.strictEqual(v("Versorger", "Abschlag Strom Wärmepumpe"), null);
+  assert.strictEqual(v("", "Abschluss per 31.12.2025"), "ausgabe");
+  assert.strictEqual(v("", "Abschluss per 31.12.2025", 3), null);
+  assert.strictEqual(v("Bank", "Darlehen Rate 5"), "ignorieren");
+  assert.strictEqual(v("Supermarkt", "Einkauf"), null);
+  assert.strictEqual(v("Versorger", "Gutschrift Wasser", 13), "Wasser / Abwasser");
+});
+test("US-189: gemischte Empfänger bekommen Vorschläge je Buchung, Abgelehntes und Bekanntes keinen", () => {
+  const b = [B189("2025-04-05", "Heizungsbau Muster", "Sanierung Heizung", -18000, "DE03"), B189("2025-09-09", "Heizungsbau Muster", "Wartung Heizung", -180, "DE03"), B189("2025-10-09", "Heizungsbau Muster", "Rechnung 77", -90, "DE03"),
+    B189("2025-02-01", "Jan Petersen", "Miete", 800, "DE11"), B189("2025-03-01", "Jan Petersen", "ohne Text", 800, "DE11"), B189("2025-03-02", "Jan Petersen", "Kaution", 2100, "DE11")];
+  const ctx = { einheiten: E189, kosten: [{ bez: "Heizung" }], objekt: {} }, r = calc.nkZielVorschlaege(b, [], ctx), z = b.map(x => { const y = calc.nkMatchRegel(x, r); return y ? y.bez || y.art : null; });
+  assert.deepStrictEqual(z, ["ausgabe", "Heizung", null, "mieter", "mieter", "ignorieren"]);
+  assert.ok(r.every(x => x.grund));
+  assert.strictEqual(calc.nkZielVorschlaege(b.slice(3, 5), [], Object.assign({ abgelehnt: new Set(["iban|DE11"]) }, ctx)).length, 0);
+  assert.strictEqual(calc.nkZielVorschlaege(b.slice(3, 5), [], Object.assign({ gesehen: b.slice(3, 5).map(calc.nkUmsatzFingerprint) }, ctx)).length, 0);
+  assert.strictEqual(calc.nkZielVorschlaege([b[2]], [], Object.assign({ andere: [{ typ: "iban", schluessel: "DE03", ziel: { art: "privat" } }] }, ctx)).length, 0);
+  assert.deepStrictEqual(calc.nkZielVorschlaege(b, [], Object.assign({ ohneText: true }, ctx)).map(x => x.ziel.art), ["mieter", "ignorieren"]);
+  assert.strictEqual(calc.nkZielVorschlaege([b[2]], [], Object.assign({ belege: [{ art: "kosten", bez: "Heizung" }] }, ctx))[0].ziel.bez, "Heizung");
+});
+test("US-189: überlappende Auszüge zählen nichts doppelt, geänderter Text ohne IBAN wird nachgefragt", () => {
+  const a = [B189("2025-05-02", "X", "Rate Mai", -50), B189("2025-05-31", "", "Abschluss per 31.05.2025", -3)], b = [B189("2025-05-02", "X", "SEPA 4711", -50), a[1], B189("2025-06-30", "", "Abschluss per 30.06.2025", -3)], g = a.map(calc.nkUmsatzFingerprint);
+  assert.deepStrictEqual(calc.nkSchonUebernommen(b, g), [false, true, false]);
+  assert.deepStrictEqual(calc.nkAehnlicheBuchungen(b, g).map(x => x.i), [0]);
+});
+test("US-189: Ausgaben ohne Ziel kommen auf Wunsch in die Liste, beim zweiten Mal nicht doppelt", () => {
+  const b = [B189("2025-05-02", "Unbekannt", "Rechnung", -50), B189("2025-05-03", "Unbekannt", "Geld", 50)];
+  const e = calc.nkUmsaetzeErgaenzen([], b, [], [], [], null, true); assert.strictEqual(e.liste.length, 1); assert.strictEqual(e.offen, 1);
+  assert.strictEqual(calc.nkUmsaetzeErgaenzen(e.liste, b, [], [], [], null, true).liste.length, 1);
+  assert.strictEqual(calc.nkUmsaetzeErgaenzen([], b, [], [], []).liste.length, 0);
+});

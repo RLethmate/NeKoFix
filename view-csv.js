@@ -29,17 +29,65 @@ function umsatzWertZiel(val){ if(val==='ignorieren'||val==='privat') return {art
   if(val.indexOf('kosten:')===0) return {art:'kosten', bez:val.slice(7)}; return null; }
 /* US-86/130: Ziel-Dropdown – Mietverhältnisse + bestehende Kostenarten + „Sonstige Ausgabe"
    (nicht umlagefähig, US-130) + „ignorieren". */
-function umsatzZielSelect(b, i){
-  const sel=umsatzZielWert(nkMatchRegel(b, state.objekt.importRegeln||[]));
+function umsatzZielSelect(b, i, regeln){
+  const sel=umsatzZielWert(nkMatchRegel(b, regeln));
   const opt=(v,t)=>'<option value="'+esc(v)+'"'+(sel===v?' selected':'')+'>'+esc(t)+'</option>';
   let h='<select class="csv-ziel" onchange="setUmsatzZiel('+i+',this.value)">'+opt('','— nicht zugeordnet —')+opt('privat','Privat (nicht speichern)')+opt('ignorieren','Nicht abrechnen'+(b.betrag<0?' (nur Liste)':''))+opt('ausgabe','Sonstige Ausgabe (nicht umlagefähig)');
   const mv=[]; (state.einheiten||[]).forEach(e=>(e.mv||[]).forEach(m=>mv.push(opt('mieter:'+e.id+':'+m.id, e.name+' · '+(m.mieter||'')))));
   if(mv.length) h+='<optgroup label="Mieter">'+mv.join('')+'</optgroup>';
   /* Kostenarten: bestehende + bereits per Regel angelegte Bezeichnungen (damit eine neue sichtbar bleibt) */
-  const bez=[...new Set([].concat((state.kosten||[]).map(k=>k.bez), (state.objekt.importRegeln||[]).filter(r=>r.ziel&&r.ziel.art==='kosten').map(r=>r.ziel.bez)).map(x=>String(x||'').trim()).filter(Boolean))];
+  const bez=[...new Set([].concat((state.kosten||[]).map(k=>k.bez), regeln.filter(r=>r.ziel&&r.ziel.art==='kosten').map(r=>r.ziel.bez)).map(x=>String(x||'').trim()).filter(Boolean))];
   h+='<optgroup label="Kostenart">'+opt('kosten_neu','+ neue Kostenart …')+bez.map(z=>opt('kosten:'+z, z)).join('')+'</optgroup>';
-  return h+'</select>';
+  h+='</select>';
+  /* US-189: Vorschlag mit blauer Ecke; „nur diese Buchung“, wenn der Empfänger mehrfach vorkommt */
+  const v=csvVorschlag(b), n=csvGruppe(b).length;
+  if(v) h='<span class="feld-wrap unbestaetigt">'+h+'<button type="button" class="vorschlag-tri" onclick="csvVorschlagOk('+i+')" title="Vorschlag: '+esc(v.grund)+'. Klicken zum Bestätigen" aria-label="Vorschlag bestätigen: '+esc(v.grund)+'"></button></span>';
+  if(n>1) h+='<label class="csv-einzel" title="Ohne Haken gilt das Ziel für alle '+n+' Buchungen dieses Empfängers in der Datei und für künftige"><input type="checkbox"'+(csvEinzeln(b,i)?' checked':'')+' onchange="csvEinzelnSetzen('+i+',this.checked)"> nur diese Buchung</label>';
+  return h;
 }
+/* US-189: Vorschläge für Buchungen ohne Regel. Sie werden erst mit „Importieren“ oder einem Klick auf die blaue Ecke zur Regel. */
+function csvRegeln(){
+  const c=ui.csvImport, o=state.objekt, basis=o.importRegeln||[]; c.abgelehnt=c.abgelehnt||new Set(); c.einzeln=c.einzeln||{};
+  const belege=nkBelegListe(state.kosten, state.ausgaben), ab=nkBelegeZuUmsaetzen(c.buchungen, belege);
+  const andere=nkJahrgaengeDesObjekts(objekte, aktivIdx).filter(g=>g.j!==aktivIdx).reverse().reduce((l,g)=>l.concat(g.d.objekt.importRegeln||[]),[]);
+  c.vorschlaege=nkZielVorschlaege(c.buchungen, basis, { einheiten:state.einheiten, kosten:state.kosten, objekt:o, gesehen:o.importGesehen, belege:ab.map(a=>a&&a.sicher?belege[a.beleg]:null), andere, abgelehnt:c.abgelehnt, ohneText:['geteilt','fremd'].includes(kontoPruefung().art) });
+  c.gruppen=new Map(); c.buchungen.forEach(b=>{ const k=nkRegelSchluessel(b), s=k.typ+'|'+k.schluessel; if(!c.gruppen.has(s)) c.gruppen.set(s,[]); c.gruppen.get(s).push(b); });
+  c.einzelFps=new Set(basis.concat(c.vorschlaege).filter(r=>r.typ==='buchung').map(r=>r.schluessel));
+  return basis.concat(c.vorschlaege.map(({grund,...r})=>r));
+}
+function csvVorschlag(b){ const c=ui.csvImport; if(nkMatchRegel(b, state.objekt.importRegeln||[])) return null;
+  const fp=nkUmsatzFingerprint(b), k=nkRegelSchluessel(b), l=c.vorschlaege||[];
+  return l.find(r=>r.typ==='buchung'&&r.schluessel===fp)||l.find(r=>r.typ===k.typ&&r.schluessel===k.schluessel)||null; }
+function csvGruppe(b){ const k=nkRegelSchluessel(b); return (k.typ!=='buchung' && ui.csvImport.gruppen && ui.csvImport.gruppen.get(k.typ+'|'+k.schluessel))||[b]; }
+/* Haken gesetzt? Bei gemischten Empfängern (Einbau und Wartung derselben Firma) ist er vorbelegt. */
+function csvEinzeln(b,i){ const c=ui.csvImport; if(c.einzeln && i in c.einzeln) return c.einzeln[i];
+  const fps=c.einzelFps||new Set(); if(!fps.size) return false;
+  if(fps.has(nkUmsatzFingerprint(b))) return true;
+  return !nkMatchRegel(b, (state.objekt.importRegeln||[]).concat(c.vorschlaege||[])) && csvGruppe(b).some(x=>fps.has(nkUmsatzFingerprint(x))); }
+function csvEinzelnSetzen(i,an){
+  const c=ui.csvImport, b=c.buchungen[i], ziel=nkMatchRegel(b, csvRegeln()); c.einzeln[i]=!!an;
+  if(an){ if(ziel) store.setObjektFeld('importRegeln', nkRegelUpsert(state.objekt.importRegeln||[], b, ziel, true)); }
+  else { let r=nkRegelUpsert(state.objekt.importRegeln||[], b, null, true); if(ziel && !nkMatchRegel(b, r)) r=nkRegelUpsert(r, b, ziel); store.setObjektFeld('importRegeln', r); }
+  renderUmsatzReview();
+}
+function csvVorschlagOk(i){ const v=csvVorschlag(ui.csvImport.buchungen[i]); if(!v) return;
+  store.setObjektFeld('importRegeln', (state.objekt.importRegeln||[]).concat({ schluessel:v.schluessel, typ:v.typ, ziel:v.ziel })); renderUmsatzReview(); }
+function toggleNurVorschlag(v){ ui.csvImport.nurVorschlag=!!v; renderUmsatzReview(); }
+/* Ausgaben ohne Ziel trotzdem in die Liste „Steuer & Belege“? Vorgabe ja, außer das Konto gehört auch zu anderen Objekten. */
+function csvOffeneMerken(){ const c=ui.csvImport; return c.offeneMerken==null ? !['geteilt','fremd'].includes(kontoPruefung().art) : c.offeneMerken; }
+/* US-189: aufklappbare Anleitung, im Import und unter „Steuer & Belege“ */
+const ZIEL_ANLEITUNG=[
+  ['Miete, Nebenkosten, Stellplatz','der Mieter','Zählt unter „Zahlungen (Ist)“.'],
+  ['Grundsteuer, Müll, Wasser, Versicherung, Hausmeister, Heizungswartung','die passende Kostenart','Laufende Kosten, umlagefähig.'],
+  ['Kontoführung, Gebühren im Kontoabschluss','Sonstige Ausgabe','Verwaltungskosten, nicht umlagefähig.'],
+  ['Hausverwaltung, Steuerberatung, Rechtsberatung','Sonstige Ausgabe','Verwaltungskosten, nicht umlagefähig.'],
+  ['Reparatur, neue Heizung, auch Abschläge','Sonstige Ausgabe','Instandsetzung oder Anschaffung, nicht umlagefähig. Wie sie steuerlich abgesetzt wird, klärt die Steuerberatung.'],
+  ['Darlehensrate','Nicht abrechnen (nur Liste)','Bleibt in der Liste. Zinsen und Tilgung behandelt das Finanzamt verschieden, deshalb die Zinsbescheinigung mitgeben.'],
+  ['Kaution','Nicht abrechnen','Ist keine Miete.'],
+  ['Private Zahlung, Umbuchung auf ein eigenes Konto','Privat (nicht speichern)','Gehört nicht in die Liste für die Steuer.']];
+function zielAnleitungHtml(){ return '<details class="rechts-info" data-ziel-anleitung><summary>ⓘ Welche Buchung gehört wohin?</summary><div><table class="ziel-anleitung"><thead><tr><th>Buchung</th><th>Ziel</th><th>Warum</th></tr></thead><tbody>'+
+  ZIEL_ANLEITUNG.map(z=>'<tr><td>'+esc(z[0])+'</td><td><b>'+esc(z[1])+'</b></td><td>'+esc(z[2])+'</td></tr>').join('')+'</tbody></table>'+
+  '<p>Im Zweifel „Sonstige Ausgabe“ wählen: Dann steht der Betrag in der Liste „Steuer &amp; Belege“ und die Mieter zahlen ihn nicht mit. Grundlage: § 1 und § 2 BetrKV. Das ersetzt keine Steuerberatung.</p></div></details>'; }
 /* US-86: Zuordnung setzen -> als Regel am Objekt merken (IBAN/Name) -> auf gleiche Gegenkonten
    automatisch anwenden (Re-Render). Kein Schreiben in Kosten/Zahlungen (Übernahme: US-87/88). */
 function setUmsatzZiel(i, val){
@@ -50,7 +98,9 @@ function setUmsatzZiel(i, val){
     if(!name){ renderUmsatzReview(); return; } /* abgebrochen */
     ziel={art:'kosten', bez:name};
   } else { ziel=umsatzWertZiel(val); }
-  store.setObjektFeld('importRegeln', nkRegelUpsert(state.objekt.importRegeln||[], tx, ziel));
+  const einzeln=csvEinzeln(tx,i), k=einzeln?{typ:'buchung',schluessel:nkUmsatzFingerprint(tx)}:nkRegelSchluessel(tx);
+  if(!ziel) (ui.csvImport.abgelehnt=ui.csvImport.abgelehnt||new Set()).add(k.typ+'|'+k.schluessel); /* abgewählter Vorschlag kommt nicht wieder */
+  store.setObjektFeld('importRegeln', nkRegelUpsert(state.objekt.importRegeln||[], tx, ziel, einzeln));
   renderUmsatzReview();
 }
 /* US-87/88: zugeordnete Buchungen übernehmen – Kosten je Kostenart summiert (neue werden
@@ -96,9 +146,9 @@ function erstattungenMerken(neue){
 /* US-160: Zahlungen für Kostenarten, die außerhalb des Abrechnungszeitraums liegen (Auszug über den Jahreswechsel),
    nicht ungefragt zu den Kosten dieses Jahrgangs zählen. Rückgabe: Set der Buchungen, die nur in die Liste
    kommen; null = Import abbrechen. */
-async function _nurFuerDieListe(){
+async function _nurFuerDieListe(regeln){
   const bs=ui.csvImport.buchungen.filter(b=>!b.unlesbar), o=state.objekt, bekannt=nkSchonUebernommen(bs, o.importGesehen);
-  const ausserhalb=bs.filter((b,i)=>b.betrag<0 && !bekannt[i] && b.datum && o.von && o.bis && (b.datum<o.von||b.datum>o.bis) && (nkMatchRegel(b, o.importRegeln||[])||{}).art==='kosten');
+  const ausserhalb=bs.filter((b,i)=>b.betrag<0 && !bekannt[i] && b.datum && o.von && o.bis && (b.datum<o.von||b.datum>o.bis) && (nkMatchRegel(b, regeln)||{}).art==='kosten');
   const gemerkt=new Set((o.umsaetze||[]).filter(u=>u.nurListe).map(nkUmsatzKey));
   if(!ausserhalb.length || ausserhalb.every(b=>gemerkt.has(nkUmsatzKey(b)))) return new Set(ausserhalb);
   const n=ausserhalb.length, zr=fmtDatum(o.von)+' – '+fmtDatum(o.bis), wahl=await frageAuswahl('Zahlungen aus einem anderen Zeitraum',
@@ -110,11 +160,12 @@ async function uebernehmeUmsaetze(){
   const konto=kontoPruefung();
   if(konto.art==='fremd' && !confirm('Das Konto '+kontoKurz()+' gehört bisher zu „'+konto.andere.join('“, „')+'“.\n\nWirklich in „'+konto.name+'“ importieren?')) return;
   if(konto.art==='neu' && !confirm('„'+konto.name+'“ nutzt bisher ein anderes Konto als '+kontoKurz()+'.\n\nTrotzdem in dieses Objekt importieren?')) return;
-  const nurListe=await _nurFuerDieListe(); if(nurListe===null || !ui.csvImport) return;
+  const zielRegeln=csvRegeln(), offeneMerken=csvOffeneMerken(), nVorschlag=ui.csvImport.buchungen.filter(b=>!b.unlesbar&&csvVorschlag(b)).length; /* US-189 */
+  const nurListe=await _nurFuerDieListe(zielRegeln); if(nurListe===null || !ui.csvImport) return;
   ensureIds();
   /* US-171: alles auf Kopien vorbereiten und erst nach der letzten Rückfrage schreiben – ein Abbruch ändert nichts. */
   const o=state.objekt, r2=v=>Math.round(v*100)/100, trim=x=>String(x||'').trim();
-  let buchungen=ui.csvImport.buchungen.filter(b=>!b.unlesbar), regeln=o.importRegeln||[], gesehen=(o.importGesehen||[]).map(nkFpLang); /* US-188 */
+  let buchungen=ui.csvImport.buchungen.filter(b=>!b.unlesbar), regeln=zielRegeln, gesehen=(o.importGesehen||[]).map(nkFpLang); /* US-188 */
   let umsaetze=nkClone(o.umsaetze||[]), gebucht=nkClone(nkGebucht(o, state.kosten)).map(g=>Object.assign(g,g.fp?{fp:nkFpLang(g.fp)}:{}));
   const altbestand=!o.gebucht && gesehen.length>0, info=[], aufgaben=[], getrennt=new Set();
   const frage=async(titel,text,antworten)=>{ const w=await frageAuswahl(titel, text, antworten.concat({wert:'abbruch',text:'Import abbrechen'}), 'abbruch'); return w==='abbruch'||!ui.csvImport ? null : w; };
@@ -122,11 +173,13 @@ async function uebernehmeUmsaetze(){
   const auszug=l=>l.slice(0,8).join('\n')+(l.length>8?'\n… und '+(l.length-8)+' weitere':'');
   /* 1. Dieselbe Buchung mit geändertem Text oder Buchungstag */
   const zugeordnet=b=>['kosten','mieter','ausgabe'].includes((nkMatchRegel(b,regeln)||{}).art);
-  const aehnlich=nkAehnlicheBuchungen(buchungen, gesehen).filter(a=>zugeordnet(a.b));
+  /* US-189: auch Einträge, die bisher nur in der Liste stehen (ohne Ziel, „Nicht abrechnen“) */
+  const rest=gesehen.slice(), nurInListe=umsaetze.map(nkUmsatzFingerprint).filter(f=>{ const j=rest.indexOf(f); if(j>=0) rest.splice(j,1); return j<0; });
+  const aehnlich=nkAehnlicheBuchungen(buchungen, gesehen.concat(nurInListe)).filter(a=>zugeordnet(a.b)||(nurInListe.includes(a.fpAlt)&&(nkMatchRegel(a.b,regeln)||{}).art!=='privat'));
   if(aehnlich.length){
     const w=await frage('Schon übernommene Buchungen?', 'Betrag und Gegenkonto stimmen mit einer schon übernommenen Buchung überein, nur Text oder Buchungstag weichen ab:\n\n'+auszug(aehnlich.map(a=>zeile(a.b))),
       [{wert:'gleich',text:'Ja, dieselben: nicht noch einmal zählen',haupt:true},{wert:'neu',text:'Nein, weitere Zahlungen'}]); if(!w) return;
-    if(w==='gleich') aehnlich.forEach(a=>{ const fp=nkUmsatzFingerprint(a.b); gesehen.push(fp);
+    if(w==='gleich') aehnlich.forEach(a=>{ const fp=nkUmsatzFingerprint(a.b); if(gesehen.includes(a.fpAlt)) gesehen.push(fp);
       const g=gebucht.find(e=>e.fp===a.fpAlt); if(g) g.fp=fp;
       const u=umsaetze.find(x=>nkUmsatzFingerprint(x)===a.fpAlt); if(u) Object.assign(u,{datum:a.b.datum,name:a.b.name||'',iban:a.b.iban||'',zweck:a.b.zweck||''}); });
   }
@@ -208,9 +261,9 @@ async function uebernehmeUmsaetze(){
   const vergeben=new Set(gebucht.filter(e=>e.art==='ausgabe').map(e=>e.id)); umsaetze.forEach(u=>{ if(u.pos&&u.pos.art==='ausgabe') vergeben.add(u.pos.id); }); abzug.forEach((v,s)=>{ if(s.startsWith('ausgabe:')) vergeben.add(+s.split(':')[1]); });
   const vorhanden=plan.ausgaben.map((a,i)=>{ if(ueberBeleg[i]&&ueberBeleg[i].sicher) return ausgBelege[ueberBeleg[i].beleg].posId;
     const z=nkAusgabeZwilling(state.ausgaben, { betrag:a.betrag, name:a.dienstleister, zweck:a.bez, datum:a.datum }, vergeben); if(!z) return null; vergeben.add(z.id); return z.id; });
-  const vorab=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b));
+  const vorab=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b), offeneMerken);
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !plan.anMieter.length && !vorab.neu && !vorab.entfernt && !um.liste.length && !aehnlich.length){
-    if(um.umbenannt.length) store.setObjektFeld('importRegeln', regeln);
+    if(um.umbenannt.length || nVorschlag) store.setObjektFeld('importRegeln', regeln);
     alert('Nichts zu übernehmen.'+(info.length?' '+info.join(' '):'')+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
   }
 
@@ -259,13 +312,13 @@ async function uebernehmeUmsaetze(){
   const ausgUebersprungen=vorhanden.filter(x=>x!=null).length, ausgNeu=plan.ausgaben.length-ausgUebersprungen;
   if(ausgNeu) teile.push(ausgNeu+' sonstige Ausgabe(n)');
   /* US-150: Ausgaben für die Jahresliste merken; nicht Zugeordnetes bleibt als Aufgabe sichtbar. */
-  ensureIds(); const gemerkt=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b));
+  ensureIds(); const gemerkt=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b), offeneMerken);
   gebucht.filter(e=>e.art==='ausgabe').forEach(e=>{ const u=gemerkt.liste.find(x=>!x.pos&&nkUmsatzFingerprint(x)===e.fp); if(u && state.ausgaben.some(a=>a.id===e.id)) u.pos={art:'ausgabe',id:e.id}; });
   if(gemerkt.neu || gemerkt.entfernt || gemerkt.liste.length) store.setObjektFeld('umsaetze', gemerkt.liste);
   erstattungenMerken(plan.erstattungen);
   const eigenIban=nkNormIban((ui.csvImport.konto||{}).iban); if(eigenIban && !(o.konten||[]).includes(eigenIban)) store.setObjektFeld('konten', (o.konten||[]).concat(eigenIban)); /* US-155 */
   const aufgId='csv-offen-'+ui.csvImport.dateiname;
-  if(gemerkt.offen) aufgaben.push({ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(gemerkt.offen===1?'fehlt':'fehlen')+' in der Liste „Steuer & Belege“. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false });
+  if(gemerkt.offen) aufgaben.push({ id:aufgId, text:'Kontoauszug „'+ui.csvImport.dateiname+'“: '+gemerkt.offen+(gemerkt.offen===1?' Ausgabe ist':' Ausgaben sind')+' nicht zugeordnet und '+(offeneMerken?(gemerkt.offen===1?'steht':'stehen')+' unter „Steuer & Belege“ bei „Noch nicht zugeordnet“':(gemerkt.offen===1?'fehlt':'fehlen')+' in der Liste „Steuer & Belege“')+'. Kontoauszug erneut einlesen und zuordnen', step:11, erledigt:false });
   else if((o.aufgaben||[]).some(a=>a.id===aufgId)) store.removeErledigteAufgaben([aufgId]);
   store.addAufgaben(aufgaben);
   store.setObjektFeld('importGesehen', gesehen.concat(plan.fingerprints)); store.setObjektFeld('gebucht', gebucht);
@@ -283,7 +336,8 @@ async function uebernehmeUmsaetze(){
     +(statt.length?'\n\nStatt des Vorjahreswerts gelten jetzt die Zahlungen: '+statt.join(', ')+'.':'')
     +(plan.erstattungen.length?('\n\n'+(plan.erstattungen.length===1?'Eine Erstattung':plan.erstattungen.length+' Erstattungen')+' erkannt. Die erfassten Kosten bleiben unverändert; was zu prüfen ist, steht links unter „Aufgaben“.'):'')
     +(plan.anMieter.length?('\n\nZahlungen an Mieter zählen nicht als negative Miete und wurden nicht verrechnet: '+plan.anMieter.map(zeile).join('; ')+'.'):'')
-    +(plan.offen?(' '+plan.offen+' nicht zugeordnete Buchung(en) wurden NICHT übernommen.'):'')
+    +(nVorschlag?('\n\n'+nVorschlag+' Buchung(en) wurden nach Vorschlag zugeordnet. NeKoFix merkt sich das für den nächsten Auszug.'):'')
+    +(plan.offen?('\n\n'+plan.offen+' Buchung(en) ohne Ziel zählen weder als Kosten noch als Zahlung.'+(gemerkt.offen?(offeneMerken?' Davon '+(gemerkt.offen===1?'steht 1 Ausgabe':'stehen '+gemerkt.offen+' Ausgaben')+' unter „Steuer & Belege“ bei „Noch nicht zugeordnet“.':' '+(gemerkt.offen===1?'1 Ausgabe fehlt':gemerkt.offen+' Ausgaben fehlen')+' damit in der Liste „Steuer & Belege“.'):'')):'')
     +(markiert?('\n\n'+markiert+' Feld(er) hatten bereits einen Wert – dort wurde aufaddiert und mit einem blauen Dreieck ▲ markiert: bitte prüfen, dann ▲ anklicken (oder den Wert anpassen).'):'')
     +(inTechem.length?('\n\nBei '+inTechem.join(', ')+' bleibt der Betrag aus der Techem-Abrechnung. Die Zahlungen wurden zugeordnet, aber nicht addiert.'):'')
     +(abweichend.length?('\n\nBei '+abweichend.join(', ')+' weicht die Summe der Zahlungen von der Summe der Belege ab. Übernommen wurden die Zahlungen, markiert mit ▲.'):'')
@@ -311,7 +365,7 @@ function renderUmsatzReview(){
       '<button class="csv-close" onclick="closeUmsatzReview()">Schließen</button></div>';
     o.style.display='flex'; return;
   }
-  const bs=ui.csvImport.buchungen, regeln=state.objekt.importRegeln||[];
+  const bs=ui.csvImport.buchungen, regeln=csvRegeln(), anleitungOffen=!!box.querySelector('[data-ziel-anleitung][open]');
   const pos=bs.filter(b=>b.betrag>0), neg=bs.filter(b=>b.betrag<0);
   const sumPos=pos.reduce((s,b)=>s+b.betrag,0), sumNeg=neg.reduce((s,b)=>s+b.betrag,0);
   const daten=bs.map(b=>b.datum).filter(Boolean).sort();
@@ -328,25 +382,28 @@ function renderUmsatzReview(){
   /* Zuordnungs-Status für die Summenzeile */
   const istErstattung=b=>b.betrag>0 && ['kosten','ausgabe'].includes((nkMatchRegel(b, regeln)||{}).art); /* US-154 */
   let nErst=0,sErst=0,nMieter=0,sMieter=0,nKosten=0,sKosten=0,nAusgabe=0,sAusgabe=0,nIgnor=0,nPrivat=0,nOffen=0;
-  bs.forEach(b=>{ const z=nkMatchRegel(b, regeln);
+  bs.forEach(b=>{ if(b.unlesbar) return; const z=nkMatchRegel(b, regeln);
     if(istErstattung(b)){ nErst++; sErst+=b.betrag; } else if(!z){ nOffen++; } else if(z.art==='mieter'){ nMieter++; sMieter+=b.betrag; }
     else if(z.art==='kosten'){ nKosten++; sKosten+=Math.abs(b.betrag); }
     else if(z.art==='ausgabe'){ nAusgabe++; sAusgabe+=Math.abs(b.betrag); } else if(z.art==='privat'){ nPrivat++; } else { nIgnor++; } });
   /* US-86: Filter „nur nicht zugeordnete" – Originalindex i bleibt erhalten (für setUmsatzZiel). */
   const schonDa=nkSchonUebernommen(bs, state.objekt.importGesehen), nBekannt=schonDa.filter(Boolean).length; /* US-152 */
   const nurOffen=!!ui.csvImport.nurOffen, rowsArr=[];
-  const nurOhneBeleg=!!ui.csvImport.nurOhneBeleg;
+  const nurOhneBeleg=!!ui.csvImport.nurOhneBeleg, nurVorschlag=!!ui.csvImport.nurVorschlag, nVorschlag=bs.filter(b=>!b.unlesbar&&csvVorschlag(b)).length, nOffenAus=bs.filter(b=>!b.unlesbar&&b.betrag<0&&!nkMatchRegel(b,regeln)).length;
   bs.forEach((b,i)=>{ if(nurOffen && nkMatchRegel(b, regeln)) return;
+    if(nurVorschlag && !csvVorschlag(b)) return;
     if(nurOhneBeleg && (!brauchtBeleg(b,i) || (abgleich[i]&&abgleich[i].sicher))) return;
     const k=umsatzKategorie(b); const cls=b.betrag>0?'pos':(b.betrag<0?'neg':'');
     rowsArr.push('<tr'+(schonDa[i]?' class="csv-bekannt"':'')+'><td>'+esc(b.buchungstag||'')+'</td><td>'+esc(b.name||'')+'</td><td class="zweck">'+esc(b.zweck||'')+'</td>'+
       '<td class="betrag '+cls+'">'+nkFmtBetrag(b.betrag)+' €</td><td>'+belegZelle(b,i)+'</td><td><span class="csv-badge '+k.key+'">'+esc(k.label)+'</span></td>'+
-      '<td>'+umsatzZielSelect(b,i)+(istErstattung(b)?'<br><span class="csv-orange" title="Der Betrag im Reiter „Kosten“ ist maßgeblich. NeKoFix legt nur eine Aufgabe zum Prüfen an.">Erstattung – Kosten bleiben unverändert</span>':'')+(schonDa[i]?'<br><span class="muted" title="Aus einem früheren Kontoauszug bekannt – wird nicht noch einmal gezählt">schon übernommen</span>':'')+'</td></tr>'); });
+      '<td>'+umsatzZielSelect(b,i,regeln)+(istErstattung(b)?'<br><span class="csv-orange" title="Der Betrag im Reiter „Kosten“ ist maßgeblich. NeKoFix legt nur eine Aufgabe zum Prüfen an.">Erstattung – Kosten bleiben unverändert</span>':'')+(schonDa[i]?'<br><span class="muted" title="Aus einem früheren Kontoauszug bekannt – wird nicht noch einmal gezählt">schon übernommen</span>':'')+'</td></tr>'); });
   const rows=rowsArr.join('');
-  const filterZeile='<div class="csv-filterzeile"><label class="csv-filter"><input type="checkbox"'+(nurOffen?' checked':'')+' onchange="toggleNurOffen(this.checked)"> nur nicht zugeordnete</label> <label class="csv-filter"><input type="checkbox"'+(nurOhneBeleg?' checked':'')+' onchange="toggleNurOhneBeleg(this.checked)"> nur ohne Beleg</label></div>';
+  const filterZeile='<div class="csv-filterzeile"><label class="csv-filter"><input type="checkbox"'+(nurOffen?' checked':'')+' onchange="toggleNurOffen(this.checked)"> nur nicht zugeordnete</label> <label class="csv-filter"><input type="checkbox"'+(nurOhneBeleg?' checked':'')+' onchange="toggleNurOhneBeleg(this.checked)"> nur ohne Beleg</label>'+(nVorschlag||nurVorschlag?' <label class="csv-filter"><input type="checkbox"'+(nurVorschlag?' checked':'')+' onchange="toggleNurVorschlag(this.checked)"> nur Vorschläge ('+nVorschlag+')</label>':'')+'</div>'+
+    (nVorschlag?'<div class="csv-hinweis csv-vorschlag-hinweis"><b>'+nVorschlag+' Ziele sind vorgeschlagen</b> (blaue Ecke). Bitte prüfen: „Importieren“ übernimmt sie. Der Grund steht an der blauen Ecke, ein Klick darauf bestätigt.</div>':'')+
+    (nOffenAus?'<label class="csv-filter csv-offene-merken"><input type="checkbox"'+(csvOffeneMerken()?' checked':'')+' onchange="ui.csvImport.offeneMerken=this.checked"> '+(nOffenAus===1?'1 Ausgabe':nOffenAus+' Ausgaben')+' ohne Ziel trotzdem in die Liste „Steuer &amp; Belege“ aufnehmen, damit für die Steuer nichts fehlt</label>':'');
   /* US-107: Kontrollzeile – alle Buchungen berücksichtigt, Betragskontrolle, weiche Warnung, Vertrauens-Hinweis. */
   const netto=sumPos+sumNeg;
-  const csvKontrolle = bs.length ? '<div class="csv-kontrolle"><b>Kontrolle:</b> alle '+bs.length+' Buchungen berücksichtigt · Eingänge '+nkFmtBetrag(sumPos)+' € − Kosten '+nkFmtBetrag(Math.abs(sumNeg))+' € = <b>'+nkFmtBetrag(netto)+' €</b> (Saldo der Datei) '+(nOffen?'<span class="csv-orange">⚠ '+nOffen+' Umsätze bitte noch zuordnen, falls relevant</span>':'<span class="csv-ok">✓ alle zugeordnet</span>')+'<br><span class="csv-hinweis">Es wird nichts gespeichert, bis du auf „Importieren" klickst. Prüfe die Zuordnung und lade bei Bedarf das Prüfprotokoll (.xlsx).</span></div>' : '';
+  const csvKontrolle = bs.length ? '<div class="csv-kontrolle"><b>Kontrolle:</b> '+(ui.csvImport.unlesbar.length?(bs.length-ui.csvImport.unlesbar.length)+' von '+bs.length:'alle '+bs.length)+' Buchungen berücksichtigt · Eingänge '+nkFmtBetrag(sumPos)+' € − Kosten '+nkFmtBetrag(Math.abs(sumNeg))+' € = <b>'+nkFmtBetrag(netto)+' €</b> (Saldo der Datei) '+(nOffen?'<span class="csv-orange">⚠ '+nOffen+' Umsätze bitte noch zuordnen, falls relevant</span>':'<span class="csv-ok">✓ alle zugeordnet</span>')+'<br><span class="csv-hinweis">Es wird nichts gespeichert, bis du auf „Importieren" klickst. Prüfe die Zuordnung und lade bei Bedarf das Prüfprotokoll (.xlsx).</span></div>' : '';
   /* Ralf-Feedback 2026-07-30: die beiden Info-Zeilen (Datei-Meta/Zugeordnet) als gleich
      aufgebautes Raster statt zweier frei fließender Textzeilen – dieselbe Spaltenvorlage in
      beiden Zeilen sorgt dafür, dass die Werte optisch untereinander stehen. */
@@ -374,18 +431,19 @@ function renderUmsatzReview(){
   box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung</h2>'+
     '<div class="csv-objekt"><span>Import in:</span> <b>'+esc(kontoP.name)+(importJahr?' · '+esc(importJahr):'')+'</b></div>'+kontoHinweisHtml(kontoP)+
     (ui.csvImport.unlesbar.length?'<div class="csv-konto warnung" role="alert"><b>Nicht lesbar:</b> In Zeile '+ui.csvImport.unlesbar.slice(0,10).join(', ')+(ui.csvImport.unlesbar.length>10?' …':'')+' der Datei fehlt ein gültiges Datum oder ein gültiger Betrag.'+csvBeispiel(ui.csvImport.beispiel)+' Diese Buchungen werden nicht übernommen, bitte trage sie von Hand ein.</div>':'')+
-    csvMeta+
+    csvMeta+zielAnleitungHtml()+
     (bs.length? csvSumme+csvKontrolle+filterZeile+
-      '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Beleg</th><th>Vorschlag</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+      '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Beleg</th><th>Art</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
               : '<div class="csv-err">Keine Buchungen gefunden (Kopfzeile erkannt, aber keine Datenzeilen).</div>')+
     /* Ralf-Feedback 2026-07-30: Hinweistext über die volle Breite, Buttons in eigener Zeile darunter
        statt in einer gemeinsamen, dadurch zu schmal umbrechenden Zeile. */
-    '<div class="csv-foot"><span class="csv-note">Zuordnungen werden als Regel am Objekt gemerkt (IBAN bzw. Name) und beim nächsten Import automatisch vorgeschlagen. „Importieren" übernimmt: Kosten je Kostenart summiert (neue werden angelegt – Name/Rubrik später im Reiter „Kosten"), Zahlungseingänge als „erhalten" je Mieter/Monat. Zugeordnete Ausgaben erscheinen außerdem in der Liste unter „Steuer &amp; Belege“, auch „Nicht abrechnen“; „Privat“ wird nicht gespeichert, nur der Empfänger als Regel. Eine Zuordnung gilt immer für alle Buchungen desselben Empfängers. Bereits übernommene Buchungen werden beim erneuten Import übersprungen; fehlt eine früher übernommene Kostenart, fragt NeKoFix vor dem erneuten Anlegen nach.</span>'+
+    '<div class="csv-foot"><span class="csv-note">Zuordnungen werden als Regel am Objekt gemerkt (IBAN, Name oder Buchungstext) und beim nächsten Import automatisch vorgeschlagen. „Importieren" übernimmt: Kosten je Kostenart summiert (neue werden angelegt – Name/Rubrik später im Reiter „Kosten"), Zahlungseingänge als „erhalten" je Mieter/Monat. Zugeordnete Ausgaben erscheinen außerdem in der Liste unter „Steuer &amp; Belege“, auch „Nicht abrechnen“; „Privat“ wird nicht gespeichert, nur der Empfänger als Regel. Eine Zuordnung gilt für alle Buchungen desselben Empfängers, außer du setzt den Haken „nur diese Buchung“. Bereits übernommene Buchungen werden beim erneuten Import übersprungen; fehlt eine früher übernommene Kostenart, fragt NeKoFix vor dem erneuten Anlegen nach.</span>'+
     '<div class="csv-foot-actions">'+
     (bs.length? '<label class="csv-autoprot"><input type="checkbox"'+(ui.csvAutoProtokoll?' checked':'')+' onchange="setCsvAutoProtokoll(this.checked)"> Prüfprotokoll nach Import öffnen</label>':'')+
     '<button class="csv-close csv-cancel" onclick="closeUmsatzReview()">Schließen</button>'+
     (bs.length? '<button class="csv-close csv-cancel" onclick="exportUmsatzProtokoll()" title="Exakte Original-Tabelle + Spalte „erfasst" + Kontrollsummen als Excel (selbstprüfend)">Prüfprotokoll (.xlsx)</button>':'')+
     '<button class="csv-close" onclick="uebernehmeUmsaetze()">Importieren</button></div></div>';
+  if(anleitungOffen) box.querySelector('[data-ziel-anleitung]').open=true;
   const wrap1=box.querySelector('.csv-tablewrap'); if(wrap1) wrap1.scrollTop=scroll0;
   o.style.display='flex';
 }
@@ -397,7 +455,7 @@ function toggleNurOhneBeleg(v){ ui.csvImport.nurOhneBeleg=!!v; renderUmsatzRevie
 async function exportUmsatzProtokoll(){
   if(typeof ensureXlsxLib!=='function' || !(await ensureXlsxLib())) return;
   const XL=window.XLSX; const bs=ui.csvImport.buchungen||[]; if(!bs.length) return;
-  const regeln=state.objekt.importRegeln||[];
+  const regeln=csvRegeln();
   const header=ui.csvImport.header||[]; const nCols=header.length;
   const bIdx=(ui.csvImport.betragIdx==null?-1:ui.csvImport.betragIdx);
   const erfasstVon=b=>{ if(b.unlesbar) return false; const z=nkMatchRegel(b,regeln); return !!(z&&(z.art==='mieter'||z.art==='kosten'||z.art==='ausgabe')); };

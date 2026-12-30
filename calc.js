@@ -2283,25 +2283,125 @@ function nkNormIban(s) { return String(s == null ? "" : s).replace(/\s+/g, "").t
 function nkRegelSchluessel(tx) {
   const iban = nkNormIban(tx && tx.iban);
   if (iban) return { schluessel: iban, typ: "iban" };
-  return { schluessel: nkNormName(tx && tx.name), typ: "name" };
+  const name = nkNormName(tx && tx.name);
+  if (name) return { schluessel: name, typ: "name" };
+  const text = nkRegelText(tx); /* US-189: Kontoabschluss u. Ä. ohne Empfänger am Text erkennen */
+  return text ? { schluessel: text, typ: "text" } : { schluessel: nkUmsatzFingerprint(tx), typ: "buchung" };
+}
+/* US-189: gleichbleibender Teil des Buchungstexts (ohne Zahlen und Monate): "Abschluss per 31.12.2025" -> "abschluss per". */
+function nkRegelText(tx) {
+  const kern = s => nkNormName(s).split(" ").filter(w => w && !/\d/.test(w) && !/^(jan|feb|maerz|mrz|apr|mai|jun|jul|aug|sep|sept|okt|nov|dez)(uar|ruar|il|i|ust|tember|ober|ember)?$/.test(w)).join(" ");
+  return kern(tx && tx.zweck) || kern(tx && tx.buchungstext);
 }
 /* US-86: Buchung gegen gelernte Regeln matchen. IBAN zuerst, dann normalisierter Name.
    Regel = { schluessel, typ, ziel }. Rückgabe: ziel oder null. Reine Funktion. */
 function nkMatchRegel(tx, regeln) {
   if (!Array.isArray(regeln) || !regeln.length) return null;
+  if (regeln.some(x => x.typ === "buchung")) { /* US-189: Ziel nur für diese eine Buchung geht vor */
+    const fp = nkUmsatzFingerprint(tx), r = regeln.find(x => x.typ === "buchung" && x.schluessel === fp); if (r) return r.ziel; }
   const iban = nkNormIban(tx && tx.iban);
   if (iban) { const r = regeln.find(x => x.typ === "iban" && x.schluessel === iban); if (r) return r.ziel; }
   const name = nkNormName(tx && tx.name);
   if (name) { const r = regeln.find(x => x.typ === "name" && x.schluessel === name); if (r) return r.ziel; }
+  if (!iban && !name && regeln.some(x => x.typ === "text")) { const t = nkRegelText(tx), r = t && regeln.find(x => x.typ === "text" && x.schluessel === t); if (r) return r.ziel; }
   return null;
 }
 /* US-86: Regel für die Buchung setzen/ersetzen (gleicher Schlüssel überschreibt). ziel=null
    entfernt die Regel. Gibt eine NEUE Regelliste zurück (keine Mutation). Reine Funktion. */
-function nkRegelUpsert(regeln, tx, ziel) {
-  const k = nkRegelSchluessel(tx);
+function nkRegelUpsert(regeln, tx, ziel, einzeln) {
+  const k = einzeln ? { schluessel: nkUmsatzFingerprint(tx), typ: "buchung" } : nkRegelSchluessel(tx);
   const list = (Array.isArray(regeln) ? regeln : []).filter(r => !(r.typ === k.typ && r.schluessel === k.schluessel));
   if (ziel) list.push({ schluessel: k.schluessel, typ: k.typ, ziel: ziel });
   return list;
+}
+/* US-189: Ziele vorschlagen. ---------------------------------------------------------------- */
+/* Mieter zu einer Buchung: voller Name im Absender, sonst Nachname in Absender oder Zweck zusammen mit "Miete" o. Ä.
+   oder dem genauen Sollbetrag. Mehrere Treffer: Mietzeit, dann Sollbetrag entscheiden, sonst kein Vorschlag. */
+function nkMieterVorschlag(b, einheiten) {
+  const stop = /^(familie|fam|herr|herrn|frau|eheleute|und|dr|prof|gmbh|ag|kg|ug|gbr|ohg|co|mieter|neuer|leerstand|\d+)$/;
+  const tok = s => nkNormName(s).split(" ").filter(w => w.length >= 2 && !stop.test(w));
+  const bank = new Set(tok(b.name)), zweck = new Set(tok(b.zweck)), monat = String(b.datum || "").slice(0, 7);
+  const miete = /\b(\w*miete|nebenkosten|stellplatz|garage)\b/.test(nkNormName(b.zweck)), T = [];
+  (einheiten || []).forEach(e => (e.mv || []).forEach(m => {
+    const t = tok(m.mieter); if (!t.length || !t.some(w => w.length >= 3)) return;
+    const nach = String(m.mieter).includes(",") ? tok(String(m.mieter).split(",")[0]).pop() : t[t.length - 1];
+    const soll = !!monat && Math.abs(nkSollAm(m, monat) - b.betrag) < 0.005;
+    const stark = t.every(w => bank.has(w)) || (bank.size >= 2 && [...bank].every(w => t.includes(w)));
+    if (!stark && !(nach && nach.length >= 3 && (bank.has(nach) || zweck.has(nach)) && (miete || soll))) return;
+    T.push({ e, m, stark, soll, zeit: (!m.von || m.von.slice(0, 7) <= monat) && (m.laeuft || !m.bis || m.bis.slice(0, 7) >= monat) });
+  }));
+  let l = T.some(x => x.stark) ? T.filter(x => x.stark) : T;
+  for (const k of ["zeit", "soll"]) if (l.length > 1 && l.some(x => x[k])) l = l.filter(x => x[k]);
+  return l.length === 1 ? l[0] : null;
+}
+const NK_KOSTEN_WOERTER = [
+  ["Grundsteuer", /grundsteuer/],
+  ["Müllbeseitigung", /\bmuell|\babfall|restmuell|biotonne/],
+  ["Wasser / Abwasser", /\bwasser\b|abwasser|frischwasser|trinkwasser|niederschlagswasser|regenwasser|wasser(werk|versorg|gebuehr|abschlag|verband)|entwaesser|kanalgebuehr/],
+  ["Gebäudeversicherung", /gebaeude\w*versicher|gebaeude\w* (haftpflicht|\w*versicher)|grundbesitzer ?haftpflicht/],
+  ["Schornsteinreinigung", /schornstein|kaminkehrer|\bkehrung|\bkehr und/],
+  ["Gebäudereinigung", /treppenhausreinigung|treppenreinigung|gebaeudereinigung|hausreinigung|unterhaltsreinigung|reinigungsdienst/],
+  ["Gartenpflege", /gartenpflege|gartenarbeit|gruenpflege|rasenpflege/],
+  ["Hauswart", /hausmeister|hauswart/],
+  ["Beleuchtung / Allgemeinstrom", /allgemeinstrom|hausstrom|beleuchtung/],
+  ["Aufzug", /aufzug|fahrstuhl/],
+  ["Ungezieferbekämpfung", /ungeziefer|schaedlingsbek/],
+  ["Straßenreinigung", /strassenreinigung|winterdienst/],
+  ["", /heizung|heizkosten|heizoel|fernwaerme|messdienst|\bgas\b|erdgas|gasversorg|gasabschlag|\btechem\b|\bista\b|\bbrunata\b|\bminol\b/], /* nur, wenn es die Kostenart schon gibt */
+];
+/* Kostenart oder Sonstige Ausgabe aus den Wörtern der Buchung; bei Widerspruch oder Mehrdeutigkeit kein Vorschlag. */
+function nkTextVorschlag(b, kosten, objekt) {
+  const eigen = new Set(nkNormName(((objekt || {}).addr || "") + " " + ((objekt || {}).name || "")).split(" "));
+  const T = s => nkNormName(s).split(" ").filter(w => !eigen.has(w)).join(" ");
+  const zweck = T(b.zweck), name = T(b.name), alles = [T(b.buchungstext), name, zweck].join(" ").trim();
+  if (b.betrag > 0 && !/gutschrift|erstattung|guthaben|rueckzahlung/.test(zweck)) return null;
+  const aus = grund => ({ ziel: { art: "ausgabe" }, grund });
+  if (/\babschluss per\b|^abschluss\b|kontoabschluss|rechnungsabschluss|kontofuehrung|kontogebuehr|entgelt auslagen|mietkautionskont/.test(alles)) return b.betrag < 0 ? aus("Bankgebühr, nicht umlagefähig") : null;
+  if (/darlehen|kreditrate|tilgung|hypothek/.test(alles)) return b.betrag < 0 ? { ziel: { art: "ignorieren" }, grund: "Darlehen: nicht abrechnen, bleibt für die Steuer in der Liste" } : null;
+  if (/hausverwaltung|verwaltergebuehr|verwalterverguetung|steuerberat|rechtsanwalt|\bnotar\b|haus und grund/.test(alles)) return aus("Verwaltungskosten, nicht umlagefähig");
+  const wartung = /wartung|pruefung/.test(alles);
+  if (/reparatur|instandsetz|instandhalt|sanierung|modernisierung|sturmschaden|dachdecker|\beinbau\b|erneuerung|neue heizung/.test(alles) || (/waermepumpe/.test(alles) && !/strom/.test(alles))) return wartung ? null : aus("Reparatur oder Anschaffung, nicht umlagefähig");
+  const kat = t => NK_KOSTEN_WOERTER.filter(k => k[1].test(t)), K = (kosten || []).map(k => String(k.bez || "").trim()).filter(Boolean);
+  let l = kat(zweck); if (!l.length) l = kat(name.replace(/\bheizung\w*/g, "")); /* „Heizungsbau“ allein sagt nichts über die Rechnung */ if (l.length !== 1) return null;
+  let da = K.filter(x => { const y = kat(nkNormName(x)); return y.length === 1 && y[0] === l[0] || (l[0][0] && x === l[0][0]); });
+  if (!l[0][0]) da = K.filter(x => l[0][1].test(nkNormName(x)));
+  if (da.length > 1) da = da.filter(x => (" " + zweck + " " + name + " ").includes(" " + nkNormName(x) + " "));
+  if (da.length === 1) return { ziel: { art: "kosten", bez: da[0] }, grund: "Text passt zur Kostenart „" + da[0] + "“" };
+  return !l[0][0] || K.some(x => kat(nkNormName(x)).includes(l[0])) ? null : { ziel: { art: "kosten", bez: l[0][0] }, grund: "Text passt zu „" + l[0][0] + "“ (Kostenart wird neu angelegt)" };
+}
+/* Vorschläge für alle Buchungen ohne Regel. ctx: {einheiten, kosten, objekt, gesehen, belege:[{art,bez}|null je Buchung],
+   andere: Regeln anderer Jahrgänge, abgelehnt:Set("typ|schluessel")}. Einheitliche Empfänger bekommen eine gemeinsame
+   Regel, gemischte (Einbau und Wartung derselben Firma) je Buchung eine. Rückgabe: Regeln mit `grund`. Reine Funktion. */
+function nkZielVorschlaege(buchungen, regeln, ctx) {
+  const c = ctx || {}, nein = c.abgelehnt || new Set(), bekannt = nkSchonUebernommen(buchungen, c.gesehen), G = new Map(), out = [];
+  const andere = (c.andere || []).filter(r => r.typ !== "buchung" && r.ziel && ["kosten", "ausgabe", "ignorieren"].includes(r.ziel.art));
+  const einer = (b, i) => {
+    if (b.unlesbar || bekannt[i] || !b.betrag || nein.has("buchung|" + nkUmsatzFingerprint(b))) return null;
+    const v = nkMieterVorschlag(b, c.einheiten), z = nkNormName(b.zweck);
+    if (v && (b.betrag > 0 || nkIstRueckbuchung(b) || (v.stark && /kaution|guthaben/.test(z)))) {
+      if (/kaution/.test(z) && !/miete\b/.test(z)) return { ziel: { art: "ignorieren" }, grund: "Kaution ist keine Miete" };
+      return { ziel: { art: "mieter", einheitId: v.e.id, mvId: v.m.id }, grund: (v.stark ? "Name" : "Nachname") + " passt zu " + v.m.mieter };
+    }
+    const bel = (c.belege || [])[i];
+    if (bel && b.betrag < 0) return { ziel: bel.art === "kosten" ? { art: "kosten", bez: bel.bez } : { art: "ausgabe" }, grund: "Passender Beleg bei „" + bel.bez + "“" };
+    const a = b.betrag < 0 && nkMatchRegel(b, andere); if (a) return { ziel: a, grund: "Wie in einem anderen Jahr dieses Objekts" };
+    return c.ohneText ? null : nkTextVorschlag(b, c.kosten, c.objekt); /* ohneText: Konto gehört zu mehreren Objekten, „Grundsteuer“ kann das andere Haus meinen */
+  };
+  (buchungen || []).forEach((b, i) => {
+    if (nkMatchRegel(b, regeln)) return;
+    const k = nkRegelSchluessel(b), s = k.typ + "|" + k.schluessel; if (nein.has(s)) return;
+    if (!G.has(s)) G.set(s, []); G.get(s).push({ b, v: einer(b, i), bekannt: bekannt[i] });
+  });
+  G.forEach(l => {
+    const n = new Map(); l.forEach(x => { if (x.v) { const s = JSON.stringify(x.v.ziel); n.set(s, (n.get(s) || 0) + 1); } });
+    if (!n.size) return;
+    const top = [...n].sort((x, y) => y[1] - x[1])[0][0], muster = l.find(x => x.v && JSON.stringify(x.v.ziel) === top);
+    /* Beim Mieter gelten auch Zahlungen ohne erkennbaren Zweck; bei Firmen bleibt Unklares offen. */
+    const alle = !l.some(x => x.bekannt) && (muster.v.ziel.art === "mieter" ? true : n.size === 1 && l.every(x => x.v));
+    if (alle) out.push(Object.assign(nkRegelSchluessel(muster.b), { ziel: muster.v.ziel, grund: muster.v.grund }));
+    l.forEach(x => { if (x.v && !(alle && JSON.stringify(x.v.ziel) === top)) out.push({ schluessel: nkUmsatzFingerprint(x.b), typ: "buchung", ziel: x.v.ziel, grund: x.v.grund }); });
+  });
+  return out;
 }
 /* Ralf-Feedback 2026-07-30: korrigiert der Nutzer nach dem Import den Dienstleister-Namen einer
    per CSV angelegten "Sonstigen Ausgabe" (US-130), merkt sich die zugehörige Regel diesen Namen –
@@ -2500,7 +2600,7 @@ function nkAehnlicheBuchungen(buchungen, gesehen) {
   const bekannt = nkSchonUebernommen(B, gesehen), out = [];
   B.forEach((b, i) => {
     if (bekannt[i] || !b.datum) return;
-    const iban = nkNormIban(b.iban), j = rest.findIndex(r => r.betrag === nkCent(b.betrag) && (r.iban && iban ? r.iban === iban : nkNamePasst(r.zweck, b.zweck)) && Math.abs(Date.parse(r.datum) - Date.parse(b.datum)) <= 3 * 86400000);
+    const iban = nkNormIban(b.iban), j = rest.findIndex(r => r.betrag === nkCent(b.betrag) && (r.iban && iban ? r.iban === iban : (r.datum === b.datum || nkNamePasst(r.zweck, b.zweck))) && Math.abs(Date.parse(r.datum) - Date.parse(b.datum)) <= 3 * 86400000);
     if (j >= 0) out.push({ i, b, fpAlt: rest.splice(j, 1)[0].fp });
   });
   return out;
@@ -2525,7 +2625,7 @@ function nkBetragHerkunft(k, objekt, kosten) {
   const quelle = k.techem && (objekt || {}).techem ? "techem" : k.betragAusBeleg ? "beleg" : k.vorjahr ? "vorjahr" : zahlungen.length ? "bank" : "hand";
   return { quelle, betrag, zahlungen: alle, bank, rest: quelle === "bank" ? (nkCent(betrag) - nkCent(bank)) / 100 : 0 };
 }
-function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nurListe) {
+function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nurListe, offenMerken) {
   const cent = v => Math.round((+v || 0) * 100), key = nkUmsatzKey;
   const alt = bestehend || [], ziel = u => nkMatchRegel(u, regeln) || {};
   const liste = alt.filter(u => ziel(u).art !== "privat").map(u => Object.assign({}, u));
@@ -2544,11 +2644,11 @@ function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nur
   (buchungen || []).forEach(b => {
     if (!(cent(b.betrag) < 0)) return;
     const z = ziel(b).art;
-    if (!z) { offen++; return; }
+    if (!z) { offen++; if (!offenMerken) return; } /* US-189: auch ohne Ziel in die Liste, damit für die Steuer nichts fehlt */
     if (z === "privat" || (z === "mieter" && nkIstRueckbuchung(b))) return; /* zurückgebuchte Miete ist keine Ausgabe */
     let u = (vorrat[key(b)] || []).shift();
     if (!u && b.datum) { u = (vorrat[key(Object.assign({}, b, { datum: "" }))] || []).shift(); if (u) { u.datum = b.datum; u.jahr = b.datum.slice(0, 4); } } /* US-188: früher ohne Datum übernommen */
-    if (!u) { u = { id: ++id, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", betrag: +b.betrag, jahr: String(b.datum || "").slice(0, 4) }; liste.push(u); neu++; }
+    if (!u) { u = { id: ++id, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", betrag: +b.betrag, jahr: String(b.datum || "").slice(0, 4) }; if (!u.name && !u.iban && b.buchungstext) u.buchungstext = b.buchungstext; liste.push(u); neu++; }
     if (!gibtEs(u.pos)) { const p = position(u); if (p) u.pos = p; else delete u.pos; }
     if (nurListe) { if (nurListe(b)) u.nurListe = true; else delete u.nurListe; }
   });
@@ -4000,6 +4100,10 @@ if (typeof module !== "undefined" && module.exports) {
     nkVorsortierung,
     nkNormIban,
     nkRegelSchluessel,
+    nkRegelText,
+    nkMieterVorschlag,
+    nkTextVorschlag,
+    nkZielVorschlaege,
     nkMatchRegel,
     nkRegelUpsert,
     nkUmsatzFingerprint,
