@@ -6,7 +6,7 @@
 function setCsvAutoProtokoll(v){ ui.csvAutoProtokoll=!!v; }
 function importUmsaetze(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ return; }
   const dateiname=f.name; const r=new FileReader();
-  r.onload=function(){ try{ r.text=new TextDecoder('utf-8').decode(r.result); if(r.text.includes('\uFFFD')) r.text=new TextDecoder('windows-1252').decode(r.result); /* US-171: viele Banken liefern noch nicht UTF-8 */ const res=nkParseUmsatzCsv(r.text); ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, unlesbar:res.unlesbar||[], header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
+  r.onload=function(){ try{ const res=nkParseUmsatzCsv(nkCsvText(r.result)); /* US-171/188: Zeichensatz erkennen */ ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, unlesbar:res.unlesbar||[], beispiel:res.beispiel, header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
     catch(e){ alert('CSV konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
   r.readAsArrayBuffer(f); }
 /* US-85: Anzeige-Mapping der reinen Vorsortierung (calc.js: nkVorsortierung) auf Badge + Label. */
@@ -16,6 +16,8 @@ function umsatzKategorie(b){
   if(key==='kosten')  return {key:'kosten',  label:'Kosten'};
   return {key:'ignor', label:'ggf. ignorieren'};
 }
+/* US-188: zeigt, was in der Datei steht, damit die Ursache erkennbar ist */
+function csvBeispiel(x){ return x?' In Zeile '+x.zeile+' steht als '+(x.datumOk?'Betrag „'+esc(x.betrag):'Datum „'+esc(x.datum))+'“, erwartet wird z. B. '+(x.datumOk?'„-123,45“':'„31.12.2025“')+'.':''; }
 function closeUmsatzReview(){ const o=document.getElementById('csv_overlay'); if(o) o.style.display='none'; }
 /* US-86/130: Ziel einer Buchung kodieren/dekodieren für das <select> (Wert <-> Regel-Ziel). */
 function umsatzZielWert(ziel){ if(!ziel) return ''; if(ziel.art==='ignorieren'||ziel.art==='privat') return ziel.art;
@@ -95,7 +97,7 @@ function erstattungenMerken(neue){
    nicht ungefragt zu den Kosten dieses Jahrgangs zählen. Rückgabe: Set der Buchungen, die nur in die Liste
    kommen; null = Import abbrechen. */
 async function _nurFuerDieListe(){
-  const bs=ui.csvImport.buchungen, o=state.objekt, bekannt=nkSchonUebernommen(bs, o.importGesehen);
+  const bs=ui.csvImport.buchungen.filter(b=>!b.unlesbar), o=state.objekt, bekannt=nkSchonUebernommen(bs, o.importGesehen);
   const ausserhalb=bs.filter((b,i)=>b.betrag<0 && !bekannt[i] && b.datum && o.von && o.bis && (b.datum<o.von||b.datum>o.bis) && (nkMatchRegel(b, o.importRegeln||[])||{}).art==='kosten');
   const gemerkt=new Set((o.umsaetze||[]).filter(u=>u.nurListe).map(nkUmsatzKey));
   if(!ausserhalb.length || ausserhalb.every(b=>gemerkt.has(nkUmsatzKey(b)))) return new Set(ausserhalb);
@@ -112,8 +114,8 @@ async function uebernehmeUmsaetze(){
   ensureIds();
   /* US-171: alles auf Kopien vorbereiten und erst nach der letzten Rückfrage schreiben – ein Abbruch ändert nichts. */
   const o=state.objekt, r2=v=>Math.round(v*100)/100, trim=x=>String(x||'').trim();
-  let buchungen=ui.csvImport.buchungen, regeln=o.importRegeln||[], gesehen=(o.importGesehen||[]).slice();
-  let umsaetze=nkClone(o.umsaetze||[]), gebucht=nkClone(nkGebucht(o, state.kosten));
+  let buchungen=ui.csvImport.buchungen.filter(b=>!b.unlesbar), regeln=o.importRegeln||[], gesehen=(o.importGesehen||[]).map(nkFpLang); /* US-188 */
+  let umsaetze=nkClone(o.umsaetze||[]), gebucht=nkClone(nkGebucht(o, state.kosten)).map(g=>Object.assign(g,g.fp?{fp:nkFpLang(g.fp)}:{}));
   const altbestand=!o.gebucht && gesehen.length>0, info=[], aufgaben=[], getrennt=new Set();
   const frage=async(titel,text,antworten)=>{ const w=await frageAuswahl(titel, text, antworten.concat({wert:'abbruch',text:'Import abbrechen'}), 'abbruch'); return w==='abbruch'||!ui.csvImport ? null : w; };
   const zeile=b=>fmtDatum(b.datum)+' · '+(b.name||'ohne Name')+' · '+eur(Math.abs(b.betrag));
@@ -130,7 +132,7 @@ async function uebernehmeUmsaetze(){
   }
   /* 2. Zahlungen, die in einem anderen Objekt oder Jahrgang schon als Kosten zählen */
   const woanders=new Map(), hier=nkSchonUebernommen(buchungen, gesehen);
-  objekte.forEach((d,ix)=>{ if(ix===aktivIdx||!d||!d.objekt) return; const fremd=new Set(nkGebucht(d.objekt, d.kosten).filter(e=>e.art!=='mieter').map(e=>e.fp));
+  objekte.forEach((d,ix)=>{ if(ix===aktivIdx||!d||!d.objekt) return; const fremd=new Set(nkGebucht(d.objekt, d.kosten).filter(e=>e.art!=='mieter').map(e=>nkFpLang(e.fp)));
     if(fremd.size) buchungen.forEach((b,i)=>{ if(!hier[i] && b.betrag<0 && !nurListe.has(b) && ['kosten','ausgabe'].includes((nkMatchRegel(b,regeln)||{}).art) && fremd.has(nkUmsatzFingerprint(b))) woanders.set(b, objName(d,ix)+(objektJahr(d)?' '+objektJahr(d):'')); }); });
   if(woanders.size){
     const w=await frage('Schon in einem anderen Objekt erfasst?', 'Diese Zahlungen zählen bereits zu den Kosten von „'+[...new Set(woanders.values())].join('“, „')+'“:\n\n'+auszug([...woanders.keys()].map(zeile)),
@@ -371,7 +373,7 @@ function renderUmsatzReview(){
   const kontoP=kontoPruefung(), importJahr=objektJahr(snapshot());
   box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung</h2>'+
     '<div class="csv-objekt"><span>Import in:</span> <b>'+esc(kontoP.name)+(importJahr?' · '+esc(importJahr):'')+'</b></div>'+kontoHinweisHtml(kontoP)+
-    (ui.csvImport.unlesbar.length?'<div class="csv-konto warnung" role="alert"><b>Nicht lesbar:</b> In Zeile '+ui.csvImport.unlesbar.slice(0,10).join(', ')+(ui.csvImport.unlesbar.length>10?' …':'')+' der Datei fehlt ein gültiges Datum oder ein gültiger Betrag. Bitte diese Buchungen von Hand prüfen.</div>':'')+
+    (ui.csvImport.unlesbar.length?'<div class="csv-konto warnung" role="alert"><b>Nicht lesbar:</b> In Zeile '+ui.csvImport.unlesbar.slice(0,10).join(', ')+(ui.csvImport.unlesbar.length>10?' …':'')+' der Datei fehlt ein gültiges Datum oder ein gültiger Betrag.'+csvBeispiel(ui.csvImport.beispiel)+' Diese Buchungen werden nicht übernommen, bitte trage sie von Hand ein.</div>':'')+
     csvMeta+
     (bs.length? csvSumme+csvKontrolle+filterZeile+
       '<div class="csv-tablewrap"><table class="csv-table"><thead><tr><th>Datum</th><th>Name</th><th>Verwendungszweck</th><th>Betrag</th><th>Beleg</th><th>Vorschlag</th><th>Ziel</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
@@ -398,7 +400,7 @@ async function exportUmsatzProtokoll(){
   const regeln=state.objekt.importRegeln||[];
   const header=ui.csvImport.header||[]; const nCols=header.length;
   const bIdx=(ui.csvImport.betragIdx==null?-1:ui.csvImport.betragIdx);
-  const erfasstVon=b=>{ const z=nkMatchRegel(b,regeln); return !!(z&&(z.art==='mieter'||z.art==='kosten'||z.art==='ausgabe')); };
+  const erfasstVon=b=>{ if(b.unlesbar) return false; const z=nkMatchRegel(b,regeln); return !!(z&&(z.art==='mieter'||z.art==='kosten'||z.art==='ausgabe')); };
   const belege=nkBelegListe(state.kosten, state.ausgaben), abgleich=nkBelegeZuUmsaetzen(bs, belege); /* US-146: Belegname als letzte Spalte, damit die Formeln unverändert bleiben */
   /* Blatt „Umsätze" = exakte Kopie der Original-Tabelle, „erfasst" (x) als erste Spalte A. */
   const erklaerung='Alle importierten (erfassten) Umsätze sind in Spalte „erfasst" mit „x" gekennzeichnet.';
