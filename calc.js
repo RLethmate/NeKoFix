@@ -3390,6 +3390,41 @@ function nkTechemEinheit(beleg, einheiten, kosten) {
 function nkTechemFingerprint(beleg) {
   return [nkTechemKennung(beleg), beleg.von, beleg.bis].concat(beleg.positionen.map(p => p.key + "=" + p.gesamtbetrag + "/" + p.ihreMenge)).join(";");
 }
+/* US-181: Eingetragene Angaben, denen die Abrechnung widerspricht. Vor dem Übernehmen wird danach gefragt, nie still ersetzt.
+   Leere Felder, unbestätigte Vorjahresbeträge und bloße Unterschiede der Schreibweise zählen nicht. e/m = Einheit und Mieter der
+   Abrechnung (fehlen bei einer neuen Einheit). Rückgabe [{key, name, art, alt, neu}]; art = text | eur | qm | menge | schluessel | energie | co2. */
+function nkTechemAbweichungen(beleg, s, e, m) {
+  const out = [], Z = s.zahlung || {}, voll = v => !!String(v == null ? "" : v).trim();
+  const text = (key, name, alt, neu, norm) => { if (voll(alt) && voll(neu) && norm(alt) !== norm(neu)) out.push({ key, name, art: "text", alt: String(alt).trim(), neu: String(neu).trim() }); };
+  const zahl = (key, name, art, alt, neu, tol) => { if (+alt && Math.abs(+alt - (+neu || 0)) > tol) out.push({ key, name, art, alt: +alt, neu: +neu || 0 }); };
+  text("empfaenger", "Vermieter", Z.empfaenger, beleg.kontoinhaber || beleg.absenderName, nkNormName);
+  text("anschrift", "Anschrift des Vermieters", Z.anschrift, beleg.absenderAnschrift, nkNormName);
+  if (nkIbanGueltig(beleg.iban)) /* geschwärzt oder falsch gelesen: die eingetragene bleibt ohne Rückfrage */ text("iban", "IBAN", nkFmtIban(Z.iban), nkFmtIban(beleg.iban), nkNormIban);
+  const fl = beleg.positionen.find(p => p.schluessel === "flaeche");
+  if (e && m && !nkMieterPlatzhalter(m.mieter)) text("mieter|" + m.id, "Mieter in „" + e.name + "“", m.mieter, beleg.mieterName, nkNormName);
+  if (e && fl) zahl("flaeche|" + e.id, "Fläche von „" + e.name + "“", "qm", e.flaeche, fl.ihreMenge, 0.05);
+  const heiz = beleg.positionen.filter(p => p.rubrik === "Heizkosten"), block = heiz.find(p => p.schluessel === "verbrauch");
+  nkTechemInhalt(beleg).positionen.forEach(x => {
+    const k = (s.kosten || [])[nkTechemPositionIndex(s.kosten, x.key)]; if (!k) return;
+    const istBlock = x.key === NK_TECHEM_HEIZUNG, p = istBlock ? block : beleg.positionen.find(y => y.key === x.key), n = "„" + k.bez + "“, ";
+    if (!k.vorjahr) zahl("betrag|" + x.key, n + "Betrag", "eur", k.betrag, x.betrag, 0.01);
+    if (!istBlock && k.schluessel && k.schluessel !== p.schluessel) out.push({ key: "schluessel|" + x.key, name: n + "Verteilerschlüssel", art: "schluessel", alt: k.schluessel, neu: p.schluessel });
+    if (!istBlock) text("einheit|" + x.key, n + "Maßeinheit", k.einheit, p.einheit, v => String(v).trim());
+    if (p.schluessel === "verbrauch") zahl("gesamtmenge|" + x.key, n + "Gesamtmenge", "menge", k.gesamtmenge, p.gesamtmenge, 0.05);
+    if (!istBlock) return;
+    const ea = nkTechemEnergieartKey(beleg.energietraeger, p.einheit), c = nkTechemCo2(beleg);
+    if (ea && k.energieart && k.energieart !== ea) out.push({ key: "energieart", name: n + "Energieart", art: "energie", alt: k.energieart, neu: ea });
+    if (c && (+k.co2Kg || +k.co2Kosten) && (Math.abs((+k.co2Kg || 0) - c.kg) > 0.5 || Math.abs((+k.co2Kosten || 0) - c.kosten) > 0.5)) out.push({ key: "co2", name: n + "CO₂-Angaben", art: "co2", alt: { kg: +k.co2Kg || 0, kosten: +k.co2Kosten || 0 }, neu: c });
+  });
+  return out;
+}
+/* Leer oder von der App vergeben („Mieter 1"): kein eingetragener Name. */
+function nkMieterPlatzhalter(name) { return /^(Mieter \d+)?$/.test(String(name || "").trim()); }
+/* CO2-Werte des Gebäudes, soweit sie auf die Heizung entfallen; null = keine Angabe. */
+function nkTechemCo2(beleg) {
+  const roh = beleg.co2AnteilHeizungProzent, anteil = roh !== "" && roh != null ? +roh : 100;
+  return (beleg.co2KgGebaeude || beleg.co2KostenGebaeude) && anteil > 0 ? { kg: (+beleg.co2KgGebaeude || 0) * anteil / 100, kosten: (+beleg.co2KostenGebaeude || 0) * anteil / 100 } : null;
+}
 /* gleich = genau diese Abrechnung ist schon übernommen; ersetzt = andere Abrechnung derselben Einheit;
    zeitraum = eingelesene Abrechnungen mit anderem Zeitraum. */
 function nkTechemStatus(beleg, einheitId, techem, einheiten) {
@@ -3827,6 +3862,9 @@ if (typeof module !== "undefined" && module.exports) {
     nkNameAusDateiname,
     nkObjektDateiname,
     nkJahrgangIds,
+    nkTechemAbweichungen,
+    nkTechemCo2,
+    nkMieterPlatzhalter,
     nkPfadText,
     nkProzentDelta,
     nkNormName,

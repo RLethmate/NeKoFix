@@ -117,9 +117,9 @@ function techemStatusAktualisieren() {
   const einheitId = +sel.value || 0, st = nkTechemStatus(beleg, einheitId, state.objekt.techem, state.einheiten);
   const name = id => '„' + esc((state.einheiten.find(e => e.id === id) || {}).name || '?') + '“', zeit = i => i.von && i.bis ? fmtDatum(i.von) + ' – ' + fmtDatum(i.bis) : 'Zeitraum nicht erkannt';
   const teile = [];
-  if (st.gleich) teile.push('<b>Diese Abrechnung ist schon übernommen</b> (Einheit ' + name(st.gleich.einheitId) + ', am ' + fmtDatum(st.gleich.am) + '). Erneutes Übernehmen zählt nichts doppelt, setzt aber von Hand geänderte Beträge auf die Werte der Abrechnung zurück.');
+  if (st.gleich) teile.push('<b>Diese Abrechnung ist schon übernommen</b> (Einheit ' + name(st.gleich.einheitId) + ', am ' + fmtDatum(st.gleich.am) + '). Erneutes Übernehmen zählt nichts doppelt. Weichen deine Angaben ab, wirst du vorher gefragt.');
   else if (st.ersetzt) teile.push('<b>Für ' + name(einheitId) + ' ist schon eine andere Abrechnung übernommen</b> (' + zeit(st.ersetzt) + (st.ersetzt.mieter ? ', ' + esc(st.ersetzt.mieter) : '') + '). Ihr Verbrauch wird ersetzt, nicht addiert. Bei zwei Abrechnungen wegen eines Mieterwechsels bitte den Verbrauch danach von Hand zusammenzählen.');
-  if (!st.gleich && st.zeitraum) teile.push('<b>Anderer Zeitraum:</b> Bisher eingelesen ist ' + zeit(st.zeitraum) + ', diese Abrechnung gilt für ' + zeit(beleg) + '. Beim Übernehmen werden die Gesamtkosten ersetzt.');
+  if (!st.gleich && st.zeitraum) teile.push('<b>Anderer Zeitraum:</b> Bisher eingelesen ist ' + zeit(st.zeitraum) + ', diese Abrechnung gilt für ' + zeit(beleg) + '. Weichen die Gesamtkosten ab, wirst du vor dem Übernehmen gefragt.');
   /* US-171: passt der Zeitraum überhaupt zu dieser Abrechnung? */
   const o = state.objekt;
   if (beleg.von && beleg.bis && o.von && o.bis && (beleg.von !== o.von || beleg.bis !== o.bis)) teile.push(beleg.bis < o.von || beleg.von > o.bis
@@ -132,7 +132,7 @@ function techemStatusAktualisieren() {
     const block = mitBlock && p.rubrik === 'Heizkosten', k = state.kosten[nkTechemPositionIndex(state.kosten, block ? NK_TECHEM_HEIZUNG : p.key)], soll = block ? heizSumme : p.gesamtbetrag;
     let text = 'neu';
     if (k) {
-      if (Math.abs((+k.betrag || 0) - soll) > 0.01) text = 'wird ersetzt (bisher ' + eur(k.betrag) + ')';
+      if (Math.abs((+k.betrag || 0) - soll) > 0.01) text = (k.vorjahr ? 'ersetzt den Vorjahreswert ' : 'weicht ab, bisher ') + eur(k.betrag);
       else if (p.schluessel === 'verbrauch' && Math.abs((+(k.verbrauch || {})[einheitId] || 0) - p.ihreMenge) > 0.001) text = 'vorhanden, Verbrauch wird ergänzt';
       else text = 'vorhanden, unverändert';
     }
@@ -183,7 +183,7 @@ function techemFlaecheHinweisAktualisieren() {
   const aktuell = e ? (+e.flaeche || 0) : 0;
   if (!e) { hinweisEl.textContent = ''; }
   else if (!aktuell) hinweisEl.textContent = 'Fläche „' + esc(e.name) + '" ist noch nicht erfasst – wird beim Übernehmen auf ' + nkFmtZahl(pdfFlaeche) + ' m² gesetzt.';
-  else if (Math.abs(aktuell - pdfFlaeche) > 0.05) hinweisEl.textContent = 'Achtung: „' + esc(e.name) + '" ist aktuell mit ' + nkFmtZahl(aktuell) + ' m² erfasst, die Abrechnung nennt ' + nkFmtZahl(pdfFlaeche) + ' m² für diese Einheit – wird beim Übernehmen aktualisiert und als unbestätigter Vorschlag markiert (blaues Eck bei „Objekt & Einheiten").';
+  else if (Math.abs(aktuell - pdfFlaeche) > 0.05) hinweisEl.textContent = 'Achtung: „' + esc(e.name) + '" ist aktuell mit ' + nkFmtZahl(aktuell) + ' m² erfasst, die Abrechnung nennt ' + nkFmtZahl(pdfFlaeche) + ' m² für diese Einheit – beim Übernehmen wirst du gefragt, welcher Wert gilt.';
   else hinweisEl.textContent = '';
 }
 function techemReviewSchliessen() { const ov = document.getElementById('techem_overlay'); if (ov) ov.hidden = true; _techemBeleg = null; }
@@ -196,19 +196,28 @@ function techemReviewSchliessen() { const ov = document.getElementById('techem_o
    gesetzt (k.verbrauch bleibt für andere Einheiten unangetastet – die werden über weitere Importe
    ergänzt). */
 function techemPositionFinden(p) { return nkTechemPositionIndex(state.kosten, p.key); } /* US-170 */
-/* Ralf-Vorgabe 2026-07-11: bereits vorhandene Werte (Mieter-Name/Vermieter/Anschrift/IBAN) NICHT
-   stumm überschreiben, sondern – wie beim Vorjahres-Kosten-Übernehmen (US-90) – direkt mit dem
-   neuen Wert überschreiben, aber als unbestätigten Vorschlag markieren (blaues Eck), solange der
-   alte Wert nicht leer und nicht bereits identisch war. */
-function techemIstAbweichenderVorschlag(alt, neu) {
-  const a = String(alt || '').trim(), n = String(neu || '').trim();
-  return !!a && a !== n;
+/* US-181: Weicht die Abrechnung von eingetragenen Angaben ab, entscheidet der Nutzer VOR dem Übernehmen (bis dahin wurde sofort
+   überschrieben und nur mit einer blauen Ecke markiert, der alte Wert war weg). Was er behält, merkt sich objekt.techem.behalten je
+   Techem-Wert, damit dieselbe Frage nicht bei jeder weiteren Einheit kommt; beim erneuten Einlesen derselben Abrechnung wird neu gefragt.
+   Rückgabe { behalten: {key: Techem-Wert}, entschieden: Set der gefragten Schlüssel } oder null bei Abbruch. */
+function techemWertText(art, v) {
+  return art === 'eur' ? eur(v) : art === 'qm' ? nkFmtZahl(v) + ' m²' : art === 'menge' ? nkFmtZahl(v) : art === 'schluessel' ? (SCHLUESSEL[v] || v)
+    : art === 'energie' ? nkEnergieart(v).label : art === 'co2' ? nkFmtZahl(v.kg) + ' kg, ' + eur(v.kosten) : v;
 }
-/* Zahlen-Variante von techemIstAbweichenderVorschlag (z. B. Gesamtmenge) – mit Tolerenz statt
-   exaktem String-Vergleich, da Rundungen/Formatierung sonst fälschlich als Abweichung zählen. */
-function techemIstAbweichendeZahl(alt, neu, tol) {
-  const a = +alt || 0, n = +neu || 0;
-  return a > 0 && Math.abs(a - n) > (tol == null ? 0.05 : tol);
+async function techemAbweichungenKlaeren(beleg, einheit, mv, erneut) {
+  const behalten = Object.assign({}, (state.objekt.techem || {}).behalten), merk = a => JSON.stringify(a.neu);
+  const alle = nkTechemAbweichungen(beleg, state, einheit, mv), fragen = alle.filter(a => erneut || behalten[a.key] !== merk(a));
+  const erg = { behalten: behalten, entschieden: new Set(alle.map(a => a.key)) };
+  if (!fragen.length) return erg;
+  const setze = (a, b) => { if (b) behalten[a.key] = merk(a); else delete behalten[a.key]; };
+  const zeile = a => a.name + '\nbisher: ' + techemWertText(a.art, a.alt) + '\nTechem: ' + techemWertText(a.art, a.neu);
+  const frage = (l, einzeln) => frageAuswahl('Eingetragene Angaben behalten?', (l.length === 1 ? 'Die Techem-Abrechnung nennt einen anderen Wert:' : 'Die Techem-Abrechnung nennt andere Werte:') + '\n\n' + l.map(zeile).join('\n\n'),
+    [{ wert: 'behalten', text: l.length === 1 ? 'Bisherigen Wert behalten' : 'Alle bisherigen Werte behalten', haupt: true }, { wert: 'techem', text: l.length === 1 ? 'Wert aus der Abrechnung nehmen' : 'Alle Werte aus der Abrechnung nehmen' }]
+      .concat(einzeln ? [{ wert: 'einzeln', text: 'Einzeln entscheiden' }] : [], [{ wert: 'abbruch', text: 'Abbrechen, nichts übernehmen' }]), 'abbruch');
+  const w = await frage(fragen, fragen.length > 1); if (w === 'abbruch') return null;
+  if (w !== 'einzeln') { fragen.forEach(a => setze(a, w === 'behalten')); return erg; }
+  for (const a of fragen) { const x = await frage([a], false); if (x === 'abbruch') return null; setze(a, x === 'behalten'); }
+  return erg;
 }
 /* Welches Mietverhältnis der Einheit ist "das aktuelle" (für Mieter-Name-Vorschlag)? Bevorzugt das
    laufende (m.laeuft), sonst das mit dem größten Zeitanteil im Abrechnungszeitraum, sonst das
@@ -224,13 +233,20 @@ function techemAktiveMvIndex(einheitIdx) {
   });
   return best >= 0 ? best : (mvArr.length - 1);
 }
-function techemUebernehmen() {
+async function techemUebernehmen() {
   const beleg = _techemBeleg; if (!beleg) return;
   const sel = document.getElementById('techem_einheit');
   ensureIds();
   const schon = nkTechemStatus(beleg, +sel.value || 0, state.objekt.techem, state.einheiten).gleich; /* US-170 */
   if (schon && sel.value !== String(schon.einheitId)) {
     if (!confirm('Diese Abrechnung ist schon der Einheit „' + state.einheiten.find(e => e.id === schon.einheitId).name + '“ zugeordnet.\n\nOK: Verbrauch dort entfernen und der gewählten Einheit zuordnen.\nAbbrechen: nichts ändern.')) return;
+  }
+  const zielIdx = state.einheiten.findIndex(e => e.id === +sel.value), zielE = state.einheiten[zielIdx];
+  const klar = await techemAbweichungenKlaeren(beleg, zielE, zielE && zielE.mv[techemAktiveMvIndex(zielIdx)], !!schon); /* US-181 */
+  if (!klar || _techemBeleg !== beleg) return;
+  /* nimm: Wert aus der Abrechnung schreiben? (leeres Feld oder so entschieden); unklar: ohne Rückfrage geändert, also markieren */
+  const nimm = key => !(klar.entschieden.has(key) && key in klar.behalten), unklar = key => !klar.entschieden.has(key);
+  if (schon && sel.value !== String(schon.einheitId)) {
     state.kosten.forEach(k => { if (k.techem && k.verbrauch) delete k.verbrauch[schon.einheitId]; });
     const vorher = state.einheiten.find(e => e.id === schon.einheitId); delete vorher.techem;
     store.setObjektFeld('techem', Object.assign({}, state.objekt.techem, { importe: state.objekt.techem.importe.filter(i => i !== schon) }));
@@ -261,6 +277,13 @@ function techemUebernehmen() {
     if (nkTechemPositionIndex(state.kosten, key) < 0 && (k.typ === 'heizung') === (key === NK_TECHEM_HEIZUNG)) k.techem = key;
     else ueberfuehren.push([k, key]);
   });
+  /* US-181: vorhandene Position: gleiche Werte bleiben, abweichende nur, wenn so entschieden. Ohne Rückfrage geändert wird nur beim
+     angehakten Zusammenführen (dort gilt laut Hinweis der Betrag der Abrechnung); das markiert eine blaue Ecke. */
+  const techemBetragSetzen = (idx, key, betrag) => { const k = store.kosten(idx), alt = +k.betrag || 0, abw = alt && !k.vorjahr && Math.abs(alt - betrag) > 0.01;
+    if (nimm('betrag|' + key)) store.setKostenBetrag(idx, betrag, 'techem', { pruefen: abw ? unklar('betrag|' + key) : undefined }); };
+  const techemWertSetzen = (idx, feld, wert, key) => { const alt = store.kosten(idx)[feld], gleich = typeof wert === 'number' ? Math.abs((+alt || 0) - wert) <= 0.05 : alt === wert;
+    if (gleich || !nimm(key)) return;
+    store.setKostenFeld(idx, feld, wert); if (alt) store.setKostenVorschlagFeld(idx, feld, unklar(key)); };
   const alsTechem = (idx, key) => { const k = state.kosten[idx]; k.techem = key; };
   /* Fund 2026-07-11 (Ralf): "Ihre Kosten" einer schluessel="flaeche"-Position ergibt sich bei Techem
      aus Gesamtkosten : Gesamtfläche x Ihre Fläche. NeKoFix berechnet den Anteil dagegen selbst aus
@@ -268,10 +291,7 @@ function techemUebernehmen() {
      Abgleich würde NeKoFix bei abweichender/fehlender Fläche einen anderen Betrag als die Techem-
      Abrechnung errechnen. Deshalb hier synchronisieren: leer/0 wird direkt übernommen (keine
      Markierung nötig, nichts überschrieben).
-     Ralf-Vorgabe 2026-07-13: eine bereits gesetzte ABWEICHENDE Fläche wird NICHT mehr per confirm()
-     abgefragt, sondern wie alle anderen Importwerte direkt gesetzt und als unbestätigter Vorschlag
-     markiert (blaues Eck) – passiv statt unterbrechend, konsistent mit Mieter-Name/Vermieter-Feldern/
-     Gesamtmenge. */
+     US-181: eine abweichende Fläche wird nur nach Rückfrage ersetzt. */
   const flaechenPos = beleg.positionen.filter(p => p.schluessel === 'flaeche');
   if (flaechenPos.length && einheitIdx >= 0) {
     const pdfFlaeche = flaechenPos[0].ihreMenge;
@@ -280,39 +300,30 @@ function techemUebernehmen() {
        Tausendertrennzeichen, Komma = Dezimal, s. nkParseBetrag) – ein roher JS-Float wie 86.1 würde
        sonst als "861" fehlinterpretiert (Punkt fälschlich als Tausendertrennzeichen entfernt).
        nkFmtZahl() erzeugt genau dieses Format und rundtripped korrekt zurück. */
-    if (!aktuell) {
+    if (!aktuell || (Math.abs(aktuell - pdfFlaeche) > 0.05 && nimm('flaeche|' + einheitId))) {
       store.setEinheitFeld(einheitIdx, 'flaeche', nkFmtZahl(pdfFlaeche));
-    } else if (Math.abs(aktuell - pdfFlaeche) > 0.05) {
-      store.setEinheitFeld(einheitIdx, 'flaeche', nkFmtZahl(pdfFlaeche));
-      store.setEinheitVorschlagFeld(einheitIdx, 'flaeche', true);
+      if (state.einheiten[einheitIdx].vorschlag) store.setEinheitVorschlagFeld(einheitIdx, 'flaeche', false);
     }
   }
-  /* Ralf-Vorgabe 2026-07-11: Mieter-Name (+ Anrede) und Vermieter-Name/Anschrift/IBAN ebenfalls
-     übernehmen – mit unbestätigtem Vorschlag (blaues Eck), falls dort schon etwas ANDERES stand. */
+  /* Mieter-Name (+ Anrede) und Vermieter-Name/Anschrift/IBAN: leere Felder füllen, abweichende nur nach Rückfrage (US-181). */
   if (beleg.mieterName && einheitIdx >= 0) {
     const mi = techemAktiveMvIndex(einheitIdx);
     if (mi >= 0) {
       const m = state.einheiten[einheitIdx].mv[mi];
-      const vorschlag = techemIstAbweichenderVorschlag(m.mieter, beleg.mieterName);
-      store.setMvFeld(einheitIdx, mi, 'mieter', beleg.mieterName);
-      if (beleg.anrede) store.setMvFeld(einheitIdx, mi, 'anrede', beleg.anrede);
-      store.setMvFeld(einheitIdx, mi, 'mieterVorschlag', vorschlag);
+      const leer = nkMieterPlatzhalter(m.mieter), key = 'mieter|' + m.id;
+      if (leer || (klar.entschieden.has(key) && nimm(key))) {
+        store.setMvFeld(einheitIdx, mi, 'mieter', beleg.mieterName);
+        if (beleg.anrede) store.setMvFeld(einheitIdx, mi, 'anrede', beleg.anrede);
+        store.setMvFeld(einheitIdx, mi, 'mieterVorschlag', false);
+      } else if (beleg.anrede && !m.anrede && !klar.entschieden.has(key)) store.setMvFeld(einheitIdx, mi, 'anrede', beleg.anrede);
     }
   }
   const z = state.zahlung || {};
-  const vermieterName = beleg.kontoinhaber || beleg.absenderName;
-  if (vermieterName) {
-    store.setZahlungVorschlagFeld('empfaenger', techemIstAbweichenderVorschlag(z.empfaenger, vermieterName));
-    store.setZahlungFeld('empfaenger', vermieterName);
-  }
-  if (beleg.absenderAnschrift) {
-    store.setZahlungVorschlagFeld('anschrift', techemIstAbweichenderVorschlag(z.anschrift, beleg.absenderAnschrift));
-    store.setZahlungFeld('anschrift', beleg.absenderAnschrift);
-  }
-  if (beleg.iban) {
-    store.setZahlungVorschlagFeld('iban', techemIstAbweichenderVorschlag(z.iban, beleg.iban));
-    store.setZahlungFeld('iban', nkFmtIban(beleg.iban));
-  }
+  [['empfaenger', beleg.kontoinhaber || beleg.absenderName], ['anschrift', beleg.absenderAnschrift], ['iban', nkFmtIban(beleg.iban)]].forEach(([feld, neuerWert]) => {
+    if (!neuerWert || !(String(z[feld] || '').trim() === '' || (klar.entschieden.has(feld) && nimm(feld)))) return;
+    store.setZahlungFeld(feld, neuerWert);
+    if (z.vorschlag && z.vorschlag[feld]) store.setZahlungVorschlagFeld(feld, false);
+  });
   /* Ralf-Vorgabe 2026-07-11: die Heizkosten-Rubrik ist bei Techem in "Grundkosten"(Fläche)/
      "Verbrauchskosten"(kWh) aufgeteilt – NeKoFix bildet diese 30/70-Aufteilung dagegen INNERHALB
      eines einzelnen Heizblocks ab (typ:"heizung", nkExpandHeizSplit errechnet Grund-/
@@ -331,7 +342,7 @@ function techemUebernehmen() {
      getrennte generische Kostenarten (übernimmt Techems exakte Beträge unverändert, s. Verifikation
      in der Session: 363,21×47,9/470,6 + 1.251,87×9,9/60 = 243,53 € = exakt "Ihre Warmwasserkosten").
      Kaltwasser/Betriebskosten bleiben ebenfalls unverändert generische Kostenarten. */
-  function techemHeizBlockUebernehmen(rubrik, bez, co2AnteilProzent) {
+  function techemHeizBlockUebernehmen(rubrik, bez) {
     const flaeche = beleg.positionen.find(p => p.rubrik === rubrik && p.schluessel === 'flaeche');
     const verbrauch = beleg.positionen.find(p => p.rubrik === rubrik && p.schluessel === 'verbrauch');
     if (!verbrauch) return { flaeche: null, verbrauch: null };
@@ -341,23 +352,8 @@ function techemUebernehmen() {
       store.addKostenPos({ bez: bez, betrag: gesamt, typ: 'heizung', schluessel: 'verbrauch', einheit: verbrauch.einheit, verbrauch: {}, gesamtmenge: verbrauch.gesamtmenge });
       hidx = state.kosten.length - 1;
     } else {
-      /* Ralf-Vorgabe 2026-07-13: leer/gleich (z. B. zweiter Mieter derselben Abrechnungsperiode,
-         s. gesamtmenge unten) -> direkt, kein Raten nötig; abweichend (z. B. andere Periode versehentlich
-         importiert) -> setzen UND als unbestätigten Vorschlag markieren, statt stillschweigend zu
-         überschreiben – konsistent mit allen anderen Importwerten. */
-      const altBetrag = +store.kosten(hidx).betrag || 0;
-      store.setKostenBetrag(hidx, gesamt, 'techem', { pruefen: (altBetrag && techemIstAbweichendeZahl(altBetrag, gesamt)) || undefined });
-      /* Ralf-Vorgabe 2026-07-13: Gesamtmenge der Liegenschaft steht schon auf dem ERSTEN
-         importierten Mieter-PDF (s. calc.js nkVerbrauchGesamt) – leer/0 direkt übernehmen, eine
-         bereits gesetzte abweichende Gesamtmenge NICHT stumm überschreiben, sondern wie die
-         Mieter-/Vermieter-Felder als unbestätigten Vorschlag markieren (blaues Eck). */
-      const altGesamt = store.kosten(hidx).gesamtmenge;
-      if (!altGesamt) {
-        store.setKostenFeld(hidx, 'gesamtmenge', verbrauch.gesamtmenge);
-      } else if (techemIstAbweichendeZahl(altGesamt, verbrauch.gesamtmenge)) {
-        store.setKostenFeld(hidx, 'gesamtmenge', verbrauch.gesamtmenge);
-        store.setKostenVorschlagFeld(hidx, 'gesamtmenge', true);
-      }
+      techemBetragSetzen(hidx, NK_TECHEM_HEIZUNG, gesamt);
+      techemWertSetzen(hidx, 'gesamtmenge', verbrauch.gesamtmenge, 'gesamtmenge|' + NK_TECHEM_HEIZUNG);
     }
     alsTechem(hidx, NK_TECHEM_HEIZUNG);
     store.setKostenVerbrauch(hidx, einheitId, verbrauch.ihreMenge);
@@ -365,23 +361,13 @@ function techemUebernehmen() {
        Verbrauchsanalyse-Zeile "Menge <Energieträger> in <Einheit>" abgeleitet (s. calc.js
        nkTechemEnergieartKey). Unbekannt -> nichts setzen, die bestehende Energieart-Auswahl im
        Heizung-Reiter bleibt die Abfrage (kein Raten).
-       Ralf-Vorgabe 2026-07-13: abweichend von einer bereits gesetzten Energieart NICHT mehr per
-       confirm() nachfragen, sondern direkt setzen und als unbestätigten Vorschlag markieren (blaues
-       Eck), konsistent mit allen anderen Importwerten. */
+       Eine abweichende, schon gesetzte Energieart wird nur nach Rückfrage ersetzt (US-181). */
     const key = nkTechemEnergieartKey(beleg.energietraeger, verbrauch.einheit);
-    if (key) {
-      const hk = store.kosten(hidx);
-      if (!hk.energieart) {
-        store.setKostenFeld(hidx, 'energieart', key);
-      } else if (hk.energieart !== key) {
-        store.setKostenFeld(hidx, 'energieart', key);
-        store.setKostenVorschlagFeld(hidx, 'energieart', true);
-      }
-    }
+    if (key) techemWertSetzen(hidx, 'energieart', key, 'energieart');
     /* Gebäude-CO2 (Gesamt-kg/-Kosten), auf diesen Block entfallender Anteil: Techems eigene
        "CO2-Abgabe"-Werte als Vorschlag für die Felder, die laut Hinweistext sonst "von der
        Brennstoffrechnung" übernommen werden – leer/0 direkt setzen, abweichend bereits gepflegte
-       Werte erst nach Rückfrage überschreiben. Nur fossile Brennstoffe verursachen eine CO2-Abgabe
+       Werte erst nach Rückfrage überschreiben (US-181). Nur fossile Brennstoffe verursachen eine CO2-Abgabe
        (nkEnergieart(...).fossil-Prüfung greift ohnehin beim Abzug selbst, s. calc.js
        nkMieterAbrechnung/nkHeizBlockMieterProzent) – hier zusätzlich: ohne Anteil (0 %) nichts setzen.
        Ralf-Fund 2026-07-13 (Rechenkette auf S.2 nachvollzogen: "Anlieferung Brennstoff 7.947,75 ./.
@@ -391,24 +377,21 @@ function techemUebernehmen() {
        Beträge) sind also schon NETTO des Vermieteranteils. co2Informativ=true markiert das für
        nkMieterAbrechnung: CO2 wird weiterhin angezeigt/erläutert, aber NICHT zusätzlich vom
        Mieterbetrag abgezogen (sonst Doppelzählung). Gilt nur für den Techem-Import – bei manuell
-       erfassten Heizkosten (ohne diese Vorverrechnung) bleibt der Abzug wie bisher aktiv.
-       Ralf-Vorgabe 2026-07-13: abweichend bereits gepflegte Werte NICHT mehr per confirm()
-       nachfragen, sondern direkt setzen und als unbestätigten Vorschlag markieren (blaues Eck). */
-    if ((beleg.co2KgGebaeude || beleg.co2KostenGebaeude) && co2AnteilProzent > 0) {
-      const hk = store.kosten(hidx);
-      const aktKg = +hk.co2Kg || 0, aktKosten = +hk.co2Kosten || 0;
-      const neuKg = (+beleg.co2KgGebaeude || 0) * co2AnteilProzent / 100, neuKosten = (+beleg.co2KostenGebaeude || 0) * co2AnteilProzent / 100;
-      store.setKostenFeld(hidx, 'co2Kg', neuKg);
-      store.setKostenFeld(hidx, 'co2Kosten', neuKosten);
-      store.setKostenFeld(hidx, 'co2Informativ', true);
-      if ((aktKg || aktKosten) && (Math.abs(aktKg - neuKg) > 0.5 || Math.abs(aktKosten - neuKosten) > 0.5)) {
-        store.setKostenVorschlagFeld(hidx, 'co2', true);
+       erfassten Heizkosten (ohne diese Vorverrechnung) bleibt der Abzug wie bisher aktiv. */
+    const co2 = nkTechemCo2(beleg);
+    if (co2) {
+      const hk = store.kosten(hidx), hatte = +hk.co2Kg || +hk.co2Kosten, anders = hatte && (Math.abs((+hk.co2Kg || 0) - co2.kg) > 0.5 || Math.abs((+hk.co2Kosten || 0) - co2.kosten) > 0.5);
+      if (nimm('co2')) {
+        store.setKostenFeld(hidx, 'co2Kg', co2.kg);
+        store.setKostenFeld(hidx, 'co2Kosten', co2.kosten);
+        if (anders) store.setKostenVorschlagFeld(hidx, 'co2', unklar('co2'));
       }
+      /* Behält der Nutzer seinen eigenen Betrag, ist der Vermieteranteil darin nicht vorab abgezogen. */
+      if (nimm('betrag|' + NK_TECHEM_HEIZUNG)) store.setKostenFeld(hidx, 'co2Informativ', true);
     }
     return { flaeche: flaeche, verbrauch: verbrauch };
   }
-  const co2AnteilHeizung = (beleg.co2AnteilHeizungProzent !== "" && beleg.co2AnteilHeizungProzent != null) ? +beleg.co2AnteilHeizungProzent : 100;
-  const heiz = techemHeizBlockUebernehmen('Heizkosten', 'Heizung', co2AnteilHeizung);
+  const heiz = techemHeizBlockUebernehmen('Heizkosten', 'Heizung');
   const sonstigePositionen = beleg.positionen.filter(p => p !== heiz.flaeche && p !== heiz.verbrauch);
   sonstigePositionen.forEach(p => {
     let idx = techemPositionFinden(p);
@@ -416,31 +399,10 @@ function techemUebernehmen() {
       store.addKostenPos({ bez: p.bez, betrag: p.gesamtbetrag, schluessel: p.schluessel, rubrik: p.rubrik, einheit: p.einheit, verbrauch: p.schluessel === 'verbrauch' ? {} : undefined, gesamtmenge: p.schluessel === 'verbrauch' ? p.gesamtmenge : undefined });
       idx = state.kosten.length - 1;
     } else {
-      /* Ralf-Vorgabe 2026-07-13: Betrag/Schlüssel/Einheit einer bereits vorhandenen Kostenart wurden
-         hier bislang stillschweigend überschrieben (keine Markierung) – jetzt wie alle anderen
-         Importwerte: leer/gleich -> direkt (keine Markierung nötig), abweichend -> setzen UND als
-         unbestätigten Vorschlag markieren (blaues Eck). */
-      const alt = store.kosten(idx);
-      const altBetrag = +alt.betrag || 0, altSchluessel = alt.schluessel, altEinheit = alt.einheit;
-      store.setKostenBetrag(idx, p.gesamtbetrag, 'techem', { pruefen: (altBetrag && Math.abs(altBetrag - p.gesamtbetrag) > 0.01) || undefined });
-      store.setKostenFeld(idx, 'schluessel', p.schluessel);
-      if (altSchluessel && altSchluessel !== p.schluessel) store.setKostenVorschlagFeld(idx, 'schluessel', true);
-      if (p.einheit) {
-        store.setKostenFeld(idx, 'einheit', p.einheit);
-        if (altEinheit && altEinheit !== p.einheit) store.setKostenVorschlagFeld(idx, 'einheit', true);
-      }
-      /* s. Kommentar bei der Heizblock-Übernahme oben: gleiches Muster für Kaltwasser-/
-         Warmwasser-Positionen (Kubikmeter), die ebenfalls schluessel="verbrauch" mit Techem-
-         Gesamtmenge liefern. */
-      if (p.schluessel === 'verbrauch') {
-        const alt = store.kosten(idx).gesamtmenge;
-        if (!alt) {
-          store.setKostenFeld(idx, 'gesamtmenge', p.gesamtmenge);
-        } else if (techemIstAbweichendeZahl(alt, p.gesamtmenge)) {
-          store.setKostenFeld(idx, 'gesamtmenge', p.gesamtmenge);
-          store.setKostenVorschlagFeld(idx, 'gesamtmenge', true);
-        }
-      }
+      techemBetragSetzen(idx, p.key, p.gesamtbetrag);
+      techemWertSetzen(idx, 'schluessel', p.schluessel, 'schluessel|' + p.key);
+      if (p.einheit) techemWertSetzen(idx, 'einheit', p.einheit, 'einheit|' + p.key);
+      if (p.schluessel === 'verbrauch') techemWertSetzen(idx, 'gesamtmenge', p.gesamtmenge, 'gesamtmenge|' + p.key);
     }
     alsTechem(idx, p.key);
     if (p.schluessel === 'verbrauch') store.setKostenVerbrauch(idx, einheitId, p.ihreMenge);
@@ -449,7 +411,7 @@ function techemUebernehmen() {
   ueberfuehren.forEach(([k, key]) => { const von = state.kosten.indexOf(k), ziel = nkTechemPositionIndex(state.kosten, key); if (von >= 0 && ziel >= 0) techemZusammenfuehren(von, ziel); });
   if (nkTechemKennung(beleg) !== '|') state.einheiten[einheitIdx].techem = nkTechemKennung(beleg);
   const fp = nkTechemFingerprint(beleg), heute = new Date(), am = heute.getFullYear() + '-' + String(heute.getMonth() + 1).padStart(2, '0') + '-' + String(heute.getDate()).padStart(2, '0');
-  store.setObjektFeld('techem', { positionen: inhalt.positionen, teile: inhalt.teile, importe: ((state.objekt.techem || {}).importe || []).filter(i => i.fp !== fp && i.einheitId !== einheitId).concat({ fp, einheitId, von: beleg.von, bis: beleg.bis, mieter: beleg.mieterName || '', am }) });
+  store.setObjektFeld('techem', { positionen: inhalt.positionen, teile: inhalt.teile, behalten: klar.behalten, importe: ((state.objekt.techem || {}).importe || []).filter(i => i.fp !== fp && i.einheitId !== einheitId).concat({ fp, einheitId, von: beleg.von, bis: beleg.bis, mieter: beleg.mieterName || '', am }) });
   if (typeof finalizeVorjahrWennFertig === 'function') finalizeVorjahrWennFertig();
   const einheitName = (state.einheiten.find(e => e.id === einheitId) || {}).name || '?';
   const anzahl = sonstigePositionen.length + (heiz.verbrauch ? 1 : 0);

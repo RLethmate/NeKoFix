@@ -579,7 +579,8 @@ async function _ersterOrdnerMitName(name){
   /* Ein schon benanntes Objekt behält seinen Namen: Über ihn gehören die Jahrgänge eines Objekts zusammen. */
   const o=nkClone(snapshot()); if(_objektOhneNamen()){ o.objekt.name=name; if(!o.objekt.addr || o.objekt.addr==='Neues Objekt') o.objekt.addr=name; }
   if(!(await dokDateiFrei(erg.root, nkObjektDateiname(o)))) return {ok:false};
-  state.objekt.name=o.objekt.name; state.objekt.addr=o.objekt.addr;
+  const farbNr=_objFarbenLaden()[objName(snapshot(),aktivIdx)]; /* US-182: Farbe zieht beim Benennen mit um */
+  state.objekt.name=o.objekt.name; state.objekt.addr=o.objekt.addr; objFarbeSetzen(objName(snapshot(),aktivIdx),farbNr);
   _dokObjektRootCache[state.objekt.id]=erg.root; await _dokObjektRootSetzen(state.objekt.id, erg.root);
   markGespeichert(); renderAll();
   const r=await dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx); updateSaveStatus();
@@ -689,9 +690,10 @@ function objJahrListe(idx){
     .filter(it=>it.name===name)
     .sort((a,b)=>String(a.jahr||'').localeCompare(String(b.jahr||'')));
 }
-/* US-155: Farbe je Objekt (alle Jahrgänge gleich), damit man das falsche Objekt sofort bemerkt. Nur ab zwei
-   Objekten. Bewusst ohne Gelb, Rot und Grün (Testinstanz, Status). Gemerkt je Objektname in diesem Browser. */
-const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57']];
+/* US-155: Farbe je Objekt (alle Jahrgänge gleich), damit man das falsche Objekt sofort bemerkt. Punkte und
+   Streifen nur ab zwei Objekten; die Kopfzeile trägt die Farbe immer (US-182, ein neues erstes Objekt beginnt mit Petrol). Reihenfolge
+   nicht ändern, gemerkt ist die Nummer. Neue Töne: Kontrast zu Weiß mindestens 5,5. Bewusst ohne Gelb, Rot und Grün (Testinstanz, Status). Gemerkt je Objektname in diesem Browser. */
+const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57'],['Taubenblau','#4d648a'],['Flieder','#75598f'],['Altrosa','#8f5068'],['Nougat','#80604c']];
 const OBJ_FARBEN_KEY='nekofix-objektfarben-v1';
 function _objNamen(){ return [...new Set(objekte.map((d,i)=>objName(i===aktivIdx?snapshot():d,i)))]; }
 function _objFarbenLaden(){ let g={}; try{ const o=JSON.parse(localStorage.getItem(OBJ_FARBEN_KEY)); if(o&&typeof o==='object'&&!Array.isArray(o)) g=o; }catch(e){}
@@ -699,9 +701,13 @@ function _objFarbenLaden(){ let g={}; try{ const o=JSON.parse(localStorage.getIt
 function _objFarbenMerken(f){ try{ localStorage.setItem(OBJ_FARBEN_KEY, JSON.stringify(f)); }catch(e){} }
 function objFarbe(name){ return _objNamen().length<2 ? null : OBJ_FARBEN[_objFarbenLaden()[name]]; }
 function objPunkt(name){ const f=objFarbe(name); return f?'<span class="obj-punkt" style="background:'+f[1]+'" aria-hidden="true"></span>':''; }
-function objFarbeWeiter(name){ const f=_objFarbenLaden(); f[name]=(f[name]+1)%OBJ_FARBEN.length; _objFarbenMerken(f); renderObjektFarbe(); renderObjektDialog(); }
-function renderObjektFarbe(){ const f=objekte.length?objFarbe(objName(snapshot(),aktivIdx)):null, r=document.documentElement;
-  r.classList.toggle('mehrere-objekte',!!f); if(f) r.style.setProperty('--objfarbe',f[1]); else r.style.removeProperty('--objfarbe'); }
+function objFarbeSetzen(name,nr){ const f=_objFarbenLaden(); f[name]=nr; _objFarbenMerken(f); renderObjektFarbe(); }
+function objFarbeWeiter(name){ objFarbeSetzen(name,(_objFarbenLaden()[name]+1)%OBJ_FARBEN.length); renderObjektDialog(); }
+/* US-182: Farbe direkt unter „Gebäude & Einheiten" wählen; gilt für alle Jahre des Objekts. */
+function objFarbeWaehlen(nr){ objFarbeSetzen(objName(snapshot(),aktivIdx),nr); const b=document.querySelectorAll('#obj_farben button')[nr]; if(b) b.focus(); }
+function renderObjektFarbe(){ const nr=objekte.length?_objFarbenLaden()[objName(snapshot(),aktivIdx)]:-1, f=OBJ_FARBEN[nr], r=document.documentElement;
+  const box=document.getElementById('obj_farben'); if(box) box.innerHTML=OBJ_FARBEN.map((x,i)=>'<button type="button" style="background:'+x[1]+'" title="'+x[0]+'" aria-label="'+x[0]+'" aria-pressed="'+(i===nr)+'" onclick="objFarbeWaehlen('+i+')"></button>').join('');
+  r.classList.toggle('mehrere-objekte',!!f&&_objNamen().length>1); if(f) r.style.setProperty('--objfarbe',f[1]); else r.style.removeProperty('--objfarbe'); }
 function renderObjTitle(){
   markRecent(); renderObjektFarbe();
   const nameSel=document.getElementById('obj_title_select'), jahrSel=document.getElementById('obj_jahr_select');

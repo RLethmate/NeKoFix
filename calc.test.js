@@ -3436,3 +3436,24 @@ test("US-180: Jahrgänge desselben Objekts finden, fremde Objekte nicht", () => 
   assert.deepEqual(calc.nkJahrgangIds([], {}), []);
   assert.equal(calc.nkPfadText("Vermietung", "", "Haus", "NeKoFix-Haus-2026.json"), "Vermietung/Haus/NeKoFix-Haus-2026.json");
 });
+
+test("US-181: Techem-Abweichungen von eingetragenen Angaben", () => {
+  const P = (rubrik, bez, schluessel, gesamtbetrag, ihreMenge, gesamtmenge, einheit) => ({ rubrik, bez, schluessel, gesamtbetrag, ihreMenge, gesamtmenge, einheit, key: rubrik + "|" + bez });
+  const beleg = { kontoinhaber: "Erika Muster", absenderAnschrift: "Weg 1, 12345 Ort", iban: "DE36000000000000000000", mieterName: "Max Beispiel", energietraeger: "", co2AnteilHeizungProzent: "",
+    positionen: [P("Heizkosten", "Grund", "flaeche", 300, 50, 100, "m²"), P("Heizkosten", "Verbrauch", "verbrauch", 700, 10, 40, "kWh"), P("Betriebskosten", "Hauswart", "einheit", 90, 1, 2, "NE")] };
+  const m = { id: 5, mieter: "Mieter 1" }, e = { id: 2, name: "EG", flaeche: 0, mv: [m] }, s = { zahlung: {}, kosten: [], einheiten: [e] };
+  const keys = () => calc.nkTechemAbweichungen(beleg, s, e, m).map(a => a.key);
+  assert.deepEqual(keys(), [], "leere Felder und Platzhalter");
+  s.zahlung = { empfaenger: "erika muster ", anschrift: "Weg 1 12345 Ort", iban: "DE36 0000 0000 0000 0000 00" }; m.mieter = "Max Beispiel"; e.flaeche = 50.02;
+  s.kosten = [{ bez: "Heizung", typ: "heizung", techem: "heizung", betrag: 1000, gesamtmenge: 40 }, { bez: "Hauswart", techem: "Betriebskosten|Hauswart", betrag: 90, schluessel: "einheit", einheit: "NE" }];
+  s.kosten[0].techem = calc.nkTechemInhalt(beleg).positionen[0].key;
+  assert.deepEqual(keys(), [], "gleiche Werte in anderer Schreibweise");
+  s.zahlung = { empfaenger: "Haus GbR", anschrift: "Allee 2, 12345 Ort", iban: "DE89 3704 0044 0532 0130 00" }; m.mieter = "Maxi Beispiel"; e.flaeche = 55;
+  Object.assign(s.kosten[0], { betrag: 900, gesamtmenge: 44 }); Object.assign(s.kosten[1], { betrag: 95, schluessel: "flaeche" });
+  const h = s.kosten[0].techem;
+  assert.deepEqual(keys(), ["empfaenger", "anschrift", "iban", "mieter|5", "flaeche|2", "betrag|" + h, "gesamtmenge|" + h, "betrag|Betriebskosten|Hauswart", "schluessel|Betriebskosten|Hauswart"]);
+  assert.ok(!calc.nkTechemAbweichungen(Object.assign({}, beleg, { iban: "DE6. ." }), s, e, m).some(a => a.key === "iban"), "unlesbare IBAN");
+  s.kosten[1].vorjahr = true;
+  assert.ok(!keys().includes("betrag|Betriebskosten|Hauswart"), "Vorjahresbetrag wird ohnehin ersetzt");
+  assert.deepEqual(calc.nkTechemAbweichungen(beleg, { zahlung: {}, kosten: [] }), [], "neue Einheit");
+});

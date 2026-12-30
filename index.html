@@ -56,6 +56,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   /* US-155: Objekte unterscheiden */
   .mehrere-objekte .panel{border-top:4px solid var(--objfarbe);}
   .obj-punkt{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:-2px;flex:0 0 auto;}
+  .obj-farben{display:flex;flex-wrap:wrap;gap:8px;min-height:36px;align-items:center;} .obj-farben button{width:26px;height:26px;padding:0;border:0;border-radius:50%;cursor:pointer;} .obj-farben button[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink,#1b2b33);}
   .dlg-list .farb-knopf{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;background:none;cursor:pointer;vertical-align:middle;flex:0 0 auto;} .farb-knopf .obj-punkt{margin:0;}
   .dlg-zeile{display:flex;align-items:center;} .dlg-list .dlg-zeile>button:last-child{flex:1;}
   .csv-objekt{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;margin:0 0 12px;padding:9px 14px;border-radius:8px;background:var(--objfarbe,var(--primary));color:#fff;}
@@ -1031,7 +1032,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   <div class="overlay-obj" id="fragedlg_overlay" style="z-index:61" hidden onkeydown="if(event.key==='Escape')_frageAbbruch()">
     <div class="dialog-obj" role="alertdialog" aria-modal="true" aria-labelledby="fragedlg_titel" aria-describedby="fragedlg_text" style="width:min(500px,94vw)">
       <h2 id="fragedlg_titel"></h2>
-      <p id="fragedlg_text" style="margin:0 18px 14px;white-space:pre-line;"></p>
+      <p id="fragedlg_text" style="margin:0 18px 14px;white-space:pre-line;max-height:50vh;overflow:auto;"></p>
       <div class="dlg-foot" id="fragedlg_knoepfe"></div>
     </div>
   </div>
@@ -1234,6 +1235,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
       <div class="field hf-3u"><label>Abrechnungszeitraum</label>
         <div style="display:flex;gap:8px;align-items:center;"><input id="obj_von" type="date"><span>–</span><input id="obj_bis" type="date"></div>
       </div>
+      <div class="field hf-3u"><label id="obj_farben_label">Farbe des Objekts</label><div id="obj_farben" class="obj-farben" role="group" aria-labelledby="obj_farben_label"></div></div>
     </div>
     <div id="einheiten_box" style="margin-top:16px"></div>
     <button class="addrow" onclick="addEinheit()">+ Einheit hinzufügen</button>
