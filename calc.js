@@ -358,7 +358,8 @@ function nkKleinrepWarnungen(einheiten, kosten, objekt, opts) {
     const summe = direkt.reduce((s, k) => s + (+k.betrag || 0), 0);
     const jahresKalt = (e.mv || []).reduce((s, m) => {
       const za = nkZeitanteil(m.von, nkMvEnde(m, o.bis), o.von, o.bis);
-      return s + (+m.grundmiete || 0) * 12 * za;
+      const mon = nkAktiveMonate(m.von, nkMvEnde(m, o.bis), o.von, o.bis); /* US-185: Mittel der im Zeitraum gültigen Mieten */
+      return s + (mon.length ? mon.reduce((x, k) => x + nkMieteAm(m, k + "-01"), 0) / mon.length : +m.grundmiete || 0) * 12 * za;
     }, 0);
     const grenze = jahresKalt > 0 ? Math.round(jahresKalt * prozent / 100 * 100) / 100 : null;
     const einzelUeber = direkt.filter(k => (+k.betrag || 0) > einzel).map(k => k.bez || "(ohne Bezeichnung)");
@@ -928,7 +929,36 @@ function nkMieteAm(m, datum) {
   if (!m) return 0;
   if (m.mhTyp === "staffel") return nkStaffelMieteAm(nkStaffelPlan(m.stafBeginn, m.stafEnde, m.stafFrequenz, m.stafAusgangsmiete, m.stafBetrag), m.stafAusgangsmiete, datum);
   if (m.mhTyp === "index") return nkIndexMieteAm(m.idxAusgangsmiete, m.idxAnpassungen, datum);
-  return +m.grundmiete || 0;
+  const monat = String(datum || "").slice(0, 7);
+  return nkMieteListe(m).reduce((v, a) => a.ab <= monat ? (+a.betrag || 0) : v, +m.grundmiete || 0);
+}
+/* ---------- US-185: Grundmiete im Abrechnungszeitraum ----------
+   Ohne Index/Staffel gilt m.grundmiete ab Beginn und m.mieteAb = [{ab:"JJJJ-MM", betrag}] ab dem jeweiligen Monat (wie
+   m.vorausAb, US-64). Index und Staffel haben ihren eigenen Verlauf, dort ruht die Liste. */
+function nkMieteListe(m) { return !m || m.mhTyp === "index" || m.mhTyp === "staffel" ? [] : nkVorausListe({ vorausAb: m.mieteAb }); }
+/* Verlauf im Zeitraum für jede Mietart: [{ab, betrag}], erster Eintrag = erster Monat des Mietverhältnisses im Zeitraum. */
+function nkMieteStufen(m, objekt) {
+  const o = objekt || {}, out = [];
+  nkAktiveMonate(m.von, nkMvEnde(m, o.bis), o.von, o.bis).forEach(k => { const betrag = nkMieteAm(m, k + "-01"); if (!out.length || out[out.length - 1].betrag !== betrag) out.push({ ab: k, betrag }); });
+  return out.length ? out : [{ ab: "", betrag: nkMieteAm(m, m.von) }];
+}
+/* Miete am Tag heute; liegt er außerhalb des Zeitraums, die am nächsten Rand gültige. */
+function nkMieteHeute(m, objekt, heute) {
+  const l = nkMieteStufen(m, objekt), monat = String(heute || "").slice(0, 7);
+  return l.reduce((v, a) => a.ab <= monat ? a.betrag : v, l[0].betrag);
+}
+/* Änderungen setzen. Ein eingefrorenes Soll wandert mit, wenn es der bisher erwarteten Miete entsprach; ein abweichendes bleibt
+   (dort stand schon die damals richtige Miete). Gezahltes bleibt immer. */
+function nkMieteAendern(m, liste) {
+  const alt = Object.assign({}, m, { sollSnap: Object.assign({}, m.sollSnap) }), neu = nkVorausListe({ vorausAb: liste });
+  if (neu.length) m.mieteAb = neu; else delete m.mieteAb;
+  const live = (x, k) => nkSollMonat(nkMieteAm(x, k + "-01"), nkMonatNK(x, k), x.stellAnzahl, x.stellPreis);
+  [...new Set(Object.keys(m.bezahlt || {}).filter(k => m.bezahlt[k]).concat(Object.keys(alt.sollSnap)))].forEach(k => {
+    if (nkMieteAm(m, k + "-01") === nkMieteAm(alt, k + "-01")) return;
+    if ((m.bezahlt || {})[k] && !(m.erhalten && k in m.erhalten)) m.erhalten = Object.assign({}, m.erhalten, { [k]: nkSollAm(alt, k) });
+    if (k in alt.sollSnap && Math.abs(+alt.sollSnap[k] - live(alt, k)) < 0.005) m.sollSnap[k] = nkCentRund(live(m, k));
+  });
+  return m;
 }
 /* Zahlstatus eines Monats aus erhaltenem Betrag und Soll. */
 function nkZahlStatus(erhalten, soll) {
@@ -1510,6 +1540,8 @@ function nkVorjahrUebernehmen(src) {
       });
       if (m.vmonat == null) delete neu.vmonat;
       delete neu.vorausAb;
+      const miete = nkMieteListe(m); /* US-185: mit der zuletzt gültigen Miete beginnen */
+      if (miete.length) { neu.grundmiete = nkMieteAm(m, start + "-01"); neu.mieteAb = miete.filter(a => a.ab > start); if (!neu.mieteAb.length) delete neu.mieteAb; }
       if (ab.length) { neu.vorausAb = ab; neu.voraus = nkVorausSumme(Object.assign({}, neu, { einmal: 0 }), objekt); neu.vjahr = neu.voraus; }
       return neu;
     });
@@ -3899,6 +3931,10 @@ if (typeof module !== "undefined" && module.exports) {
     nkMonatDE,
     nkIndexMieteAm,
     nkMieteAm,
+    nkMieteListe,
+    nkMieteStufen,
+    nkMieteHeute,
+    nkMieteAendern,
     nkZahlStatus,
     nkClone,
     nkSig,
