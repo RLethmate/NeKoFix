@@ -63,6 +63,7 @@ function renderEinheiten(){
           '<label class="hf hf-1u" title="Unbeheizte Fläche (z. B. Terrasse, Balkon). Wird nur bei den Heiz-Grundkosten von der Fläche abgezogen (US-96), sonst bleibt die volle Fläche maßgeblich."><span>unbeheizt</span>'+unbeheiztInp+'</label>'+
           '<label class="hf hf-1u"><span>Personen</span>'+personenInp+'</label>'+
           '<label class="hf hf-1u" title="Anzahl Rauchwarnmelder in dieser Einheit – Basis für Wartungs-/Austausch-Termine (Reiter Termine &amp; Wartung)"><span>Rauchmelder</span>'+rwmInp+'</label>'+
+          (vjOn?'':einheitMieterLink(e,ei))+
           (vjOn?'':'<button class="row-del" title="Einheit entfernen" onclick="delEinheit('+ei+')" style="margin-left:auto;">×</button>')+
         '</div>'+
       '</div>');
@@ -126,7 +127,7 @@ function mvZeilen(e, ei){
       let row=mvHeadrow(mi,e.mv.length)+'<div class="mv-grid mv-summary">'+
         '<div style="grid-column:c0"><select onchange="updVertrag('+ei+','+mi+',\'anrede\',this.value)"><option value=""'+(m.anrede?'':' selected')+'>neutral</option><option value="herr"'+(m.anrede==="herr"?" selected":"")+'>Herr</option><option value="frau"'+(m.anrede==="frau"?" selected":"")+'>Frau</option></select></div>'+
         '<div class="mv-aux warn" style="grid-column:c1w">'+warnHtml+'</div>'+
-        '<div style="grid-column:c1 / c3"><span class="feld-wrap'+(m.mieterVorschlag?' unbestaetigt':'')+'" id="mvname-wrap-'+ei+'-'+mi+'"><input value="'+esc(m.mieter)+'" oninput="updMV('+ei+','+mi+',\'mieter\',this.value)">'+(m.mieterVorschlag?'<button type="button" class="vorschlag-tri" title="Mieter-Name aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Namen anpassen)" onclick="mvMieterVorschlagUebernehmen('+ei+','+mi+')"></button>':'')+'</span></div>'+
+        '<div style="grid-column:c1 / c3"><span class="feld-wrap'+(m.mieterVorschlag?' unbestaetigt':'')+'" id="mvname-wrap-'+ei+'-'+mi+'"><input id="mvname-'+ei+'-'+mi+'" value="'+esc(m.mieter)+'" oninput="updMV('+ei+','+mi+',\'mieter\',this.value)">'+(m.mieterVorschlag?'<button type="button" class="vorschlag-tri" title="Mieter-Name aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Namen anpassen)" onclick="mvMieterVorschlagUebernehmen('+ei+','+mi+')"></button>':'')+'</span></div>'+
         '<div style="grid-column:c3"><input type="date" value="'+m.von+'" onchange="updMV('+ei+','+mi+',\'von\',this.value)" onblur="renderEinheiten()"></div>'+
         (m.laeuft
             ? '<div class="hint mv-vcenter" style="grid-column:c4" title="laufendes Mietverhältnis – Ende = Abrechnungszeitraum">läuft</div>'
@@ -957,6 +958,16 @@ function einheitVerschieben(von,nach){ if(von===nach||nach<0||nach>=state.einhei
 function einheitTaste(ev,ei){ const d={ArrowUp:-1,ArrowDown:1}[ev.key]; if(!d) return; ev.preventDefault(); einheitVerschieben(ei,ei+d); const g=document.getElementById('einh_grip_'+Math.max(0,Math.min(ei+d,state.einheiten.length-1))); if(g) g.focus(); }
 /* US-184: vom Mieter zur Einheit springen, um Bezeichnung oder Fläche zu ändern */
 function einheitOeffnen(ei){ go(0); const el=document.getElementById('einh_name_'+ei); if(!el) return; el.focus(); el.select(); el.scrollIntoView({block:'center'}); }
+/* US-186: wer dort wohnt, mit Sprung zu „Mieter & Vertrag“. In einer Abrechnung für ein anderes Jahr steht der Stichtag dabei. */
+function einheitMieterLink(e,ei){
+  const x=nkMieterAm(e,state.objekt,heute()), m=e.mv[x.mi];
+  return '<div class="hf einh-mieter"><span>'+(x.jetzt?'Aktueller Mieter':'Mieter am '+fmtDatum(x.stichtag))+'</span><button type="button" class="linklike" id="einh_mieter_'+ei+'" onclick="mieterOeffnen('+ei+','+x.mi+')" title="'+esc(m?m.mieter||'ohne Namen':'Leerstand')+' – unter „Mieter &amp; Vertrag“ öffnen">'+esc(m?m.mieter||'ohne Namen':'Leerstand')+'</button></div>';
+}
+function mieterOeffnen(ei,mi){
+  wx.inter=false; wx.vorlage=false; go(7);
+  const karte=document.querySelectorAll('#mieter_vertrag_box .einheit-card')[ei]; if(!karte) return;
+  const el=document.getElementById('mvname-'+ei+'-'+mi)||karte.querySelector('.einh-titel'); el.focus({preventScroll:true}); el.scrollIntoView({block:'center'});
+}
 function addEinheit(){ store.addEinheit(); renderEinheiten(); }
 function delEinheit(ei){ store.removeEinheit(ei); renderEinheiten(); }
 

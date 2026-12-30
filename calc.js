@@ -765,6 +765,13 @@ function nkUeberlappungsTage(von1, bis1, von2, bis2) {
 function nkMvEnde(m, periodeBis) {
   return (m && m.laeuft) ? (periodeBis || "") : ((m && m.bis) || "");
 }
+/* US-186: Wer wohnt am Tag heute in der Einheit? Liegt der Tag außerhalb des Abrechnungszeitraums, zählt der nähere Rand.
+   Rückgabe { mi, stichtag, jetzt }: mi = -1 bei Leerstand, jetzt = heute liegt im Zeitraum. */
+function nkMieterAm(e, objekt, heute) {
+  const o = objekt || {}, stichtag = o.bis && heute > o.bis ? o.bis : o.von && heute < o.von ? o.von : heute;
+  let mi = -1; ((e && e.mv) || []).forEach((m, i) => { const bis = nkMvEnde(m, o.bis); if ((!m.von || m.von <= stichtag) && (!bis || bis >= stichtag)) mi = i; });
+  return { mi, stichtag, jetzt: stichtag === heute };
+}
 /* US-47: Gesamtzahl der Tage, an denen sich Mietverhältnisse derselben Einheit überschneiden
    (Summe über alle Paare). 0 = keine Überschneidung. periodeBis löst „läuft" auf. */
 function nkUeberlappungTageEinheit(e, periodeBis) {
@@ -3931,6 +3938,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkMonatDE,
     nkIndexMieteAm,
     nkMieteAm,
+    nkMieterAm,
     nkMieteListe,
     nkMieteStufen,
     nkMieteHeute,

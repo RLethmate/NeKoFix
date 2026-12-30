@@ -147,6 +147,10 @@ function renderStepper(){
 /* US-144: Umgebung (live/test/lokal) sichtbar machen – fester Streifen und Präfix im Tab-Titel.
    Live bleibt unverändert. */
 const UMGEBUNG=nkUmgebung(location.hostname);
+/* US-186: Höhe der festgehaltenen Kopfzeile (bricht je nach Breite um), damit die Seitenleiste darunter stehen bleibt. */
+function kopfHoeheMessen(){ const h=document.querySelector('header.app'); if(h) document.documentElement.style.setProperty('--kopf-h',h.offsetHeight+'px'); }
+if(typeof ResizeObserver==='function') new ResizeObserver(kopfHoeheMessen).observe(document.querySelector('header.app'));
+kopfHoeheMessen();
 function zeigeUmgebung(){
   if(UMGEBUNG==='live') return;
   const test=UMGEBUNG==='test';
@@ -517,7 +521,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.220.0";
+const APP_VERSION="v-0.221.0";
 const BUILD_DATE="2026-12-30";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
