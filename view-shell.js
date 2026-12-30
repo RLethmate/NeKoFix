@@ -290,7 +290,8 @@ const RENDERERS = {
     let size=0, rent=0;
     for(const e of (state.einheiten||[])){
       const m=(e.mv||[])[ (e.mv||[]).length-1 ];
-      if(e.flaeche>0 && m && m.grundmiete>0){ size=e.flaeche; rent=m.grundmiete; break; }
+      const miete=m?nkMieteHeute(m,state.objekt,heute()):0;
+      if(e.flaeche>0 && miete>0){ size=e.flaeche; rent=miete; break; }
     }
     /* Datenschutz (2026-11-15): Adresse/Fläche/Miete als #-Fragment statt ?-Query – der Teil nach #
        verlässt den Browser nie, landet also auch nicht im Zugriffslog unseres Servers. Das
@@ -516,7 +517,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.219.0";
+const APP_VERSION="v-0.220.0";
 const BUILD_DATE="2026-12-30";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });

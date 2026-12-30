@@ -3490,3 +3490,26 @@ test("US-183: Verbrauch zweier Mieter einer Einheit zählt zusammen, dieselbe Ze
   assert.equal(calc.nkTechemVerbrauch(l, 2, "h"), null);
   assert.deepEqual((({ nvon, nbis, von }) => [nvon, nbis, von])(calc.nkTechemAbrechnungParsen(["Abrechnungszeitraum", "01.01.2025 - 31.12.2025", "Nutzungszeitraum", "Techem GmbH  01.07.2025 - 31.12.2025"])), ["2025-07-01", "2025-12-31", "2025-01-01"]);
 });
+
+test("US-185: Grundmiete ändert sich im Abrechnungszeitraum", () => {
+  const O = { von: "2024-05-01", bis: "2025-04-30" }, M = x => Object.assign({ von: "2020-01-01", bis: "2025-04-30", laeuft: true, grundmiete: 800, vmonat: 150, voraus: 1800, vmonate: 12, stellAnzahl: 0, stellPreis: 0 }, x);
+  const m = M({ mieteAb: [{ ab: "2025-01", betrag: 840 }] });
+  assert.deepEqual(["2024-05-01", "2024-12-01", "2025-01-01"].map(d => calc.nkMieteAm(m, d)), [800, 800, 840]);
+  assert.deepEqual(calc.nkMieteStufen(m, O), [{ ab: "2024-05", betrag: 800 }, { ab: "2025-01", betrag: 840 }]);
+  assert.deepEqual(calc.nkMieteStufen(M(), O), [{ ab: "2024-05", betrag: 800 }], "alte Objekte ohne Liste");
+  assert.deepEqual([calc.nkMieteHeute(m, O, "2026-12-30"), calc.nkMieteHeute(m, O, "2024-06-15"), calc.nkMieteHeute(m, O, "2020-01-01")], [840, 800, 800]);
+  const idx = M({ mhTyp: "index", grundmiete: 990, idxAusgangsmiete: 700, idxAnpassungen: [{ datum: "2024-09-01", neueMiete: 750 }, { datum: "2026-01-01", neueMiete: 990 }], mieteAb: [{ ab: "2025-01", betrag: 1 }] });
+  assert.deepEqual(calc.nkMieteStufen(idx, O), [{ ab: "2024-05", betrag: 700 }, { ab: "2024-09", betrag: 750 }], "Index: Miete des Zeitraums, nicht die von heute");
+  // Zahlungen: eingefrorenes Soll wandert mit, abweichendes und Gezahltes bleiben
+  const z = calc.nkMieteAendern(M({ erhalten: { "2025-01": 950, "2025-02": 990 }, sollSnap: { "2024-06": 950, "2025-01": 950, "2025-02": 990 }, bezahlt: { "2025-03": true } }), [{ ab: "2025-01", betrag: 840 }]);
+  assert.deepEqual([z.sollSnap, z.erhalten], [{ "2024-06": 950, "2025-01": 990, "2025-02": 990 }, { "2025-01": 950, "2025-02": 990, "2025-03": 950 }]);
+  assert.equal(calc.nkSollAm(z, "2025-03"), 990);
+  assert.equal("mieteAb" in calc.nkMieteAendern(z, []), false); assert.equal(z.sollSnap["2025-01"], 950);
+  // Folgejahr
+  const jahr = l => calc.nkVorjahrUebernehmen({ objekt: O, einheiten: [{ id: 1, mv: [M({ mieteAb: l })] }], kosten: [] }).einheiten[0].mv[0];
+  assert.deepEqual([jahr([{ ab: "2025-01", betrag: 840 }]).grundmiete, jahr([{ ab: "2025-01", betrag: 840 }]).mieteAb], [840, undefined]);
+  assert.deepEqual([jahr([{ ab: "2025-08", betrag: 860 }]).grundmiete, jahr([{ ab: "2025-08", betrag: 860 }]).mieteAb], [800, [{ ab: "2025-08", betrag: 860 }]]);
+  // Kleinreparatur-Deckel: Mittel der Mieten
+  const w = calc.nkKleinrepWarnungen([{ id: 1, name: "EG", mv: [m] }], [{ schluessel: "direkt", direktEinheit: 1, betrag: 5000 }], O);
+  assert.equal(w.find(x => x.jahresKalt).jahresKalt, 8 * 800 + 4 * 840);
+});
