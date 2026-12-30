@@ -3521,3 +3521,32 @@ test("US-186: aktueller Mieter einer Einheit", () => {
   assert.deepEqual(calc.nkMieterAm(e, O, "2025-03-01"), { mi: 0, stichtag: "2026-01-01", jetzt: false });
   assert.equal(calc.nkMieterAm({ mv: [] }, O, "2026-03-01").mi, -1);
 });
+
+test("US-188: Kontoauszug mit kurzem Jahr, Sparkassen-Spalten, Soll/Haben", () => {
+  assert.deepEqual(["02.05.24", "2.5.2024", "2024-05-02", "31.02.24", "05/02/24", "", "02.13.24"].map(calc.nkParseDatumCsv), ["2024-05-02", "2024-05-02", "2024-05-02", "", "", "", ""]);
+  const H = '"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"';
+  const r = calc.nkParseUmsatzCsv(H + '\n"DE00000000000000000001";"02.05.24";"03.05.24";"GUTSCHRIFT";"Miete";"";"";"";"";"";"";"Muster, Eva";"DE00000000000000000002";"TESTDEXX";"950,00";"EUR";""');
+  assert.deepEqual([r.unlesbar, r.konto.iban, r.buchungen[0].datum, r.buchungen[0].bic, r.buchungen[0].betrag], [[], "DE00000000000000000001", "2024-05-02", "TESTDEXX", 950]);
+  const sh = calc.nkParseUmsatzCsv("Buchungstag;Betrag;Soll/Haben\n02.05.2024;12,50;S\n02.05.2024;12,50;H").buchungen.map(b => b.betrag);
+  assert.deepEqual(sh, [-12.5, 12.5]);
+  assert.deepEqual(calc.nkParseUmsatzCsv("Buchungstag;Betrag\n02.05.2024;1.012,50 S\n02.05.2024;7 H\n02.05.2024;-950").buchungen.map(b => b.betrag), [-1012.5, 7, -950]);
+  const u = calc.nkParseUmsatzCsv("Buchungstag;Betrag\n02.05.2024;5,00\n05/02/24;5,00\n03.05.2024;abc");
+  assert.deepEqual([u.unlesbar, u.beispiel.datum, u.buchungen.map(b => !!b.unlesbar)], [[3, 4], "05/02/24", [false, true, true]]);
+});
+test("US-188: früher mit kurzem Jahr übernommene Buchungen zählen nicht doppelt", () => {
+  const b = calc.nkParseUmsatzCsv("Buchungstag;Name;Betrag;Verwendungszweck\n02.05.25;Dach GmbH;-50;Rechnung 1").buchungen;
+  assert.deepEqual(calc.nkSchonUebernommen(b, ["02.05.25|-50||rechnung 1"]), [true]);
+  assert.deepEqual(calc.nkSchonUebernommen(b, ["02.05.2025|-50||rechnung 1"]), [true]);
+  const regel = calc.nkRegelUpsert([], b[0], { art: "ausgabe" });
+  const l = calc.nkUmsaetzeErgaenzen([{ id: 1, datum: "", name: "Dach GmbH", iban: "", zweck: "Rechnung 1", betrag: -50, jahr: "" }], b, regel, [], []);
+  assert.deepEqual([l.neu, l.liste.length, l.liste[0].datum, l.liste[0].jahr], [0, 1, "2025-05-02", "2025"]);
+});
+test("US-188: Zeichensatz einer CSV-Datei erkennen", () => {
+  const t = "Begünstigter;Überweisung Schröder;Gebäude", by = (m) => Uint8Array.from([...t].map(c => m[c] || c.charCodeAt(0)));
+  assert.equal(calc.nkCsvText(new TextEncoder().encode(t)), t);
+  assert.equal(calc.nkCsvText(by({})), t, "Windows-1252");
+  assert.equal(calc.nkCsvText(by({ "ä": 0x8a, "ö": 0x9a, "ü": 0x9f, "Ü": 0x86 })), t, "Mac");
+  const u16 = new Uint8Array(2 + t.length * 2); u16.set([0xff, 0xfe]); [...t].forEach((c, i) => u16.set([c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8], 2 + i * 2));
+  assert.equal(calc.nkCsvText(u16).replace(/^\uFEFF/, ""), t, "UTF-16");
+  assert.ok(calc.nkCsvText(Uint8Array.from([...new TextEncoder().encode(t), 0xc3])).startsWith(t), "ein zerschnittenes Zeichen");
+});

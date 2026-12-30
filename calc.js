@@ -2170,6 +2170,26 @@ function nkParseDatumDE(s) {
   return m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
 }
 
+/* US-188: Datum einer Kontoauszug-Zeile. Neben TT.MM.JJJJ auch TT.MM.JJ (Sparkassen; Excel kürzt beim Speichern so) und JJJJ-MM-TT.
+   Schreibweisen mit Schrägstrich bleiben unlesbar, weil Tag und Monat dort vertauscht sein können. "" = kein gültiges Kalenderdatum. */
+function nkParseDatumCsv(s) {
+  const t = String(s == null ? "" : s).trim(), kurz = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2})$/);
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : nkParseDatumDE(kurz ? kurz[1] + "." + kurz[2] + ".20" + kurz[3] : t);
+  const d = iso ? new Date(iso + "T00:00:00Z") : null;
+  return d && !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : "";
+}
+/* US-188: Bytes einer CSV-Datei in Text wandeln: UTF-8, UTF-16 (Excel „Unicode"), Windows-1252 oder Mac (Excel auf dem Mac).
+   Einzelne zerschnittene Zeichen in einer UTF-8-Datei (Banken kürzen Texte nach Bytes) machen nicht alle Umlaute unleserlich. */
+function nkCsvText(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), lies = z => new TextDecoder(z).decode(b);
+  if (b[0] === 0xff && b[1] === 0xfe) return lies("utf-16le");
+  if (b[0] === 0xfe && b[1] === 0xff) return lies("utf-16be");
+  const utf = lies("utf-8"), kaputt = (utf.match(/\uFFFD/g) || []).length;
+  if (!kaputt || (utf.match(/[äöüÄÖÜß]/g) || []).length > kaputt) return utf;
+  const zahl = l => b.reduce((n, x) => n + (l.includes(x) ? 1 : 0), 0);
+  return lies(zahl([0x8a, 0x9a, 0x9f, 0x85, 0x86, 0xa7]) > zahl([0xe4, 0xf6, 0xfc, 0xc4, 0xd6, 0xdc, 0xdf]) ? "macintosh" : "windows-1252");
+}
+
 /* US-85: VR-/Volksbank-Umsatz-CSV parsen. Erkennt die Kopfzeile (überspringt eine optionale
    Titelzeile davor), liest Spalten per Namen (robust gegen Reihenfolge/Zusatzspalten),
    parst deutsche Beträge/Daten. Trennzeichen ';', kein Quoting im Zielformat. UTF-8-Eingabe.
@@ -2201,21 +2221,22 @@ function nkParseUmsatzCsv(text) {
   const colAny = names => { for (let k = 0; k < names.length; k++) { const i = low.indexOf(names[k].toLowerCase()); if (i >= 0) return i; } return -1; };
   const idx = {
     bez:   colAny(["Bezeichnung Auftragskonto"]),
-    kiban: colAny(["IBAN Auftragskonto"]),
+    kiban: colAny(["IBAN Auftragskonto", "Auftragskonto"]),
     kbic:  colAny(["BIC Auftragskonto"]),
     tag:   colAny(["Buchungstag", "Buchungsdatum"]),
     valuta: colAny(["Valutadatum", "Wertstellung", "Valuta"]),
     name:  colAny(["Name Zahlungsbeteiligter", "Beguenstigter/Zahlungspflichtiger", "Begünstigter/Zahlungspflichtiger", "Zahlungsempfaenger", "Zahlungsempfänger", "Empfaenger/Zahlungspflichtiger", "Name"]),
     iban:  colAny(["IBAN Zahlungsbeteiligter", "Kontonummer/IBAN"]),
-    bic:   colAny(["BIC (SWIFT-Code) Zahlungsbeteiligter", "BIC Zahlungsbeteiligter"]),
+    bic:   colAny(["BIC (SWIFT-Code) Zahlungsbeteiligter", "BIC Zahlungsbeteiligter", "BIC (SWIFT-Code)"]),
     btext: colAny(["Buchungstext"]),
     zweck: colAny(["Verwendungszweck", "Verwendungszwecke"]),
     betrag: colAny(["Betrag", "Betrag (EUR)", "Umsatz", "Umsatz in EUR"]),
     waehrung: colAny(["Waehrung", "Währung"]),
+    sh:    colAny(["Soll/Haben", "S/H"]),
   };
   /* Positions-Fallback für das feste VR-/Volksbank-Layout (18 Spalten), falls eine Spalte per
      Name nicht erkannt wurde (z. B. abweichende Überschrift). Nur bei erkanntem VR-Export. */
-  if (low.some(h => h.indexOf("auftragskonto") >= 0) && header.length >= 12) {
+  if (low.some(h => /(bezeichnung|iban) auftragskonto/.test(h)) && header.length >= 12) {
     const fb = { bez: 0, kiban: 1, kbic: 2, tag: 4, valuta: 5, name: 6, iban: 7, bic: 8, btext: 9, zweck: 10, betrag: 11, waehrung: 12 };
     Object.keys(fb).forEach(k => { if (idx[k] < 0) idx[k] = fb[k]; });
   }
@@ -2227,10 +2248,16 @@ function nkParseUmsatzCsv(text) {
     if (lines[i] == null || lines[i].trim() === "") continue;
     const cells = nkCsvZellen(lines[i]);
     const tagStr = get(cells, idx.tag) || get(cells, idx.valuta); /* Datum: Buchungstag, sonst Valutadatum */
-    const datum = nkParseDatumDE(tagStr);
-    const betragStr = get(cells, idx.betrag);
+    const datum = nkParseDatumCsv(tagStr);
+    /* US-188: Soll/Haben als eigene Spalte oder hinter dem Betrag ("12,34 S") */
+    const roh = get(cells, idx.betrag), kz = (roh.match(/\d\s*([SH])$/i) || [])[1] || get(cells, idx.sh).slice(0, 1), betragStr = roh.replace(/(\d)\s*[SH]$/i, "$1");
     if (!datum && betragStr === "") continue; /* Leer-/Restzeile überspringen */
-    if (!datum || !/\d/.test(betragStr) || /[a-z]/i.test(betragStr.replace(/EUR/i, ""))) res.unlesbar.push(i + 1); /* Zeilennummer melden statt still 0 € zu buchen */
+    const unlesbar = !datum || !/\d/.test(betragStr) || /[a-z]/i.test(betragStr.replace(/EUR/i, ""));
+    if (unlesbar) { /* Zeilennummer melden statt still 0 € zu buchen */
+      if (!res.unlesbar.length) res.beispiel = { zeile: i + 1, datum: tagStr, betrag: roh, datumOk: !!datum };
+      res.unlesbar.push(i + 1);
+    }
+    const wert = nkParseBetrag(betragStr);
     res.buchungen.push({
       datum: datum,
       buchungstag: tagStr,
@@ -2239,7 +2266,8 @@ function nkParseUmsatzCsv(text) {
       bic: get(cells, idx.bic),
       buchungstext: get(cells, idx.btext),
       zweck: get(cells, idx.zweck),
-      betrag: nkParseBetrag(betragStr),
+      betrag: /^s$/i.test(kz) ? -Math.abs(wert) : wert,
+      ...(unlesbar ? { unlesbar: true } : {}), /* US-188: wird angezeigt, aber nicht übernommen */
       waehrung: get(cells, idx.waehrung) || "EUR",
       roh: cells, /* US-108: Original-Zellen der Zeile (exakte Kopie fürs Prüfprotokoll) */
     });
@@ -2291,6 +2319,9 @@ function nkRegelSetDienstleister(regeln, schluessel, typ, dienstleister) {
 }
 /* US-86: stabiler Fingerabdruck einer Buchung (für Dedupe beim Re-Import, US-87/88).
    Buchungstag + Betrag + IBAN + normalisierter Verwendungszweck. Reine Funktion. */
+/* US-188: vor US-188 mit kurzem Jahr gemerkte Fingerabdrücke ("02.05.25|…") auf die heutige Form bringen, sonst zählte
+   dieselbe Buchung beim erneuten Einlesen doppelt. */
+function nkFpLang(fp) { return String(fp || "").replace(/^(\d{2}\.\d{2}\.)(\d{2})\|/, "$120$2|"); }
 function nkUmsatzFingerprint(tx) {
   tx = tx || {};
   /* US-152: Datum vereinheitlicht (TT.MM.JJJJ), damit "15.02.25" und "15.02.2025" dieselbe Buchung sind. */
@@ -2516,6 +2547,7 @@ function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nur
     if (!z) { offen++; return; }
     if (z === "privat" || (z === "mieter" && nkIstRueckbuchung(b))) return; /* zurückgebuchte Miete ist keine Ausgabe */
     let u = (vorrat[key(b)] || []).shift();
+    if (!u && b.datum) { u = (vorrat[key(Object.assign({}, b, { datum: "" }))] || []).shift(); if (u) { u.datum = b.datum; u.jahr = b.datum.slice(0, 4); } } /* US-188: früher ohne Datum übernommen */
     if (!u) { u = { id: ++id, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", betrag: +b.betrag, jahr: String(b.datum || "").slice(0, 4) }; liste.push(u); neu++; }
     if (!gibtEs(u.pos)) { const p = position(u); if (p) u.pos = p; else delete u.pos; }
     if (nurListe) { if (nurListe(b)) u.nurListe = true; else delete u.nurListe; }
@@ -2842,7 +2874,7 @@ function nkPlanMieten(plan, mvVon, opts) {
    true/false. Reine Funktion. */
 function nkSchonUebernommen(buchungen, gesehen) {
   const vorrat = new Map();
-  (gesehen || []).forEach(f => vorrat.set(f, (vorrat.get(f) || 0) + 1));
+  (gesehen || []).map(nkFpLang).forEach(f => vorrat.set(f, (vorrat.get(f) || 0) + 1));
   return (buchungen || []).map(b => { const f = nkUmsatzFingerprint(b), n = vorrat.get(f) || 0; if (n) vorrat.set(f, n - 1); return n > 0; });
 }
 function nkImportPlan(buchungen, regeln, opts) {
@@ -3961,6 +3993,9 @@ if (typeof module !== "undefined" && module.exports) {
     nkProzentDelta,
     nkNormName,
     nkParseDatumDE,
+    nkParseDatumCsv,
+    nkCsvText,
+    nkFpLang,
     nkParseUmsatzCsv,
     nkVorsortierung,
     nkNormIban,
