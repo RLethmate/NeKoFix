@@ -3442,7 +3442,7 @@ test("US-181: Techem-Abweichungen von eingetragenen Angaben", () => {
   const beleg = { kontoinhaber: "Erika Muster", absenderAnschrift: "Weg 1, 12345 Ort", iban: "DE36000000000000000000", mieterName: "Max Beispiel", energietraeger: "", co2AnteilHeizungProzent: "",
     positionen: [P("Heizkosten", "Grund", "flaeche", 300, 50, 100, "m²"), P("Heizkosten", "Verbrauch", "verbrauch", 700, 10, 40, "kWh"), P("Betriebskosten", "Hauswart", "einheit", 90, 1, 2, "NE")] };
   const m = { id: 5, mieter: "Mieter 1" }, e = { id: 2, name: "EG", flaeche: 0, mv: [m] }, s = { zahlung: {}, kosten: [], einheiten: [e] };
-  const keys = () => calc.nkTechemAbweichungen(beleg, s, e, m).map(a => a.key);
+  const keys = () => calc.nkTechemAbweichungen(beleg, s, e).map(a => a.key);
   assert.deepEqual(keys(), [], "leere Felder und Platzhalter");
   s.zahlung = { empfaenger: "erika muster ", anschrift: "Weg 1 12345 Ort", iban: "DE36 0000 0000 0000 0000 00" }; m.mieter = "Max Beispiel"; e.flaeche = 50.02;
   s.kosten = [{ bez: "Heizung", typ: "heizung", techem: "heizung", betrag: 1000, gesamtmenge: 40 }, { bez: "Hauswart", techem: "Betriebskosten|Hauswart", betrag: 90, schluessel: "einheit", einheit: "NE" }];
@@ -3451,9 +3451,42 @@ test("US-181: Techem-Abweichungen von eingetragenen Angaben", () => {
   s.zahlung = { empfaenger: "Haus GbR", anschrift: "Allee 2, 12345 Ort", iban: "DE89 3704 0044 0532 0130 00" }; m.mieter = "Maxi Beispiel"; e.flaeche = 55;
   Object.assign(s.kosten[0], { betrag: 900, gesamtmenge: 44 }); Object.assign(s.kosten[1], { betrag: 95, schluessel: "flaeche" });
   const h = s.kosten[0].techem;
-  assert.deepEqual(keys(), ["empfaenger", "anschrift", "iban", "mieter|5", "flaeche|2", "betrag|" + h, "gesamtmenge|" + h, "betrag|Betriebskosten|Hauswart", "schluessel|Betriebskosten|Hauswart"]);
-  assert.ok(!calc.nkTechemAbweichungen(Object.assign({}, beleg, { iban: "DE6. ." }), s, e, m).some(a => a.key === "iban"), "unlesbare IBAN");
+  assert.deepEqual(keys(), ["empfaenger", "anschrift", "iban", "flaeche|2", "betrag|" + h, "gesamtmenge|" + h, "betrag|Betriebskosten|Hauswart", "schluessel|Betriebskosten|Hauswart"]);
+  assert.ok(!calc.nkTechemAbweichungen(Object.assign({}, beleg, { iban: "DE6. ." }), s, e).some(a => a.key === "iban"), "unlesbare IBAN");
   s.kosten[1].vorjahr = true;
   assert.ok(!keys().includes("betrag|Betriebskosten|Hauswart"), "Vorjahresbetrag wird ohnehin ersetzt");
   assert.deepEqual(calc.nkTechemAbweichungen(beleg, { zahlung: {}, kosten: [] }), [], "neue Einheit");
+});
+
+test("US-183: Mieter und Mietzeit der Techem-Abrechnung gegen die Einheit prüfen", () => {
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, b = (mieterName, nvon, nbis) => ({ mieterName, nvon, nbis, von: "2025-01-01", bis: "2025-12-31" });
+  const e = (...mv) => ({ mv }), alt = { mieter: "Eva Alt", von: "2020-03-01", bis: "2025-12-31", laeuft: true };
+  let x = calc.nkTechemMieter(b("eva alt", "2025-01-01", "2025-12-31"), e(alt), o, 0);
+  assert.deepEqual([x.art, x.zeit], ["gleich", null], "Vertragsbeginn vor dem Jahr ist keine Abweichung");
+  x = calc.nkTechemMieter(b("Eva Alt", "2025-01-01", "2025-06-30"), e(alt), o, 0);
+  assert.deepEqual([x.art, x.zeit], ["gleich", { von: "2025-01-01", bis: "2025-12-31" }]);
+  x = calc.nkTechemMieter(b("Nils Neu", "2025-07-01", "2025-12-31"), e(alt), o, 0);
+  assert.deepEqual([x.art, x.beide], ["anders", { alt: { von: "2020-03-01", bis: "2025-06-30" }, neu: { von: "2025-07-01", bis: "2025-12-31" } }]);
+  x = calc.nkTechemMieter(b("Vera Vor", "2025-01-01", "2025-03-31"), e(alt), o, 0);
+  assert.equal(x.beide.alt.von, "2025-04-01");
+  x = calc.nkTechemMieter(b("Nils Neu", "2025-01-01", "2025-12-31"), e(alt), o, 0);
+  assert.deepEqual([x.zeit, x.beide.neu], [null, { von: "", bis: "" }], "ganzes Jahr: Wechseldatum unbekannt");
+  x = calc.nkTechemMieter({ mieterName: "Eva Alt", von: "2024-05-01", bis: "2025-04-30" }, e(alt), o, 0);
+  assert.deepEqual([x.im, x.zeit], [false, null], "anderer Abrechnungszeitraum sagt nichts über die Mietzeit");
+  const m1 = { mieter: "A", von: "2025-01-01", bis: "2025-05-31" }, m2 = { mieter: "B", von: "2025-06-01", bis: "2025-12-31" };
+  assert.equal(calc.nkTechemMieter(b("C", "2025-01-01", "2025-05-31"), e(m1, m2), o, 1).mi, 0, "Mietverhältnis über die Zeit gefunden");
+  assert.deepEqual(["Neuer Mieter", "Mieter 3", "", "Mieter Meyer"].map(calc.nkMieterPlatzhalter), [true, true, true, false]);
+  assert.equal(calc.nkTechemMieter(b("C", "", ""), { mv: [] }, o, -1), null);
+});
+test("US-183: Verbrauch zweier Mieter einer Einheit zählt zusammen, dieselbe Zeit wird ersetzt", () => {
+  const i = (fp, nvon, nbis, m) => ({ fp, einheitId: 1, von: "2025-01-01", bis: "2025-12-31", nvon, nbis, mengen: { h: m } });
+  const a = i("a", "2025-01-01", "2025-06-30", 100.1), b = i("b", "2025-07-01", "2025-12-31", 50.2);
+  let l = calc.nkTechemImporteErgaenzen([a], [], b);
+  assert.equal(calc.nkTechemVerbrauch(l, 1, "h"), 150.3);
+  l = calc.nkTechemImporteErgaenzen(l, [], b); assert.equal(calc.nkTechemVerbrauch(l, 1, "h"), 150.3, "erneut eingelesen");
+  l = calc.nkTechemImporteErgaenzen(l, [], i("c", "2025-07-01", "2025-12-31", 60)); assert.equal(calc.nkTechemVerbrauch(l, 1, "h"), 160.1, "Korrektur ersetzt nur ihre Zeit");
+  const altbestand = [{ fp: "x", einheitId: 1, von: "2025-01-01", bis: "2025-06-30" }], k = [{ techem: "h", verbrauch: { 1: 80 } }];
+  assert.equal(calc.nkTechemVerbrauch(calc.nkTechemImporteErgaenzen(altbestand, k, b), 1, "h"), 130.2, "früherer Import ohne gemerkten Verbrauch");
+  assert.equal(calc.nkTechemVerbrauch(l, 2, "h"), null);
+  assert.deepEqual((({ nvon, nbis, von }) => [nvon, nbis, von])(calc.nkTechemAbrechnungParsen(["Abrechnungszeitraum", "01.01.2025 - 31.12.2025", "Nutzungszeitraum", "Techem GmbH  01.07.2025 - 31.12.2025"])), ["2025-07-01", "2025-12-31", "2025-01-01"]);
 });

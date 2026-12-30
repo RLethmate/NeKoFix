@@ -3269,6 +3269,8 @@ function nkTechemKopfParsen(zeilen) {
       if (em) energietraeger = em[1].trim();
     }
   }
+  /* US-183: „Nutzungszeitraum" = Zeit dieses Mieters, der Abrechnungszeitraum gilt für das ganze Haus. */
+  const ni = arr.findIndex(z => /Nutzungszeitraum/.test(z)), nutz = ni < 0 ? null : arr.slice(ni, ni + 3).join("\n").match(/(\d{2}\.\d{2}\.\d{4})\s*-\s*(\d{2}\.\d{2}\.\d{4})/);
   const text = arr.join("\n");
   const zeitraum = text.match(/(\d{2}\.\d{2}\.\d{4})\s*-\s*(\d{2}\.\d{2}\.\d{4})/);
   const co2Kg = text.match(/\(([\d.,]+)\s*kg\s*CO\s*2\s*:/i);
@@ -3288,6 +3290,7 @@ function nkTechemKopfParsen(zeilen) {
   if (co2AnteilW) co2AnteilWarmwasserProzent = nkParseBetrag(co2AnteilW[1]);
   return {
     von: zeitraum ? nkParseDatumDE(zeitraum[1]) : "", bis: zeitraum ? nkParseDatumDE(zeitraum[2]) : "",
+    nvon: nutz ? nkParseDatumDE(nutz[1]) : "", nbis: nutz ? nkParseDatumDE(nutz[2]) : "",
     lage: lage, nutzerNr: nutzerNr, mieterName: mieterName, anrede: anrede,
     absenderName: absenderName, absenderAnschrift: absenderAnschrift,
     kontoinhaber: kontoinhaber, iban: iban, energietraeger: energietraeger,
@@ -3391,9 +3394,9 @@ function nkTechemFingerprint(beleg) {
   return [nkTechemKennung(beleg), beleg.von, beleg.bis].concat(beleg.positionen.map(p => p.key + "=" + p.gesamtbetrag + "/" + p.ihreMenge)).join(";");
 }
 /* US-181: Eingetragene Angaben, denen die Abrechnung widerspricht. Vor dem Übernehmen wird danach gefragt, nie still ersetzt.
-   Leere Felder, unbestätigte Vorjahresbeträge und bloße Unterschiede der Schreibweise zählen nicht. e/m = Einheit und Mieter der
-   Abrechnung (fehlen bei einer neuen Einheit). Rückgabe [{key, name, art, alt, neu}]; art = text | eur | qm | menge | schluessel | energie | co2. */
-function nkTechemAbweichungen(beleg, s, e, m) {
+   Leere Felder, unbestätigte Vorjahresbeträge und bloße Unterschiede der Schreibweise zählen nicht. e = Einheit der Abrechnung
+   (fehlt bei einer neuen). Nach dem Mieter fragt der Dialog selbst (nkTechemMieter). Rückgabe [{key, name, art, alt, neu}]; art = text | eur | qm | menge | schluessel | energie | co2. */
+function nkTechemAbweichungen(beleg, s, e) {
   const out = [], Z = s.zahlung || {}, voll = v => !!String(v == null ? "" : v).trim();
   const text = (key, name, alt, neu, norm) => { if (voll(alt) && voll(neu) && norm(alt) !== norm(neu)) out.push({ key, name, art: "text", alt: String(alt).trim(), neu: String(neu).trim() }); };
   const zahl = (key, name, art, alt, neu, tol) => { if (+alt && Math.abs(+alt - (+neu || 0)) > tol) out.push({ key, name, art, alt: +alt, neu: +neu || 0 }); };
@@ -3401,7 +3404,6 @@ function nkTechemAbweichungen(beleg, s, e, m) {
   text("anschrift", "Anschrift des Vermieters", Z.anschrift, beleg.absenderAnschrift, nkNormName);
   if (nkIbanGueltig(beleg.iban)) /* geschwärzt oder falsch gelesen: die eingetragene bleibt ohne Rückfrage */ text("iban", "IBAN", nkFmtIban(Z.iban), nkFmtIban(beleg.iban), nkNormIban);
   const fl = beleg.positionen.find(p => p.schluessel === "flaeche");
-  if (e && m && !nkMieterPlatzhalter(m.mieter)) text("mieter|" + m.id, "Mieter in „" + e.name + "“", m.mieter, beleg.mieterName, nkNormName);
   if (e && fl) zahl("flaeche|" + e.id, "Fläche von „" + e.name + "“", "qm", e.flaeche, fl.ihreMenge, 0.05);
   const heiz = beleg.positionen.filter(p => p.rubrik === "Heizkosten"), block = heiz.find(p => p.schluessel === "verbrauch");
   nkTechemInhalt(beleg).positionen.forEach(x => {
@@ -3418,20 +3420,62 @@ function nkTechemAbweichungen(beleg, s, e, m) {
   });
   return out;
 }
-/* Leer oder von der App vergeben („Mieter 1"): kein eingetragener Name. */
-function nkMieterPlatzhalter(name) { return /^(Mieter \d+)?$/.test(String(name || "").trim()); }
+/* Leer oder von der App vergeben („Mieter 1", „Neuer Mieter"): kein eingetragener Name. */
+function nkMieterPlatzhalter(name) { return /^(Mieter \d+|Neuer Mieter)?$/.test(String(name || "").trim()); }
+/* US-183: Zeitraum des Mieters laut Abrechnung oder laut gemerktem Import; ohne Nutzungszeitraum der der Abrechnung. */
+function nkTechemZeit(b) { return b.nvon && b.nbis ? { von: b.nvon, bis: b.nbis } : { von: b.von || "", bis: b.bis || "" }; }
+function nkTechemUeberlappt(a, b) { const x = nkTechemZeit(a), y = nkTechemZeit(b); return !(x.von && x.bis && y.von && y.bis) || (x.von <= y.bis && y.von <= x.bis); }
+/* US-183: Mieter und Mietzeit der Abrechnung gegen die Einheit prüfen. aktiv = Mietverhältnis, falls sich keins über Name oder
+   Zeit findet. Rückgabe { mi, name, von, bis, im (Zeitraum liegt ganz im Abrechnungszeitraum), art, zeit, beide }.
+   art: ohne (kein Name erkannt) | leer (noch kein Mieter eingetragen) | gleich | anders. zeit = null oder { von, bis } der bisher
+   eingetragenen Mietzeit, wenn die Abrechnung eine andere nennt. beide = Vorschlag für einen Mieterwechsel: { alt, neu }. */
+function nkTechemMieter(beleg, e, objekt, aktiv) {
+  const o = objekt || {}, mv = (e && e.mv) || [], name = String(beleg.mieterName || "").trim(), { von, bis } = nkTechemZeit(beleg);
+  const im = !!(von && bis && o.von && o.bis && von >= o.von && bis <= o.bis), ende = m => nkMvEnde(m, o.bis) || o.bis || "";
+  const max = (a, b) => (a || "") > (b || "") ? a : b, min = (a, b) => !a || (b && b < a) ? b : a;
+  let mi = name ? mv.findIndex(m => nkNormName(m.mieter) === nkNormName(name)) : -1; const gefunden = mi >= 0;
+  if (mi < 0 && im) { let best = 0; mv.forEach((m, i) => { const t = nkUeberlappungTageEinheit({ mv: [{ von, bis }, { von: max(m.von, o.von), bis: ende(m) }] }, o.bis); if (t > best) { best = t; mi = i; } }); }
+  if (mi < 0) mi = aktiv >= 0 ? aktiv : mv.length - 1;
+  const m = mv[mi]; if (!m) return null;
+  const art = !name ? "ohne" : gefunden ? "gleich" : nkMieterPlatzhalter(m.mieter) ? "leer" : "anders";
+  const ist = { von: max(m.von, o.von), bis: min(ende(m), o.bis) }, zeit = im && (ist.von !== von || ist.bis !== bis) ? ist : null;
+  const alt = { von: m.von || "", bis: ende(m) }; let neu = im ? { von, bis } : { von: "", bis: "" };
+  if (im && alt.von <= bis && alt.bis >= von) {
+    if (von > o.von && von > alt.von) alt.bis = nkPlusTage(von, -1); else if (bis < o.bis && bis < alt.bis) alt.von = nkPlusTage(bis, 1); else neu = { von: "", bis: "" };
+  }
+  return { mi, name, von, bis, im, art, zeit, beide: { alt, neu } };
+}
+/* US-183: Verbrauch je Position (Schlüssel wie k.techem) aus einer Abrechnung. */
+function nkTechemMengen(beleg) {
+  const out = {}, block = beleg.positionen.some(p => p.rubrik === "Heizkosten" && p.schluessel === "verbrauch");
+  beleg.positionen.filter(p => p.schluessel === "verbrauch").forEach(p => { out[block && p.rubrik === "Heizkosten" ? NK_TECHEM_HEIZUNG : p.key] = p.ihreMenge; });
+  return out;
+}
+/* Verbrauch einer Einheit = Summe ihrer eingelesenen Abrechnungen (mehrere nur bei Mieterwechsel). null = keine Angabe. */
+function nkTechemVerbrauch(importe, einheitId, key) {
+  const l = (importe || []).filter(i => i.einheitId === einheitId && i.mengen && i.mengen[key] != null);
+  return l.length ? Math.round(l.reduce((s, i) => s + (+i.mengen[key] || 0), 0) * 1e6) / 1e6 : null;
+}
+/* Gemerkte Importe um eine Abrechnung ergänzen: dieselbe und zeitlich überlappende derselben Einheit werden ersetzt, eine für einen
+   anderen Zeitraum bleibt (Mieterwechsel). Älteren Einträgen fehlt der Verbrauch; er steht noch in den Kostenpositionen. */
+function nkTechemImporteErgaenzen(importe, kosten, neu) {
+  const mit = (importe || []).map(i => i.mengen ? i : Object.assign({}, i, { mengen: Object.fromEntries((kosten || []).filter(k => k.techem && k.verbrauch && k.verbrauch[i.einheitId] != null).map(k => [k.techem, +k.verbrauch[i.einheitId] || 0])) }));
+  return neu ? mit.filter(i => i.fp !== neu.fp && !(i.einheitId === neu.einheitId && nkTechemUeberlappt(i, neu))).concat(neu) : mit;
+}
 /* CO2-Werte des Gebäudes, soweit sie auf die Heizung entfallen; null = keine Angabe. */
 function nkTechemCo2(beleg) {
   const roh = beleg.co2AnteilHeizungProzent, anteil = roh !== "" && roh != null ? +roh : 100;
   return (beleg.co2KgGebaeude || beleg.co2KostenGebaeude) && anteil > 0 ? { kg: (+beleg.co2KgGebaeude || 0) * anteil / 100, kosten: (+beleg.co2KostenGebaeude || 0) * anteil / 100 } : null;
 }
-/* gleich = genau diese Abrechnung ist schon übernommen; ersetzt = andere Abrechnung derselben Einheit;
+/* gleich = genau diese Abrechnung ist schon übernommen; ersetzt = andere Abrechnung derselben Einheit; dazu = Abrechnung derselben
+   Einheit für eine andere Zeit (Mieterwechsel, US-183);
    zeitraum = eingelesene Abrechnungen mit anderem Zeitraum. */
 function nkTechemStatus(beleg, einheitId, techem, einheiten) {
   const importe = ((techem && techem.importe) || []).filter(i => (einheiten || []).some(e => e.id === i.einheitId)), fp = nkTechemFingerprint(beleg);
   return {
     gleich: importe.find(i => i.fp === fp) || null,
-    ersetzt: importe.find(i => i.fp !== fp && i.einheitId === einheitId) || null,
+    ersetzt: importe.find(i => i.fp !== fp && i.einheitId === einheitId && nkTechemUeberlappt(i, beleg)) || null,
+    dazu: importe.find(i => i.fp !== fp && i.einheitId === einheitId && !nkTechemUeberlappt(i, beleg)) || null,
     zeitraum: importe.find(i => i.fp !== fp && (i.von !== beleg.von || i.bis !== beleg.bis)) || null
   };
 }
@@ -3865,6 +3909,10 @@ if (typeof module !== "undefined" && module.exports) {
     nkTechemAbweichungen,
     nkTechemCo2,
     nkMieterPlatzhalter,
+    nkTechemMieter,
+    nkTechemMengen,
+    nkTechemVerbrauch,
+    nkTechemImporteErgaenzen,
     nkPfadText,
     nkProzentDelta,
     nkNormName,
