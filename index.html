@@ -45,7 +45,8 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   .umg-streifen b{letter-spacing:.8px;}
   @media (max-width:640px){.umg-streifen span{display:none;}}
   html.umg-test .umg-streifen{background:#f2b705;color:#1d2733;}
-  html.umg-test .sidenav,html.umg-lokal .sidenav{top:52px;}
+  html{--streifen-h:0px;--kopf-h:61px;} html.umg-test,html.umg-lokal{--streifen-h:34px;}
+  #einheiten_box .unit-name{flex:1 1 130px;min-width:110px;} .einh-mieter{flex:1 1 135px;min-width:0;max-width:240px;} .einh-mieter .linklike{align-self:flex-start;max-width:100%;height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}
   header.app{background:var(--objfarbe,var(--primary));color:#fff;padding:10px 24px;display:flex;align-items:center;gap:12px;}
   .logo{font-weight:700;font-size:var(--fs-xl);letter-spacing:.3px;}
   .logo span{font-weight:300;opacity:.85}
@@ -924,8 +925,10 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   /* US-148: Lesbarkeit und Platznutzung */
   @media(min-width:761px){
     .stepper{gap:2px;} .step{padding:6px 11px;} .nav-group{margin-top:8px;} .nav-plausi{margin-top:6px;padding-top:6px;}
-    .sidenav{max-height:calc(100vh - 36px);overflow-y:auto;scrollbar-width:thin;} /* niedrige Fenster: Leiste für sich scrollbar */
-    html.umg-test .sidenav,html.umg-lokal .sidenav{max-height:calc(100vh - 70px);}
+    /* US-186: Kopfzeile bleibt beim Scrollen stehen, die Seitenleiste direkt darunter; auf dem Handy nähme sie zu viel Platz */
+    html{scroll-padding-top:calc(var(--streifen-h) + var(--kopf-h) + 12px);}
+    header.app{position:sticky;top:var(--streifen-h);z-index:45;box-shadow:0 1px 6px rgba(0,0,0,.18);}
+    .sidenav{top:calc(var(--streifen-h) + var(--kopf-h) + 18px);max-height:calc(100vh - var(--streifen-h) - var(--kopf-h) - 36px);overflow-y:auto;scrollbar-width:thin;} /* niedrige Fenster: Leiste für sich scrollbar */
   }
   .bk-block textarea,.bk-block input{font-family:var(--font);font-size:var(--fs-m);line-height:1.4;padding:7px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);}
   .app-version .ver-datum{display:none;}

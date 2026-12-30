@@ -3513,3 +3513,11 @@ test("US-185: Grundmiete ändert sich im Abrechnungszeitraum", () => {
   const w = calc.nkKleinrepWarnungen([{ id: 1, name: "EG", mv: [m] }], [{ schluessel: "direkt", direktEinheit: 1, betrag: 5000 }], O);
   assert.equal(w.find(x => x.jahresKalt).jahresKalt, 8 * 800 + 4 * 840);
 });
+
+test("US-186: aktueller Mieter einer Einheit", () => {
+  const O = { von: "2026-01-01", bis: "2026-12-31" }, e = { mv: [{ von: "2020-01-01", bis: "2026-05-31" }, { von: "2026-07-01", bis: "2026-12-31", laeuft: true }] };
+  assert.deepEqual(["2026-05-31", "2026-06-15", "2026-07-01"].map(d => calc.nkMieterAm(e, O, d).mi), [0, -1, 1]);
+  assert.deepEqual(calc.nkMieterAm(e, O, "2027-03-01"), { mi: 1, stichtag: "2026-12-31", jetzt: false });
+  assert.deepEqual(calc.nkMieterAm(e, O, "2025-03-01"), { mi: 0, stichtag: "2026-01-01", jetzt: false });
+  assert.equal(calc.nkMieterAm({ mv: [] }, O, "2026-03-01").mi, -1);
+});
