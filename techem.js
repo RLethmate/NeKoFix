@@ -66,7 +66,8 @@ function techemReviewOeffnen(beleg) {
   hinweis.textContent = treffer
     ? (treffer.art === 'verbrauch' ? 'Einheit an ihren bereits übernommenen Verbräuchen erkannt – bitte prüfen.' : 'Einheit erkannt über Techem-Kennung „' + treffer.kennung + '“ – bitte prüfen.')
     : (kennung ? 'Keine Einheit automatisch erkannt (Techem-Kennung „' + esc(kennung) + '") – neue Einheit vorgeschlagen, oder bestehende Einheit auswählen.' : 'Keine Einheit automatisch erkannt – bitte manuell wählen.');
-  document.getElementById('techem_zeitraum').textContent = (beleg.von && beleg.bis) ? (fmtDatum(beleg.von) + ' – ' + fmtDatum(beleg.bis)) : '(nicht erkannt)';
+  const zt = nkTechemZeit(beleg), spanne = z => fmtDatum(z.von) + ' – ' + fmtDatum(z.bis);
+  document.getElementById('techem_zeitraum').textContent = (zt.von && zt.bis) ? spanne(zt) + (zt.von !== beleg.von || zt.bis !== beleg.bis ? ' (Haus: ' + spanne(beleg) + ')' : '') : '(nicht erkannt)';
   const body = document.getElementById('techem_positionen');
   /* Ralf-Vorgabe 2026-07-11: die Techem-Zeile ist eine Gleichung (Gesamtkosten : Gesamteinheiten =
      Preis je Einheit x Ihre Einheiten = Ihre Kosten) – das muss die Tabelle auch so zeigen, für
@@ -87,6 +88,7 @@ function techemReviewOeffnen(beleg) {
   techemFlaecheHinweisAktualisieren();
   techemGebaeudeHinweisAktualisieren(beleg);
   techemDoppelteZeigen(beleg);
+  techemMieterZeigen();
   techemStatusAktualisieren();
   document.getElementById('techem_overlay').hidden = false;
 }
@@ -110,7 +112,56 @@ function techemGebaeudeHinweisAktualisieren(beleg) {
    PDF-Wert „Ihre Einheiten" – nur wenn beide übereinstimmen, reproduziert NeKoFix Techems „Ihre
    Kosten". Dieser Hinweis zeigt VOR dem Übernehmen, ob/wie die Fläche der gewählten Einheit dadurch
    verändert würde (die eigentliche Synchronisierung passiert in techemUebernehmen). */
-function techemAufEinheitWechsel() { techemFlaecheHinweisAktualisieren(); techemStatusAktualisieren(); }
+function techemAufEinheitWechsel() { techemFlaecheHinweisAktualisieren(); techemMieterZeigen(); techemStatusAktualisieren(); }
+/* US-183: Beim Wählen der Einheit gleich klären, zu welchem Mieter die Abrechnung gehört und ob seine Mietzeit stimmt. Der
+   Abrechnungszeitraum des Objekts bleibt immer unverändert. */
+function _techemZiel() { const v = document.getElementById('techem_einheit').value, ei = state.einheiten.findIndex(e => e.id === +v), e = state.einheiten[ei];
+  return v === '__neu__' ? { e: { mv: [neuesMv()] }, aktiv: 0 } : { e: e, aktiv: e ? techemAktiveMvIndex(ei) : -1 }; }
+function techemMieterZeigen() {
+  const box = document.getElementById('techem_mieter'), z = _techemZiel(), x = z.e ? nkTechemMieter(_techemBeleg, z.e, state.objekt, z.aktiv) : null; box.innerHTML = '';
+  if (!x || (!x.zeit && (x.art === 'ohne' || x.art === 'gleich' || x.art === 'leer'))) { if (x && x.art === 'leer') box.innerHTML = '<p class="hint" style="margin:0 18px 8px;">Mieter „' + esc(x.name) + '“ wird eingetragen.</p>'; return; }
+  const m = z.e.mv[x.mi], alt = '„' + esc(m.mieter) + '“', neu = '„' + esc(x.name) + '“', sp = (a, b) => fmtDatum(a) + ' – ' + fmtDatum(b), leer = x.art === 'leer';
+  const behalten = ((state.objekt.techem || {}).behalten || {})['mieter|' + m.id] === JSON.stringify(x.name);
+  const radio = (w, t) => '<label class="tm-zeile"><input type="radio" name="tm_wahl" value="' + w + '"' + (w === 'behalten' && behalten ? ' checked' : '') + ' onchange="techemMieterWahl()"> <span>' + t + '</span></label>';
+  const zeit = (id, wer, d) => '<div class="tm-zeile"><b>' + wer + '</b><input type="date" id="tm_' + id + '_von" aria-label="' + wer + ' von" value="' + esc(d.von) + '"> – <input type="date" id="tm_' + id + '_bis" aria-label="' + wer + ' bis" value="' + esc(d.bis) + '"></div>';
+  box.innerHTML = '<div class="warn-box tm-box" id="tm_box">' +
+    (x.art === 'anders' ? '<b>Welcher Mieter gilt?</b> Eingetragen ist ' + alt + ', die Abrechnung nennt ' + neu + '.' +
+      radio('behalten', alt + ' behalten') + radio('techem', 'In ' + neu + ' umbenennen (dieselbe Person)') + radio('beide', 'Beide: Mieterwechsel in dieser Wohnung') +
+      '<div id="tm_beide" hidden>' + zeit('alt', alt, x.beide.alt) + zeit('neu', neu, x.beide.neu) + '</div>' : leer ? 'Mieter ' + neu + ' wird eingetragen.' : '') +
+    (x.zeit ? '<div id="tm_zeitbox"><b>Mietzeit prüfen:</b> Die Abrechnung gilt für ' + sp(x.von, x.bis) + ', eingetragen ist ' + sp(x.zeit.von, x.zeit.bis) + '.<label class="tm-zeile"><input type="checkbox" id="tm_zeit"' + (leer ? ' checked' : '') + '> <span>Mietzeit auf ' + sp(x.von, x.bis) + ' ändern</span></label></div>' : '') +
+    '<p class="wx-rot" id="tm_fehler" role="alert"></p></div>';
+}
+function techemMieterWahl() { const w = (document.querySelector('[name=tm_wahl]:checked') || {}).value, b = document.getElementById('tm_beide'), t = document.getElementById('tm_zeitbox'); if (b) b.hidden = w !== 'beide'; if (t) t.hidden = w === 'beide'; document.getElementById('tm_fehler').textContent = ''; }
+/* Liest die Antwort. null = es fehlt etwas (Meldung steht im Dialog). */
+function techemMieterLesen() {
+  const z = _techemZiel(), x = z.e ? nkTechemMieter(_techemBeleg, z.e, state.objekt, z.aktiv) : null; if (!x) return { wahl: '' };
+  const wert = id => (document.getElementById(id) || {}).value || '', wahl = x.art === 'anders' ? (document.querySelector('[name=tm_wahl]:checked') || {}).value : x.art;
+  const fehlt = t => { document.getElementById('tm_fehler').textContent = t; document.getElementById('tm_box').scrollIntoView({ block: 'center' }); const el = document.querySelector('#tm_box input'); if (el) el.focus(); return null; };
+  if (!wahl) return fehlt('Bitte auswählen, welcher Mieter gilt.');
+  const erg = { wahl: wahl, name: x.name, mi: x.mi, o: state.objekt };
+  if (wahl === 'beide') { erg.alt = { von: wert('tm_alt_von'), bis: wert('tm_alt_bis') }; erg.neu = { von: wert('tm_neu_von'), bis: wert('tm_neu_bis') };
+    if (![erg.alt, erg.neu].every(d => nkDatum(d.von) && nkDatum(d.bis))) return fehlt('Bitte für beide Mieter Beginn und Ende eintragen.');
+    if ([erg.alt, erg.neu].some(d => d.bis < d.von)) return fehlt('Ein Ende liegt vor dem Beginn.'); }
+  else if ((document.getElementById('tm_zeit') || {}).checked) erg.zeit = { von: x.von, bis: x.bis, ist: x.zeit };
+  if (erg.alt || erg.zeit) { const probe = nkClone(z.e), vorher = nkUeberlappungTageEinheit(probe, state.objekt.bis); techemMieterAnwenden(probe, erg);
+    if (nkUeberlappungTageEinheit(probe, state.objekt.bis) > vorher) return fehlt('Diese Mietzeiten überschneiden sich in der Wohnung. Bitte die Daten prüfen.'); }
+  return erg;
+}
+/* Schreibt die Antwort in die Einheit e und liefert das Mietverhältnis der Abrechnung. */
+function techemMieterAnwenden(e, w, anrede) {
+  const m = e.mv[w.mi]; if (!m) return null;
+  /* bis zum Ende des Abrechnungszeitraums = Vertrag läuft weiter wie bisher */
+  const zeitSetzen = (x, von, bis) => { x.von = von; if (bis !== nkMvEnde(x, w.o.bis)) { x.bis = bis; x.laeuft = false; } mvMonateNachziehen(x); };
+  if (w.wahl === 'beide') {
+    zeitSetzen(m, w.alt.von, w.alt.bis);
+    const n = Object.assign(neuesMv(), { mieter: w.name, von: w.neu.von, bis: w.neu.bis, laeuft: w.neu.bis >= w.o.bis }); if (anrede) n.anrede = anrede;
+    n.vmonate = nkMvMonate(n, w.o) || 0; e.mv.push(n); e.mv.sort((a, b) => String(a.von || '').localeCompare(String(b.von || ''))); return n;
+  }
+  if (w.wahl === 'leer' || w.wahl === 'techem') { m.mieter = w.name; if (anrede) m.anrede = anrede; delete m.mieterVorschlag; }
+  else if (w.wahl === 'gleich' && anrede && !m.anrede) m.anrede = anrede;
+  if (w.zeit) zeitSetzen(m, w.zeit.ist.von === w.zeit.von ? m.von : w.zeit.von, w.zeit.bis);
+  return m;
+}
 /* US-170: Wurde diese Abrechnung (oder eine andere für dieselbe Einheit) schon übernommen? Dazu je Zeile, was passiert. */
 function techemStatusAktualisieren() {
   const beleg = _techemBeleg || null, el = document.getElementById('techem_status_hinweis'), sel = document.getElementById('techem_einheit'); if (!beleg || !el) return;
@@ -118,22 +169,25 @@ function techemStatusAktualisieren() {
   const name = id => '„' + esc((state.einheiten.find(e => e.id === id) || {}).name || '?') + '“', zeit = i => i.von && i.bis ? fmtDatum(i.von) + ' – ' + fmtDatum(i.bis) : 'Zeitraum nicht erkannt';
   const teile = [];
   if (st.gleich) teile.push('<b>Diese Abrechnung ist schon übernommen</b> (Einheit ' + name(st.gleich.einheitId) + ', am ' + fmtDatum(st.gleich.am) + '). Erneutes Übernehmen zählt nichts doppelt. Weichen deine Angaben ab, wirst du vorher gefragt.');
-  else if (st.ersetzt) teile.push('<b>Für ' + name(einheitId) + ' ist schon eine andere Abrechnung übernommen</b> (' + zeit(st.ersetzt) + (st.ersetzt.mieter ? ', ' + esc(st.ersetzt.mieter) : '') + '). Ihr Verbrauch wird ersetzt, nicht addiert. Bei zwei Abrechnungen wegen eines Mieterwechsels bitte den Verbrauch danach von Hand zusammenzählen.');
-  if (!st.gleich && st.zeitraum) teile.push('<b>Anderer Zeitraum:</b> Bisher eingelesen ist ' + zeit(st.zeitraum) + ', diese Abrechnung gilt für ' + zeit(beleg) + '. Weichen die Gesamtkosten ab, wirst du vor dem Übernehmen gefragt.');
+  else if (st.ersetzt) teile.push('<b>Für ' + name(einheitId) + ' ist schon eine andere Abrechnung für dieselbe Zeit übernommen</b> (' + zeit(nkTechemZeit(st.ersetzt)) + (st.ersetzt.mieter ? ', ' + esc(st.ersetzt.mieter) : '') + '). Ihr Verbrauch wird ersetzt, nicht addiert.');
+  else if (st.dazu) teile.push('<b>Weitere Abrechnung für ' + name(einheitId) + '</b> (bisher ' + zeit(nkTechemZeit(st.dazu)) + (st.dazu.mieter ? ', ' + esc(st.dazu.mieter) : '') + '). Der Verbrauch wird addiert.');
+  const mz = nkTechemZeit(beleg), imJahr = mz.von && mz.bis && mz.von >= state.objekt.von && mz.bis <= state.objekt.bis; /* US-183: Teil des Jahres ist kein Widerspruch, die Mietzeit prüft techemMieterZeigen */
+  if (!st.gleich && st.zeitraum && !imJahr) teile.push('<b>Anderer Zeitraum:</b> Bisher eingelesen ist ' + zeit(st.zeitraum) + ', diese Abrechnung gilt für ' + zeit(beleg) + '. Weichen die Gesamtkosten ab, wirst du vor dem Übernehmen gefragt.');
   /* US-171: passt der Zeitraum überhaupt zu dieser Abrechnung? */
   const o = state.objekt;
-  if (beleg.von && beleg.bis && o.von && o.bis && (beleg.von !== o.von || beleg.bis !== o.bis)) teile.push(beleg.bis < o.von || beleg.von > o.bis
+  if (!imJahr && beleg.von && beleg.bis && o.von && o.bis && (beleg.von !== o.von || beleg.bis !== o.bis)) teile.push(beleg.bis < o.von || beleg.von > o.bis
     ? '<b>Falsches Jahr?</b> Die Abrechnung gilt für ' + zeit(beleg) + ', geöffnet ist aber die Abrechnung ' + zeit(o) + '. Beides überschneidet sich nicht.'
     : 'Der Zeitraum der Techem-Abrechnung (' + zeit(beleg) + ') weicht vom Zeitraum dieser Abrechnung ab (' + zeit(o) + '). Bitte prüfen, welcher gelten soll (Reiter „Gebäude &amp; Einheiten“).');
   el.innerHTML = teile.length ? '<div class="warn-box" style="margin:0 18px 10px;">' + teile.join('<br>') + '</div>' : '';
   document.getElementById('techem_uebernehmen').textContent = st.gleich ? 'Erneut übernehmen' : 'Übernehmen';
+  const danach = nkTechemImporteErgaenzen((state.objekt.techem || {}).importe, state.kosten, { fp: nkTechemFingerprint(beleg), einheitId, von: beleg.von, bis: beleg.bis, nvon: beleg.nvon, nbis: beleg.nbis, mengen: nkTechemMengen(beleg) });
   const heiz = beleg.positionen.filter(p => p.rubrik === 'Heizkosten'), mitBlock = heiz.some(p => p.schluessel === 'verbrauch'), heizSumme = heiz.reduce((s, p) => s + p.gesamtbetrag, 0);
   beleg.positionen.forEach((p, i) => {
     const block = mitBlock && p.rubrik === 'Heizkosten', k = state.kosten[nkTechemPositionIndex(state.kosten, block ? NK_TECHEM_HEIZUNG : p.key)], soll = block ? heizSumme : p.gesamtbetrag;
     let text = 'neu';
     if (k) {
       if (Math.abs((+k.betrag || 0) - soll) > 0.01) text = (k.vorjahr ? 'ersetzt den Vorjahreswert ' : 'weicht ab, bisher ') + eur(k.betrag);
-      else if (p.schluessel === 'verbrauch' && Math.abs((+(k.verbrauch || {})[einheitId] || 0) - p.ihreMenge) > 0.001) text = 'vorhanden, Verbrauch wird ergänzt';
+      else if (p.schluessel === 'verbrauch' && Math.abs((+(k.verbrauch || {})[einheitId] || 0) - nkTechemVerbrauch(danach, einheitId, block ? NK_TECHEM_HEIZUNG : p.key)) > 0.001) text = 'vorhanden, Verbrauch wird ergänzt';
       else text = 'vorhanden, unverändert';
     }
     const s = document.querySelectorAll('#techem_positionen .techem-status')[i]; if (s) s.textContent = text;
@@ -204,9 +258,9 @@ function techemWertText(art, v) {
   return art === 'eur' ? eur(v) : art === 'qm' ? nkFmtZahl(v) + ' m²' : art === 'menge' ? nkFmtZahl(v) : art === 'schluessel' ? (SCHLUESSEL[v] || v)
     : art === 'energie' ? nkEnergieart(v).label : art === 'co2' ? nkFmtZahl(v.kg) + ' kg, ' + eur(v.kosten) : v;
 }
-async function techemAbweichungenKlaeren(beleg, einheit, mv, erneut) {
+async function techemAbweichungenKlaeren(beleg, einheit, erneut) {
   const behalten = Object.assign({}, (state.objekt.techem || {}).behalten), merk = a => JSON.stringify(a.neu);
-  const alle = nkTechemAbweichungen(beleg, state, einheit, mv), fragen = alle.filter(a => erneut || behalten[a.key] !== merk(a));
+  const alle = nkTechemAbweichungen(beleg, state, einheit), fragen = alle.filter(a => erneut || behalten[a.key] !== merk(a));
   const erg = { behalten: behalten, entschieden: new Set(alle.map(a => a.key)) };
   if (!fragen.length) return erg;
   const setze = (a, b) => { if (b) behalten[a.key] = merk(a); else delete behalten[a.key]; };
@@ -237,19 +291,22 @@ async function techemUebernehmen() {
   const beleg = _techemBeleg; if (!beleg) return;
   const sel = document.getElementById('techem_einheit');
   ensureIds();
+  if (!sel.value) { alert('Bitte eine Einheit auswählen.'); return; }
+  const mieter = techemMieterLesen(); if (!mieter) return; /* US-183 */
   const schon = nkTechemStatus(beleg, +sel.value || 0, state.objekt.techem, state.einheiten).gleich; /* US-170 */
   if (schon && sel.value !== String(schon.einheitId)) {
     if (!confirm('Diese Abrechnung ist schon der Einheit „' + state.einheiten.find(e => e.id === schon.einheitId).name + '“ zugeordnet.\n\nOK: Verbrauch dort entfernen und der gewählten Einheit zuordnen.\nAbbrechen: nichts ändern.')) return;
   }
-  const zielIdx = state.einheiten.findIndex(e => e.id === +sel.value), zielE = state.einheiten[zielIdx];
-  const klar = await techemAbweichungenKlaeren(beleg, zielE, zielE && zielE.mv[techemAktiveMvIndex(zielIdx)], !!schon); /* US-181 */
+  const zielE = state.einheiten.find(e => e.id === +sel.value);
+  const klar = await techemAbweichungenKlaeren(beleg, zielE, !!schon); /* US-181 */
   if (!klar || _techemBeleg !== beleg) return;
   /* nimm: Wert aus der Abrechnung schreiben? (leeres Feld oder so entschieden); unklar: ohne Rückfrage geändert, also markieren */
   const nimm = key => !(klar.entschieden.has(key) && key in klar.behalten), unklar = key => !klar.entschieden.has(key);
   if (schon && sel.value !== String(schon.einheitId)) {
-    state.kosten.forEach(k => { if (k.techem && k.verbrauch) delete k.verbrauch[schon.einheitId]; });
+    const rest = nkTechemImporteErgaenzen(state.objekt.techem.importe, state.kosten).filter(i => i.fp !== schon.fp);
+    state.kosten.forEach((k, i) => { if (k.techem && k.verbrauch) store.setKostenVerbrauch(i, schon.einheitId, nkTechemVerbrauch(rest, schon.einheitId, k.techem)); });
     const vorher = state.einheiten.find(e => e.id === schon.einheitId); delete vorher.techem;
-    store.setObjektFeld('techem', Object.assign({}, state.objekt.techem, { importe: state.objekt.techem.importe.filter(i => i !== schon) }));
+    store.setObjektFeld('techem', Object.assign({}, state.objekt.techem, { importe: rest }));
   }
   let einheitId, einheitIdx, neuAngelegteEinheit = null;
   if (sel.value === '__neu__') {
@@ -266,7 +323,9 @@ async function techemUebernehmen() {
     einheitId = +sel.value;
     einheitIdx = state.einheiten.findIndex(e => e.id === einheitId);
   }
-  if (!einheitId) { alert('Bitte eine Einheit auswählen.'); return; }
+  const fp = nkTechemFingerprint(beleg), heute = new Date(), am = heute.getFullYear() + '-' + String(heute.getMonth() + 1).padStart(2, '0') + '-' + String(heute.getDate()).padStart(2, '0');
+  /* US-183: Abrechnungen für verschiedene Zeiten derselben Einheit (Mieterwechsel) zählen zusammen */
+  const importe = nkTechemImporteErgaenzen((state.objekt.techem || {}).importe, state.kosten, { fp, einheitId, von: beleg.von, bis: beleg.bis, nvon: beleg.nvon, nbis: beleg.nbis, mieter: beleg.mieterName || '', am, mengen: nkTechemMengen(beleg) });
   const kostenVorher = state.kosten.slice(); /* US-149: für die Aufgabe „auf doppelte Positionen prüfen" */
   /* US-170: gewählte Doppelte. Fehlt die Techem-Position noch, übernimmt die vorhandene ihre Rolle (Name und Belege
      bleiben); sonst wird sie nach dem Import in die Techem-Position überführt. */
@@ -305,19 +364,10 @@ async function techemUebernehmen() {
       if (state.einheiten[einheitIdx].vorschlag) store.setEinheitVorschlagFeld(einheitIdx, 'flaeche', false);
     }
   }
-  /* Mieter-Name (+ Anrede) und Vermieter-Name/Anschrift/IBAN: leere Felder füllen, abweichende nur nach Rückfrage (US-181). */
-  if (beleg.mieterName && einheitIdx >= 0) {
-    const mi = techemAktiveMvIndex(einheitIdx);
-    if (mi >= 0) {
-      const m = state.einheiten[einheitIdx].mv[mi];
-      const leer = nkMieterPlatzhalter(m.mieter), key = 'mieter|' + m.id;
-      if (leer || (klar.entschieden.has(key) && nimm(key))) {
-        store.setMvFeld(einheitIdx, mi, 'mieter', beleg.mieterName);
-        if (beleg.anrede) store.setMvFeld(einheitIdx, mi, 'anrede', beleg.anrede);
-        store.setMvFeld(einheitIdx, mi, 'mieterVorschlag', false);
-      } else if (beleg.anrede && !m.anrede && !klar.entschieden.has(key)) store.setMvFeld(einheitIdx, mi, 'anrede', beleg.anrede);
-    }
-  }
+  const belegMv = mieter.wahl ? techemMieterAnwenden(state.einheiten[einheitIdx], mieter, beleg.anrede) : null; /* US-183 */
+  ensureIds(); commit();
+  if (belegMv && mieter.wahl === 'behalten') klar.behalten['mieter|' + belegMv.id] = JSON.stringify(mieter.name);
+  /* Vermieter-Name/Anschrift/IBAN: leere Felder füllen, abweichende nur nach Rückfrage (US-181). */
   const z = state.zahlung || {};
   [['empfaenger', beleg.kontoinhaber || beleg.absenderName], ['anschrift', beleg.absenderAnschrift], ['iban', nkFmtIban(beleg.iban)]].forEach(([feld, neuerWert]) => {
     if (!neuerWert || !(String(z[feld] || '').trim() === '' || (klar.entschieden.has(feld) && nimm(feld)))) return;
@@ -356,7 +406,7 @@ async function techemUebernehmen() {
       techemWertSetzen(hidx, 'gesamtmenge', verbrauch.gesamtmenge, 'gesamtmenge|' + NK_TECHEM_HEIZUNG);
     }
     alsTechem(hidx, NK_TECHEM_HEIZUNG);
-    store.setKostenVerbrauch(hidx, einheitId, verbrauch.ihreMenge);
+    store.setKostenVerbrauch(hidx, einheitId, nkTechemVerbrauch(importe, einheitId, NK_TECHEM_HEIZUNG));
     /* Energieart: Ralfs Vorgabe "herausfinden, welcher Typ Heizung das ist" – aus der
        Verbrauchsanalyse-Zeile "Menge <Energieträger> in <Einheit>" abgeleitet (s. calc.js
        nkTechemEnergieartKey). Unbekannt -> nichts setzen, die bestehende Energieart-Auswahl im
@@ -405,13 +455,12 @@ async function techemUebernehmen() {
       if (p.schluessel === 'verbrauch') techemWertSetzen(idx, 'gesamtmenge', p.gesamtmenge, 'gesamtmenge|' + p.key);
     }
     alsTechem(idx, p.key);
-    if (p.schluessel === 'verbrauch') store.setKostenVerbrauch(idx, einheitId, p.ihreMenge);
+    if (p.schluessel === 'verbrauch') store.setKostenVerbrauch(idx, einheitId, nkTechemVerbrauch(importe, einheitId, p.key));
   });
   ensureIds();
   ueberfuehren.forEach(([k, key]) => { const von = state.kosten.indexOf(k), ziel = nkTechemPositionIndex(state.kosten, key); if (von >= 0 && ziel >= 0) techemZusammenfuehren(von, ziel); });
   if (nkTechemKennung(beleg) !== '|') state.einheiten[einheitIdx].techem = nkTechemKennung(beleg);
-  const fp = nkTechemFingerprint(beleg), heute = new Date(), am = heute.getFullYear() + '-' + String(heute.getMonth() + 1).padStart(2, '0') + '-' + String(heute.getDate()).padStart(2, '0');
-  store.setObjektFeld('techem', { positionen: inhalt.positionen, teile: inhalt.teile, behalten: klar.behalten, importe: ((state.objekt.techem || {}).importe || []).filter(i => i.fp !== fp && i.einheitId !== einheitId).concat({ fp, einheitId, von: beleg.von, bis: beleg.bis, mieter: beleg.mieterName || '', am }) });
+  store.setObjektFeld('techem', { positionen: inhalt.positionen, teile: inhalt.teile, behalten: klar.behalten, importe: importe });
   if (typeof finalizeVorjahrWennFertig === 'function') finalizeVorjahrWennFertig();
   const einheitName = (state.einheiten.find(e => e.id === einheitId) || {}).name || '?';
   const anzahl = sonstigePositionen.length + (heiz.verbrauch ? 1 : 0);
@@ -427,12 +476,13 @@ async function techemUebernehmen() {
   /* US-149: statt eines Hinweisfensters, dessen Inhalt nach dem Schließen verloren war, landet alles Offene
      als Aufgabe am Objekt. Abweichende Importwerte (blaue Ecken) leitet nkAufgaben() selbst ab. */
   ensureIds();
-  const einheit = state.einheiten.find(e => e.id === einheitId), mvIdx = techemAktiveMvIndex(einheitIdx), mv = einheit && einheit.mv[mvIdx];
+  const einheit = state.einheiten.find(e => e.id === einheitId), mvIdx = techemAktiveMvIndex(einheitIdx), mv = einheit && (belegMv || einheit.mv[mvIdx]);
   const aufg = [], neu = (art, text, step, ziel, pruef) => aufg.push(Object.assign({ id: 'techem-' + einheitId + '-' + art, text: text, step: step, erledigt: false }, ziel ? { ziel: ziel } : {}, pruef ? { pruef: pruef } : {}));
   const E = 'Einheit „' + einheitName + '“: ';
   if (!(+einheit.flaeche > 0)) neu('flaeche', E + 'Fläche eintragen', 0, { art: 'einheit', id: einheitId }, 'flaeche');
   if (neuAngelegteEinheit) neu('personen', E + 'Personenzahl prüfen (vorbelegt mit ' + (+einheit.personen || 0) + ')', 0, { art: 'einheit', id: einheitId });
   if (mv && !String(mv.mieter || '').trim()) neu('name', E + 'Mieternamen eintragen', 7, { art: 'mieter', id: mv.id }, 'mieter');
+  if (mv && mieter.wahl === 'beide') neu('vertrag-' + mv.id, E + 'Miete und Vorauszahlung für „' + mv.mieter + '“ eintragen', 7, { art: 'mieter', id: mv.id });
   if (mv && neuAngelegteEinheit) neu('vertrag', E + 'Mietzeit, Miete und Vorauszahlung eintragen', 7, { art: 'mieter', id: mv.id });
   const heizBlock = heiz.verbrauch && state.kosten[nkTechemPositionIndex(state.kosten, NK_TECHEM_HEIZUNG)];
   if (heizBlock && !heizBlock.energieart) neu('energieart', 'Heizung: Energieart auswählen', 2, { art: 'kosten', id: heizBlock.id }, 'energieart');

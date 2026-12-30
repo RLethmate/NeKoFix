@@ -56,6 +56,9 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   /* US-155: Objekte unterscheiden */
   .mehrere-objekte .panel{border-top:4px solid var(--objfarbe);}
   .obj-punkt{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:-2px;flex:0 0 auto;}
+  .warn-box.tm-box{margin:0 18px 10px;} .tm-zeile{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;} .tm-zeile input{width:auto;flex:none;} .tm-zeile b{min-width:180px;} #tm_beide{margin:2px 0 0 24px;} #tm_fehler{margin:6px 0 0;}
+  .drag-grip.einh-grip{align-self:center;opacity:1;color:var(--muted);background:none;border:0;font-size:var(--fs-l);padding:6px 4px;} .einheit-card.drag-over{box-shadow:0 0 0 2px var(--primary);}
+  .einh-titel{background:none;border:0;padding:4px 6px;margin:-4px -6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;text-align:left;} .einh-titel:hover{background:var(--primary-soft,rgba(21,97,109,.1));} .einh-titel:hover b{text-decoration:underline;}
   .obj-farben{display:flex;flex-wrap:wrap;gap:8px;min-height:36px;align-items:center;} .obj-farben button{width:26px;height:26px;padding:0;border:0;border-radius:50%;cursor:pointer;} .obj-farben button[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink,#1b2b33);}
   .dlg-list .farb-knopf{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;background:none;cursor:pointer;vertical-align:middle;flex:0 0 auto;} .farb-knopf .obj-punkt{margin:0;}
   .dlg-zeile{display:flex;align-items:center;} .dlg-list .dlg-zeile>button:last-child{flex:1;}
@@ -1060,8 +1063,9 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
         <label style="font-size:13px;color:var(--muted);">Einheit<br>
           <select id="techem_einheit" style="margin-top:3px;" onchange="techemAufEinheitWechsel()"></select>
         </label>
-        <span style="font-size:13px;color:var(--muted);">Abrechnungszeitraum<br><b id="techem_zeitraum">–</b></span>
+        <span style="font-size:13px;color:var(--muted);">Zeitraum dieser Techem-Abrechnung<br><b id="techem_zeitraum">–</b></span>
       </div>
+      <div id="techem_mieter"></div>
       <p class="hint" id="techem_flaeche_hinweis" style="margin:0 18px 8px;"></p>
       <div id="techem_doppelt"></div>
       <div class="dlg-list" style="overflow-x:auto;">

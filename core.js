@@ -80,6 +80,7 @@ const store = {
   setAufgabeErledigt(id,val){ const a=(state.objekt.aufgaben||[]).find(x=>x.id===id); if(a){ a.erledigt=!!val; commit(); } },
   removeErledigteAufgaben(ids){ state.objekt.aufgaben=(state.objekt.aufgaben||[]).filter(a=>!ids.includes(a.id)); if(!state.objekt.aufgaben.length) delete state.objekt.aufgaben; commit(); },
   addEinheit(){ const name=nkNaechsteEinheitName(state.einheiten.map(e=>e.name)); const id=state.einheiten.reduce((m,e)=>Math.max(m,e.id||0),0)+1; state.einheiten.push({ id, name, flaeche:0, personen:1, mv:[neuesMv()] }); commit(); },
+  moveEinheit(von,nach){ state.einheiten=nkArrMove(state.einheiten, von, nach); commit(); }, /* US-184 */
   removeEinheit(ei){ if(state.einheiten.length>1){ state.einheiten.splice(ei,1); commit(); } },
   /* nkParseBetrag statt (+val): flaeche/unbeheizt zeigen seit US-121-Nachschliff die Einheit (z.B.
      "70 m²") im Feld selbst – (+val) würde daran (NaN) scheitern, nkParseBetrag ist tolerant. */

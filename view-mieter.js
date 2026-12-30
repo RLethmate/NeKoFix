@@ -55,9 +55,10 @@ function renderEinheiten(){
        .unit-f) – die inline-Labels ließen die Zeile zu breit werden, das "×" brach dadurch schlecht
        um und machte die Karte höher als nötig. */
     box.insertAdjacentHTML('beforeend',
-      '<div class="unit-card einheit-card">'+
+      '<div class="unit-card einheit-card"'+(vjOn?'':' ondragover="einheitDragOver(event)" ondragleave="dndLeave(event)" ondrop="einheitDrop(event,'+ei+')"')+'>'+
         '<div class="unit-head">'+
-          '<input class="unit-name" value="'+esc(e.name)+'" oninput="updEinheit('+ei+',\'name\',this.value)"'+(vjOn?' readonly':'')+'>'+
+          (vjOn||state.einheiten.length<2?'':'<button type="button" class="drag-grip einh-grip" id="einh_grip_'+ei+'" draggable="true" ondragstart="einheitDragStart(event,'+ei+')" ondragend="ui.drag=null" onkeydown="einheitTaste(event,'+ei+')" title="Ziehen, um die Reihenfolge zu ändern (oder Pfeiltasten hoch und runter)" aria-label="'+esc(e.name)+' verschieben">⠿</button>')+
+          '<input class="unit-name" id="einh_name_'+ei+'" value="'+esc(e.name)+'" oninput="updEinheit('+ei+',\'name\',this.value)"'+(vjOn?' readonly':'')+'>'+
           '<label class="hf hf-1u"><span>Fläche</span>'+flaecheInp+'</label>'+
           '<label class="hf hf-1u" title="Unbeheizte Fläche (z. B. Terrasse, Balkon). Wird nur bei den Heiz-Grundkosten von der Fläche abgezogen (US-96), sonst bleibt die volle Fläche maßgeblich."><span>unbeheizt</span>'+unbeheiztInp+'</label>'+
           '<label class="hf hf-1u"><span>Personen</span>'+personenInp+'</label>'+
@@ -263,7 +264,7 @@ function renderMieterVertrag(){
     const leerHint = lz>NK_LEERSTAND_EPS ? '<div class="leer-hint">'+WARN_ICON+' Leerstand: '+Math.round(lz*100)+' % des Zeitraums (trägt der Vermieter).</div>' : '';
     box.insertAdjacentHTML('beforeend',
       '<div class="unit-card einheit-card">'+
-        '<div class="unit-head"><b>'+esc(e.name)+'</b> <span class="pill">'+(+e.flaeche||0)+' m² · '+(+e.personen||0)+' Pers.</span>'+eurQmPill+
+        '<div class="unit-head"><button type="button" class="einh-titel" onclick="einheitOeffnen('+ei+')" title="Bezeichnung, Fläche und Personen unter „Gebäude &amp; Einheiten“ ändern"><b>'+esc(e.name)+'</b> <span class="pill">'+(+e.flaeche||0)+' m² · '+(+e.personen||0)+' Pers.</span>'+eurQmPill+'</button>'+
           wxKnopf(e,ei)+
         '</div>'+
         wxBereich(e,ei)+
@@ -915,6 +916,15 @@ function chronikArtSelect(ei,mi,ci,art){ return '<select class="termin-sel" onch
   Object.keys(NK_TERMIN_ARTEN).map(k=>'<option value="'+k+'"'+(k===art?' selected':'')+'>'+esc(NK_TERMIN_ARTEN[k])+'</option>').join('')+'</select>'; }
 function chronikIntervallSelect(ei,mi,ci,iv){ const opts=[[0,'einmalig'],[3,'vierteljährlich'],[6,'halbjährlich'],[12,'jährlich'],[24,'alle 2 Jahre']];
   return '<select class="termin-sel" onchange="updChronikNum('+ei+','+mi+','+ci+',\'intervallMonate\',this.value)">'+opts.map(o=>'<option value="'+o[0]+'"'+((+iv||0)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'; }
+/* US-184: Reihenfolge der Einheiten; gilt überall, weil alle Reiter und die Abrechnung state.einheiten folgen. Nach unten gezogen landet
+   die Einheit hinter dem Ziel, nach oben gezogen davor. */
+function einheitDragStart(ev,ei){ ui.drag={kind:'einheit',ei:ei}; dndStart(ev); }
+function einheitDragOver(ev){ if(ui.drag&&ui.drag.kind==='einheit') dndOver(ev); }
+function einheitDrop(ev,nach){ dndLeave(ev); const d=ui.drag; if(!d||d.kind!=='einheit') return; ev.preventDefault(); ui.drag=null; einheitVerschieben(d.ei,nach); }
+function einheitVerschieben(von,nach){ if(von===nach||nach<0||nach>=state.einheiten.length) return; wx.start=0; store.moveEinheit(von,nach); renderEinheiten(); }
+function einheitTaste(ev,ei){ const d={ArrowUp:-1,ArrowDown:1}[ev.key]; if(!d) return; ev.preventDefault(); einheitVerschieben(ei,ei+d); const g=document.getElementById('einh_grip_'+Math.max(0,Math.min(ei+d,state.einheiten.length-1))); if(g) g.focus(); }
+/* US-184: vom Mieter zur Einheit springen, um Bezeichnung oder Fläche zu ändern */
+function einheitOeffnen(ei){ go(0); const el=document.getElementById('einh_name_'+ei); if(!el) return; el.focus(); el.select(); el.scrollIntoView({block:'center'}); }
 function addEinheit(){ store.addEinheit(); renderEinheiten(); }
 function delEinheit(ei){ store.removeEinheit(ei); renderEinheiten(); }
 

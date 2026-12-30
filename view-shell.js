@@ -516,7 +516,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.218.0";
+const APP_VERSION="v-0.219.0";
 const BUILD_DATE="2026-12-30";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -693,7 +693,7 @@ function objJahrListe(idx){
 /* US-155: Farbe je Objekt (alle Jahrgänge gleich), damit man das falsche Objekt sofort bemerkt. Punkte und
    Streifen nur ab zwei Objekten; die Kopfzeile trägt die Farbe immer (US-182, ein neues erstes Objekt beginnt mit Petrol). Reihenfolge
    nicht ändern, gemerkt ist die Nummer. Neue Töne: Kontrast zu Weiß mindestens 5,5. Bewusst ohne Gelb, Rot und Grün (Testinstanz, Status). Gemerkt je Objektname in diesem Browser. */
-const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57'],['Taubenblau','#4d648a'],['Flieder','#75598f'],['Altrosa','#8f5068'],['Nougat','#80604c']];
+const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57'],['Taubenblau','#4d648a'],['Flieder','#75598f'],['Altrosa','#8f5068'],['Nougat','#80604c'],['Dunkles Orange','#a84300']];
 const OBJ_FARBEN_KEY='nekofix-objektfarben-v1';
 function _objNamen(){ return [...new Set(objekte.map((d,i)=>objName(i===aktivIdx?snapshot():d,i)))]; }
 function _objFarbenLaden(){ let g={}; try{ const o=JSON.parse(localStorage.getItem(OBJ_FARBEN_KEY)); if(o&&typeof o==='object'&&!Array.isArray(o)) g=o; }catch(e){}
