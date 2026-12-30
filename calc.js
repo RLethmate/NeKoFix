@@ -1832,6 +1832,19 @@ function nkObjektJahrgaenge(objekte, objektId) {
   });
   return out;
 }
+/* US-180: Objektnummern, unter denen andere Jahrgänge von d geführt werden (gleicher Name und gleiche Adresse, anderes Jahr) und
+   deren Ordner d mitbenutzen kann. Ein Jahr hinten im Namen („Lindenhof 2026") zählt nicht mit, wenn es das Jahr von d ist.
+   Ausgeschlossen sind Nummern, unter denen das Jahr schon belegt ist oder auch ein fremdes Objekt läuft (Nummern aus fremden
+   Dateien können zufällig gleich sein). objekte ohne d selbst. Reine Funktion. */
+function nkJahrgangIds(objekte, d) {
+  const L = (objekte || []).filter(x => x && x.objekt), jahr = nkObjektJahr(d); if (!jahr || !d.objekt) return [];
+  const name = x => { const j = nkObjektJahr(x), n = nkNormName(x.objekt.name || x.objekt.addr); return j && n.endsWith(" " + j) ? n.slice(0, -5) : n; };
+  const addr = x => nkNormName(x.objekt.addr || x.objekt.name), n = name(d), a = addr(d); if (!n) return [];
+  const ids = L.filter(x => x.objekt.id && name(x) === n && addr(x) === a).map(x => x.objekt.id);
+  return [...new Set(ids)].filter(id => L.filter(x => x.objekt.id === id).every(x => nkObjektJahr(x) !== jahr && (name(x) === n || addr(x) === a)));
+}
+/* US-180: Ordner und Dateien als gewöhnlicher Pfad. Der Browser nennt nur Namen, keinen vollständigen Pfad. */
+function nkPfadText(...teile) { return teile.filter(Boolean).join("/"); }
 /* US-138: Vorschlag für eine eingelesene Datei aus ihrem Namen: Belegdatum, Zieljahr (Jahr des
    Belegdatums, sonst Fallback = geöffnetes Jahr) und eine passende Kostenart, wenn deren
    Bezeichnung oder Dienstleister (normalisiert, mind. 4 Zeichen) im Dateinamen vorkommt.
@@ -3813,6 +3826,8 @@ if (typeof module !== "undefined" && module.exports) {
     nkHistCoalesce,
     nkNameAusDateiname,
     nkObjektDateiname,
+    nkJahrgangIds,
+    nkPfadText,
     nkProzentDelta,
     nkNormName,
     nkParseDatumDE,

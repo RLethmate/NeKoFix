@@ -3420,3 +3420,19 @@ test("US-132: ZIP-Datei mit Prüfsummen, Umlauten und leerer Datei", () => {
   assert.equal(v.getUint32(start, true), 0x02014b50);
   assert.equal(start + v.getUint32(z.length - 10, true), z.length - 22);
 });
+
+test("US-180: Jahrgänge desselben Objekts finden, fremde Objekte nicht", () => {
+  const o = (id, name, jahr, addr) => ({ objekt: { id, name, addr: addr || "Weg 1", von: jahr + "-01-01", bis: jahr + "-12-31" } });
+  const neu = o(9, "Haus", 2026);
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2025)], neu), [1]);
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2024), o(1, "Haus", 2025)], neu), [1]);
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2025)], o(9, "Haus 2026", 2026)), [1], "Jahr im Namen");
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2026)], neu), [], "gleiches Jahr ist eine Kopie");
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2025), o(1, "Haus", 2026)], neu), [], "Jahr schon belegt");
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Hof", 2025)], neu), [], "anderer Name");
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2025, "Weg 2")], neu), [], "andere Adresse");
+  assert.deepEqual(calc.nkJahrgangIds([o(1, "Haus", 2025), o(1, "Hof", 2024, "Weg 2")], neu), [], "Nummer auch an fremdes Objekt vergeben");
+  assert.deepEqual(calc.nkJahrgangIds([o(undefined, "Haus", 2025)], neu), []);
+  assert.deepEqual(calc.nkJahrgangIds([], {}), []);
+  assert.equal(calc.nkPfadText("Vermietung", "", "Haus", "NeKoFix-Haus-2026.json"), "Vermietung/Haus/NeKoFix-Haus-2026.json");
+});
