@@ -224,15 +224,12 @@ function mvZeilen(e, ei){
             '<div class="hf" style="grid-column:c5"><span class="mv-cap-upper">Gewerbl.</span><label class="gewerbl" title="gewerblich / umsatzsteuerpflichtig"><input type="checkbox" '+(m.gewerblich?'checked':'')+' onchange="updMV('+ei+','+mi+',\'gewerblich\',this.checked)"> ja</label></div>'+
           '</div>'+
           mieteAbZeilen(m,ei,mi,stufen)+
-          /* Ralf-Vorgabe 2026-07-10: Warmmiete direkt hier sichtbar statt nur im Reiter
-             "Vorauszahlung (Soll)". "Nebenkosten/Monat" ist hier bewusst NUR Anzeige (readonly) –
-             bearbeitet wird sie ausschließlich im Reiter "Vorauszahlung (Soll)" (m.vmonat), damit es
-             nicht zwei Bearbeitungsorte für denselben Wert gibt; Mouseover verweist dorthin. Bleibt
-             trotzdem live synchron: updVorausMV() patcht auch dieses Feld mit (nkmonat-Anzeige-Id). */
+          /* Warmmiete auch hier sichtbar (Ralf-Vorgabe 2026-07-10). US-187: Die Nebenkosten sind hier und unter „Vorauszahlung (Soll)“
+             eintragbar; beide Felder schreiben denselben Wert (updNkVertrag). */
           '<div class="mv-grid">'+
             mvf('Gesamt (kalt)'+abText(standAb),'<input type="text" class="ro" readonly tabindex="-1" id="gesamtkalt2-'+ei+'-'+mi+'" value="'+nkFmtBetrag(endMiete+stell)+' €">','c0 / aux1')+
             opPlus+
-            mvf('Nebenkosten/Monat','<input type="text" class="ro" readonly tabindex="-1" id="nkmonat-'+ei+'-'+mi+'" title="Wert aus dem Reiter Vorauszahlung (Soll) – dort bearbeiten." value="'+nkFmtBetrag(nkVorausStand(m))+' €">','c2')+
+            mvf(standAb?'NK'+abText(_nkStandAb(m)):'Nebenkosten/Monat','<input type="text" inputmode="decimal" id="nkmonat-'+ei+'-'+mi+'"'+(vjOn?' class="ro" readonly tabindex="-1"':'')+' title="Nebenkosten-Vorauszahlung im Monat, derselbe Wert wie unter „Vorauszahlung (Soll)“. Ändert sie sich im Jahr, trägst du das dort ein." value="'+nkFmtBetrag(nkVorausStand(m))+' €" oninput="updNkVertrag('+ei+','+mi+',this.value)" onchange="updNkVertrag('+ei+','+mi+',this.value,true)">','c2')+
             opEq+
             mvf('Gesamt (warm)','<input type="text" class="ro" readonly tabindex="-1" id="gesamtwarm-'+ei+'-'+mi+'" value="'+nkFmtBetrag(gesamtWarm)+' €">','c4')+
           '</div>'+
@@ -984,12 +981,23 @@ function updVorausMV(ei, mi, field, val){
   const stufen=nkMieteStufen(m,state.objekt), gesamtWarm=nkSollMonat(stufen[0].betrag, m.vmonat, m.stellAnzahl, m.stellPreis);
   stufen.slice(1).forEach(a=>{ const nk=nkMonatNK(m,a.ab), n=document.getElementById('mietnk-'+ei+'-'+mi+'-'+a.ab), s=document.getElementById('mietsumme-'+ei+'-'+mi+'-'+a.ab); if(n) n.textContent=eur(nk); if(s) s.textContent=eur(nkSollMonat(a.betrag,nk,m.stellAnzahl,m.stellPreis)); }); /* US-185 */
   const c=document.getElementById('gesamt-'+ei+'-'+mi); if(c) c.textContent=eur(gesamtWarm);
-  /* Ralf-Vorgabe 2026-07-10: "Mieter & Vertrag" zeigt NK/Monat + Gesamt (warm) nur read-only an –
-     hier patchen, damit beide Reiter ohne vollen Re-Render synchron bleiben. */
+  /* „Mieter & Vertrag“ mitziehen, damit beide Reiter ohne vollen Re-Render synchron bleiben. */
   const stand=nkVorausStand(m), gw=document.getElementById('gesamtwarm-'+ei+'-'+mi); if(gw) gw.value=nkFmtBetrag(nkSollMonat(stufen[stufen.length-1].betrag, stand, m.stellAnzahl, m.stellPreis))+' €';
-  const nkAnzeige=document.getElementById('nkmonat-'+ei+'-'+mi); if(nkAnzeige) nkAnzeige.value=nkFmtBetrag(stand)+' €';
+  const nkAnzeige=document.getElementById('nkmonat-'+ei+'-'+mi); if(nkAnzeige&&nkAnzeige!==document.activeElement) nkAnzeige.value=nkFmtBetrag(stand)+' €';
   const sum=document.getElementById('vorsumme-'+ei+'-'+mi); if(sum) sum.textContent=eur(m.voraus); /* US-64 */
 }
+/* US-187: Nebenkosten unter „Mieter & Vertrag“ eintragen. Gemeint ist der angezeigte, zuletzt gültige Betrag: ohne Änderung im Jahr
+   der Monatsbetrag, sonst die letzte Änderung (erst beim Verlassen des Feldes, weil dabei bezahlte Monate nachziehen). */
+function updNkVertrag(ei,mi,val,fertig){
+  const m=store.mv(ei,mi), l=nkVorausListe(m), betrag=nkParseBetrag(val);
+  if(!l.length){ if(!fertig||betrag!==(+m.vmonat||0)) updVorausMV(ei,mi,'vmonat',val); }
+  else if(fertig) store.setVorausAb(ei,mi,l.map((a,i)=>i===l.length-1?Object.assign({},a,{betrag}):a));
+  if(!fertig) return;
+  const st=nkMieteStufen(m,state.objekt), gw=document.getElementById('gesamtwarm-'+ei+'-'+mi), nk=document.getElementById('nkmonat-'+ei+'-'+mi);
+  if(gw) gw.value=nkFmtBetrag(nkSollMonat(st[st.length-1].betrag,nkVorausStand(m),m.stellAnzahl,m.stellPreis))+' €';
+  if(nk) nk.value=nkFmtBetrag(nkVorausStand(m))+' €';
+}
+function _nkStandAb(m){ const l=nkVorausListe(m); return l.length?l[l.length-1].ab:_vorausMonate(m)[0]; }
 /* ---------- US-64: Vorauszahlung ändert sich ab einem Monat ---------- */
 function _vorausMonate(m){ return nkAktiveMonate(m.von, nkMvEnde(m,state.objekt.bis), state.objekt.von, state.objekt.bis); }
 function vorausAbNeu(ei,mi){
