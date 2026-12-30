@@ -376,7 +376,7 @@ async function delMV(ei,mi){
         const dir=await _dokOrdner(basis,ctx.segs,false);
         const namen=[]; for await (const entry of dir.values()){ if(entry.kind==='file') namen.push(entry.name); }
         if(namen.length){
-          alert('Dieses Mietverhältnis kann nicht gelöscht werden: im Dokumentenordner „'+ctx.segs.join(' / ')+'" liegen noch '+namen.length+' Datei(en). Bitte die Dateien vorher an anderer Stelle sichern oder aus dem Ordner entfernen, dann erneut versuchen.');
+          alert('Dieses Mietverhältnis kann nicht gelöscht werden: im Dokumentenordner '+nkPfadText(...ctx.segs)+' liegen noch '+namen.length+' Datei(en). Bitte die Dateien vorher an anderer Stelle sichern oder aus dem Ordner entfernen, dann erneut versuchen.');
           return;
         }
       }

@@ -97,6 +97,21 @@ async function dokDateiFrei(root, dateiname){
   return (await frageAuswahl('Objektdatei schon vorhanden', 'Im Ordner „'+root.name+'“ liegt bereits „'+dateiname+'“. Beim Ersetzen geht der Inhalt dieser Datei verloren. Willst du sie behalten, wähle einen anderen Namen. Öffnen kannst du sie über „Datei → Objekt öffnen“.',
     [{wert:'ersetzen',text:'Vorhandene Datei ersetzen'},{wert:'name',text:'Anderen Namen wählen',haupt:true}], 'name'))==='ersetzen';
 }
+/* US-180: Nummer eines anderen Jahrgangs desselben Objekts, dessen Ordner schon verknüpft ist, sonst 0. Jahrgänge teilen sich
+   Nummer und Ordner. andere = alle Objekte außer daten. */
+async function dokJahrgangId(daten, andere){
+  if(!dokVerfuegbar()) return 0;
+  for(const id of nkJahrgangIds(andere, daten)){ const root=_dokObjektRootCache[id] || await _dokObjektRootLaden(id);
+    if(root && await _dokPerm(root)){ _dokObjektRootCache[id]=root; return id; } }
+  return 0;
+}
+/* US-180: Das aktive Objekt hat keinen Ordner, ein anderer Jahrgang aber schon: dessen Ordner übernehmen. Eine vorhandene Datei
+   desselben Jahres wird nur nach Zustimmung ersetzt. Liefert den Ordner oder null. */
+async function dokJahrgangOrdnerUebernehmen(){
+  const objekt=state.objekt, daten=snapshot(), id=await dokJahrgangId(daten, objekte.filter((d,i)=>i!==aktivIdx)); if(!id) return null;
+  const root=_dokObjektRootCache[id]; if(!(await dokDateiFrei(root, nkObjektDateiname(daten))) || state.objekt!==objekt) return null;
+  objekt.id=id; neuerVerlauf(); saveState(); return root; /* Rückgängig über den Nummernwechsel hinweg löste die Verknüpfung */
+}
 /* Liefert den Stammordner des übergebenen Objekts (mit Id-Cache); fragt beim allerersten Mal
    EINMALIG nach dem ÜBERGEORDNETEN Ordner (über den o. g. Helfer) und legt darin einen Unterordner
    mit dem Objektnamen an. Null bei Abbruch/fehlender Objekt-ID/fehlendem Browser-Support. Wird nur
@@ -106,12 +121,13 @@ async function dokObjektRootSicherstellen(objekt){
   if(!dokVerfuegbar() || !objekt || !objekt.id) return null;
   let root=_dokObjektRootCache[objekt.id] || await _dokObjektRootLaden(objekt.id);
   if(root){ _dokObjektRootCache[objekt.id]=root; return root; }
+  if(objekt===state.objekt && (root=await dokJahrgangOrdnerUebernehmen())) return root; /* US-180 */
   const erg=await _dokOrdnerFuerNamenAnlegen(objekt.name||objekt.addr||'Objekt');
   if(!erg) return null;
   _dokObjektRootCache[objekt.id]=erg.root; await _dokObjektRootSetzen(objekt.id, erg.root);
   /* Der Browser liefert aus Sicherheitsgründen keinen absoluten Dateisystem-Pfad, nur Ordnernamen –
      daher als Orientierung die Namenskette statt eines echten Pfads. */
-  alert('Ordner angelegt: „'+erg.eltern.name+'" / „'+erg.ordnername+'"\n\nDort liegen künftig die Belege und die Objektdatei dieses Objekts.');
+  alert('Ordner angelegt:\n'+nkPfadText(erg.eltern.name, erg.ordnername)+'\n\nDort liegen künftig die Belege und die Objektdatei dieses Objekts.');
   return erg.root;
 }
 /* Liefert den Objektordner des AKTUELLEN Objekts. promptWennFehlt=false: nie einen Dialog
@@ -668,7 +684,7 @@ async function eingangStatusAktualisieren(){
   if(!(await _dokPermStill(root))){ btn.textContent='Eingang prüfen'; btn.title='Zugriff auf den Objektordner „'+root.name+'" erteilen und den Eingang einlesen'; return; }
   const n=(await _eingangDateien(root)).length;
   btn.textContent = n ? 'Eingang einlesen ('+n+')' : 'Eingang leer';
-  btn.title = n ? (n+' Datei(en) im Ordner „'+root.name+' / Eingang" – einlesen und abheften') : ('Lege Belege in den Ordner „'+root.name+' / Eingang", dann hier einlesen');
+  btn.title = n ? (n+' Datei(en) im Ordner '+nkPfadText(root.name,'Eingang')+' – einlesen und abheften') : ('Lege Belege in den Ordner '+nkPfadText(root.name,'Eingang')+', dann hier einlesen');
 }
 async function eingangEinlesen(){
   if(ordnerFehlt('Der Beleg-Eingang ist hier nicht möglich.')) return;
@@ -762,7 +778,7 @@ function renderEingangDialog(){
   const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
   const jahre=Object.keys(jahrgaenge).sort();
   const zaehl=st=>E.filter(e=>(e.ergebnis||e.status)===st).length;
-  if(!E.length){ info.textContent='Der Eingang ist leer. Lege Belege in den Ordner „'+_eingang.root.name+' / Eingang" und lies ihn dann erneut ein.'; box.innerHTML=''; if(ok) ok.hidden=true; return; }
+  if(!E.length){ info.textContent='Der Eingang ist leer. Lege Belege in den Ordner '+nkPfadText(_eingang.root.name,'Eingang')+' und lies ihn dann erneut ein.'; box.innerHTML=''; if(ok) ok.hidden=true; return; }
   if(_eingang.fertig){
     info.textContent='Ergebnis: '+zaehl('abgeheftet')+' abgeheftet, '+E.filter(e=>e.status==='neu' && e.ergebnis!=='abgeheftet').length+' im Eingang verblieben, '+zaehl('doppelt')+' als Doppel nach „Eingang/Doppelt" verschoben, '+zaehl('nicht_lesbar')+' nicht lesbar.';
   } else {
@@ -930,9 +946,8 @@ async function _dokOrdnerUmziehenWeiter(quelle, bezeichnung){
     const ziel=await elternOderZiel.getDirectoryHandle(quelle.name,{create:true});
     await _dokKopiereRekursiv(quelle, ziel);
     await _dokLoescheInhalt(quelle);
-    const alterName=quelle.name;
     _dokObjektRootCache[state.objekt.id]=ziel; await _dokObjektRootSetzen(state.objekt.id, ziel);
-    alert('Umzug abgeschlossen: „'+alterName+'" → „'+ziel.name+'".');
+    alert('Umzug abgeschlossen. Der Objektordner liegt jetzt hier:\n'+nkPfadText(elternOderZiel.name, ziel.name));
     if(typeof renderMieterVertrag==='function') renderMieterVertrag();
     return {ok:true};
   }catch(e){

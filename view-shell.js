@@ -516,7 +516,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.217.0";
+const APP_VERSION="v-0.218.0";
 const BUILD_DATE="2026-12-30";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -566,6 +566,9 @@ async function speichernBefehl(){
   if(typeof dokVerfuegbar!=='function' || !dokVerfuegbar()) return;
   ensureObjektId();
   const id=state.objekt.id; if(_dokObjektRootCache[id] || await _dokObjektRootLaden(id)) return;
+  if(!_objektOhneNamen() && await dokJahrgangOrdnerUebernehmen()){ /* US-180 */
+    markGespeichert(); const r=await dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx); updateSaveStatus();
+    alert(r.ok?'Gespeichert unter:\n'+nkPfadText(r.ordner, r.dateiname):'Im Browser gespeichert. Die Objektdatei konnte nicht geschrieben werden'+(r.fehler?': '+r.fehler:'.')); return; }
   const neu=_objektOhneNamen(), addr=state.objekt.addr;
   openNamensDialog('Wo soll das Objekt gespeichert werden?', (neu?'Gib dem Objekt einen Namen, z. B. „Lindenhof" oder „Musterstr. 12".':'Name des Ordners für dieses Objekt. Hat es schon einen Ordner, brich ab und wähle „Datei → Objektordner verknüpfen…".')
     +' Im nächsten Schritt wählst du, wo der Ordner angelegt wird. Bis dahin liegt der Stand nur in diesem Browser.'+DOK_ERLAUBNIS_TEXT, neu?(addr&&addr!=='Neues Objekt'?addr:''):(state.objekt.name||addr), 'Ordner wählen', _ersterOrdnerMitName);
@@ -576,11 +579,12 @@ async function _ersterOrdnerMitName(name){
   /* Ein schon benanntes Objekt behält seinen Namen: Über ihn gehören die Jahrgänge eines Objekts zusammen. */
   const o=nkClone(snapshot()); if(_objektOhneNamen()){ o.objekt.name=name; if(!o.objekt.addr || o.objekt.addr==='Neues Objekt') o.objekt.addr=name; }
   if(!(await dokDateiFrei(erg.root, nkObjektDateiname(o)))) return {ok:false};
-  state.objekt.name=o.objekt.name; state.objekt.addr=o.objekt.addr;
+  const farbNr=_objFarbenLaden()[objName(snapshot(),aktivIdx)]; /* US-182: Farbe zieht beim Benennen mit um */
+  state.objekt.name=o.objekt.name; state.objekt.addr=o.objekt.addr; objFarbeSetzen(objName(snapshot(),aktivIdx),farbNr);
   _dokObjektRootCache[state.objekt.id]=erg.root; await _dokObjektRootSetzen(state.objekt.id, erg.root);
   markGespeichert(); renderAll();
   const r=await dokJsonAutoSpeichern(nkClone(snapshot()), aktivIdx); updateSaveStatus();
-  return {ok:true, msg:r.ok?'Gespeichert: „'+erg.eltern.name+'" / „'+erg.ordnername+'" / „'+r.dateiname+'"\n\nAb jetzt schreibt „Speichern" immer in diesen Ordner.':'Der Ordner „'+erg.ordnername+'" ist angelegt, aber die Objektdatei konnte nicht geschrieben werden'+(r.fehler?': '+r.fehler:'.')};
+  return {ok:true, msg:r.ok?'Gespeichert unter:\n'+nkPfadText(erg.eltern.name, erg.ordnername, r.dateiname)+'\n\nAb jetzt schreibt „Speichern" immer in diesen Ordner.':'Der Ordner „'+erg.ordnername+'" ist angelegt, aber die Objektdatei konnte nicht geschrieben werden'+(r.fehler?': '+r.fehler:'.')};
 }
 /* Speicher: „Speichern unter…" wie im Office – legt aus dem AKTUELLEN (ggf. geänderten) Stand ein
    NEUES Dokument an und schaltet darauf um. Das Ausgangsobjekt wird auf seinen zuletzt
@@ -598,7 +602,7 @@ async function speichernUnter(){
   const mitOrdner = typeof dokVerfuegbar==='function' && dokVerfuegbar(); /* US-141: in Chromium immer der Objektordner */
   if(mitOrdner){
     const vorschlag = state.objekt.name || state.objekt.addr || '';
-    openNamensDialog('Speichern unter…', 'Name für dieses Objekt (bestimmt auch den Ordnernamen). Legt aus dem aktuellen Stand ein neues, eigenständiges Objekt an. Falls nötig, wählst du danach den Ordner.'+DOK_ERLAUBNIS_TEXT, vorschlag, 'Speichern', _speichernUnterMitName);
+    openNamensDialog('Speichern unter…', 'Name für dieses Objekt (bestimmt auch den Ordnernamen). Legt aus dem aktuellen Stand ein neues, eigenständiges Objekt an. Ein weiteres Jahr desselben Objekts kommt in den bestehenden Ordner, sonst wählst du danach den Ordner.'+DOK_ERLAUBNIS_TEXT, vorschlag, 'Speichern', _speichernUnterMitName);
     return;
   }
   const modSnap = nkClone(snapshot());            /* aktueller, evtl. geänderter Stand = die Kopie */
@@ -613,11 +617,14 @@ async function _speichernUnterMitName(neuerName){
   const modSnap = nkClone(snapshot());
   modSnap.objekt = modSnap.objekt || {};
   if(neuerName.trim()) modSnap.objekt.name = neuerName.trim();
-  modSnap.objekt.id = naechsteObjektId(); /* "Speichern unter" = neue, eigenständige Identität (Fork) */
+  /* US-180: Weiteres Jahr desselben Objekts = gleiche Nummer, gleicher Ordner. Das Ausgangsobjekt zählt mit seinem gespeicherten
+     Stand, auf den es gleich zurückfällt. Sonst eine neue, eigenständige Identität (Fork). */
+  const jahrgang = await dokJahrgangId(modSnap, objekte.map((d,i)=>i===aktivIdx?(savedData[i]||d):d));
+  modSnap.objekt.id = jahrgang || naechsteObjektId();
   const res = await dokJsonSpeichern(modSnap.objekt, nkObjektDateiname(modSnap), JSON.stringify(nkMitHerkunft(modSnap,UMGEBUNG),null,2));
   if(!res.ok) return {ok:false}; /* Dialog bleibt offen, erneuter Klick = neue Aktivierung */
   _speichernUnterUebernehmen(modSnap);
-  return {ok:true};
+  return {ok:true, msg:jahrgang?'Gespeichert unter:\n'+nkPfadText(await dokObjektOrdnerName(jahrgang), res.dateiname):''};
 }
 /* 1) Ausgangsobjekt auf den gespeicherten Stand zurücksetzen (Änderungen verwerfen).
    2) Neues Dokument aus dem geänderten Stand anlegen, benennen und aktiv schalten. */
@@ -683,9 +690,10 @@ function objJahrListe(idx){
     .filter(it=>it.name===name)
     .sort((a,b)=>String(a.jahr||'').localeCompare(String(b.jahr||'')));
 }
-/* US-155: Farbe je Objekt (alle Jahrgänge gleich), damit man das falsche Objekt sofort bemerkt. Nur ab zwei
-   Objekten. Bewusst ohne Gelb, Rot und Grün (Testinstanz, Status). Gemerkt je Objektname in diesem Browser. */
-const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57']];
+/* US-155: Farbe je Objekt (alle Jahrgänge gleich), damit man das falsche Objekt sofort bemerkt. Punkte und
+   Streifen nur ab zwei Objekten; die Kopfzeile trägt die Farbe immer (US-182, ein neues erstes Objekt beginnt mit Petrol). Reihenfolge
+   nicht ändern, gemerkt ist die Nummer. Neue Töne: Kontrast zu Weiß mindestens 5,5. Bewusst ohne Gelb, Rot und Grün (Testinstanz, Status). Gemerkt je Objektname in diesem Browser. */
+const OBJ_FARBEN=[['Petrol','#15616D'],['Violett','#5b3fa0'],['Braun','#7a4a1e'],['Blau','#1f4f9e'],['Magenta','#9c2a6b'],['Anthrazit','#3f4a57'],['Taubenblau','#4d648a'],['Flieder','#75598f'],['Altrosa','#8f5068'],['Nougat','#80604c']];
 const OBJ_FARBEN_KEY='nekofix-objektfarben-v1';
 function _objNamen(){ return [...new Set(objekte.map((d,i)=>objName(i===aktivIdx?snapshot():d,i)))]; }
 function _objFarbenLaden(){ let g={}; try{ const o=JSON.parse(localStorage.getItem(OBJ_FARBEN_KEY)); if(o&&typeof o==='object'&&!Array.isArray(o)) g=o; }catch(e){}
@@ -693,9 +701,13 @@ function _objFarbenLaden(){ let g={}; try{ const o=JSON.parse(localStorage.getIt
 function _objFarbenMerken(f){ try{ localStorage.setItem(OBJ_FARBEN_KEY, JSON.stringify(f)); }catch(e){} }
 function objFarbe(name){ return _objNamen().length<2 ? null : OBJ_FARBEN[_objFarbenLaden()[name]]; }
 function objPunkt(name){ const f=objFarbe(name); return f?'<span class="obj-punkt" style="background:'+f[1]+'" aria-hidden="true"></span>':''; }
-function objFarbeWeiter(name){ const f=_objFarbenLaden(); f[name]=(f[name]+1)%OBJ_FARBEN.length; _objFarbenMerken(f); renderObjektFarbe(); renderObjektDialog(); }
-function renderObjektFarbe(){ const f=objekte.length?objFarbe(objName(snapshot(),aktivIdx)):null, r=document.documentElement;
-  r.classList.toggle('mehrere-objekte',!!f); if(f) r.style.setProperty('--objfarbe',f[1]); else r.style.removeProperty('--objfarbe'); }
+function objFarbeSetzen(name,nr){ const f=_objFarbenLaden(); f[name]=nr; _objFarbenMerken(f); renderObjektFarbe(); }
+function objFarbeWeiter(name){ objFarbeSetzen(name,(_objFarbenLaden()[name]+1)%OBJ_FARBEN.length); renderObjektDialog(); }
+/* US-182: Farbe direkt unter „Gebäude & Einheiten" wählen; gilt für alle Jahre des Objekts. */
+function objFarbeWaehlen(nr){ objFarbeSetzen(objName(snapshot(),aktivIdx),nr); const b=document.querySelectorAll('#obj_farben button')[nr]; if(b) b.focus(); }
+function renderObjektFarbe(){ const nr=objekte.length?_objFarbenLaden()[objName(snapshot(),aktivIdx)]:-1, f=OBJ_FARBEN[nr], r=document.documentElement;
+  const box=document.getElementById('obj_farben'); if(box) box.innerHTML=OBJ_FARBEN.map((x,i)=>'<button type="button" style="background:'+x[1]+'" title="'+x[0]+'" aria-label="'+x[0]+'" aria-pressed="'+(i===nr)+'" onclick="objFarbeWaehlen('+i+')"></button>').join('');
+  r.classList.toggle('mehrere-objekte',!!f&&_objNamen().length>1); if(f) r.style.setProperty('--objfarbe',f[1]); else r.style.removeProperty('--objfarbe'); }
 function renderObjTitle(){
   markRecent(); renderObjektFarbe();
   const nameSel=document.getElementById('obj_title_select'), jahrSel=document.getElementById('obj_jahr_select');
@@ -864,7 +876,7 @@ async function _neuesObjektMitName(name){
   ui.current=0; renderAll(); go(0); neuerVerlauf(); saveState(); updateSaveStatus();
   /* Der Browser liefert aus Sicherheitsgründen keinen absoluten Dateisystem-Pfad, nur Ordnernamen –
      daher als Orientierung die Namenskette statt eines echten Pfads. */
-  return {ok:true, msg:'Ordner angelegt: „'+erg.eltern.name+'" / „'+erg.ordnername+'"\n\nDort liegen künftig die Belege und die Objektdatei ('+(schreibRes.ok?dateiname:'Fehler beim Schreiben')+') dieses Objekts.'};
+  return {ok:true, msg:'Ordner angelegt:\n'+nkPfadText(erg.eltern.name, erg.ordnername)+'\n\nDort liegen künftig die Belege und die Objektdatei ('+(schreibRes.ok?dateiname:'Fehler beim Schreiben')+') dieses Objekts.'};
 }
 /* US-91: aktuelles Objekt löschen (mit Bestätigung) – damit versehentlich angelegte Objekte
    wieder entfernt werden können.
