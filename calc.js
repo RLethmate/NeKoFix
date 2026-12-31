@@ -658,16 +658,64 @@ function nkErhaltenAm(m, monat) {
 /* US-179: Stand eines Mieters über alle fälligen Monate. faellig = Monatsliste; gezählt wird auch, was schon für spätere
    Monate da ist (bis = letzter Monat, der zu diesem Objekt gehört, leer = offen). stand > 0 Rückstand, < 0 Guthaben. */
 function nkMietstand(m, faellig, bis) {
-  const f = faellig || [], ab = f[0] || "", letzter = f[f.length - 1] || "", bez = m.bezahlt || {};
+  const f = (faellig || []).filter(k => !nkMonatZu(m, k)), ab = f[0] || "", letzter = f[f.length - 1] || "", bez = m.bezahlt || {};
   const spaeter = [...new Set(Object.keys(m.erhalten || {}).concat(Object.keys(bez).filter(k => bez[k])))].filter(k => ab && k > letzter && (!bis || k <= bis));
   const soll = nkCentRund(f.reduce((s, k) => s + nkSollAm(m, k), 0)), erhalten = nkCentRund(f.concat(spaeter).reduce((s, k) => s + nkErhaltenAm(m, k), 0));
   return { soll, erhalten, stand: nkCentRund(soll - erhalten), offen: f.filter(k => nkErhaltenAm(m, k) + 0.005 < nkSollAm(m, k)) };
+}
+/* ---------- US-190: Monate abschließen, Einmalzahlungen ----------
+   m.zahlZu = "JJJJ-MM": Monate bis dahin sind außerhalb von NeKoFix geklärt und zählen nicht zum Rückstand. Erfasste
+   Zahlungen und die Vorauszahlung in der Abrechnung bleiben unverändert. */
+function nkMonatZu(m, monat) { return !!(m && m.zahlZu) && monat <= m.zahlZu; }
+/* m.sonder = [{id, art, datum, betrag, bank?}], keine Miete: art "voraus" = Einmalzahlung auf die Nebenkosten dieses Jahrgangs
+   (steckt in m.einmal und m.voraus), "abrechnung" = Nachzahlung aus einer Abrechnung (zählt nirgends). bank = vom Kontoauszug. */
+function nkSonderSumme(m) { return nkCentRund(((m && m.sonder) || []).reduce((s, x) => s + (x.art === "voraus" ? +x.betrag || 0 : 0), 0)); }
+function nkSonderSetzen(m, liste) {
+  const alt = nkSonderSumme(m);
+  if ((liste || []).length) m.sonder = liste; else delete m.sonder;
+  const diff = nkCentRund(nkSonderSumme(m) - alt);
+  m.einmal = nkCentRund((+m.einmal || 0) + diff); m.voraus = nkCentRund((+m.voraus || 0) + diff);
+  return m;
+}
+function nkSonderNeueId(m) { return ((m && m.sonder) || []).reduce((n, x) => Math.max(n, +x.id || 0), 0) + 1; }
+const nkTageAbstand = (a, b) => a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : Infinity;
+/* Von Hand erfasste Sonderzahlung, die zu einer Kontobuchung passt (gleicher Betrag, höchstens 31 Tage Abstand). */
+function nkSonderZwilling(m, e, art) {
+  return ((m && m.sonder) || []).find(x => !x.bank && (!art || x.art === art) && nkCent(x.betrag) && nkCent(x.betrag) === nkCent(e.betrag) && nkTageAbstand(x.datum, e.datum) <= 31) || null;
+}
+/* Kontobuchung aus dem Mietmonat nehmen und als Sonderzahlung führen; eine von Hand erfasste gleiche wird verknüpft statt verdoppelt. */
+function nkSonderAusBuchung(m, e, art) {
+  const z = nkSonderZwilling(m, e, art) || nkSonderZwilling(m, e), id = z ? z.id : nkSonderNeueId(m), neu = { id, art, datum: e.datum || "", betrag: +e.betrag || 0, bank: true };
+  m.erhalten = Object.assign({}, m.erhalten, { [e.monat]: nkCentRund(nkErhaltenAm(m, e.monat) - e.betrag) });
+  if (m.erhaltenVorschlag) { delete m.erhaltenVorschlag[e.monat]; if (!Object.keys(m.erhaltenVorschlag).length) delete m.erhaltenVorschlag; }
+  nkSonderSetzen(m, z ? m.sonder.map(x => x === z ? neu : x) : (m.sonder || []).concat(neu));
+  e.monat = ""; e.sonder = id;
+  return m;
+}
+/* Sonderzahlung löschen. Kam sie vom Konto, zählt sie wieder als Miete im Monat der Buchung. */
+function nkSonderEntfernen(m, id, gebucht) {
+  nkSonderSetzen(m, (m.sonder || []).filter(x => x.id !== id));
+  (gebucht || []).filter(e => e.art === "mieter" && e.id === m.id && e.sonder === id).forEach(e => {
+    e.monat = String(e.datum || "").slice(0, 7); delete e.sonder;
+    m.erhalten = Object.assign({}, m.erhalten, { [e.monat]: nkCentRund(nkErhaltenAm(m, e.monat) + e.betrag) });
+  });
+  return m;
+}
+/* Kontobuchungen, die als Miete zählen, aber nach Text oder gleicher Handeingabe keine sind: [{i, e, grund}] */
+function nkSonderHinweise(m, gebucht) {
+  const out = [];
+  (gebucht || []).forEach((e, i) => {
+    if (e.art !== "mieter" || e.id !== m.id || !e.monat || !(e.betrag > 0) || e.mieteOk) return;
+    if (nkSonderZwilling(m, e)) out.push({ i, e, grund: "zwilling" });
+    else if (!nkMonatZu(m, e.monat) && /nachzahl|abrechnung|einmalzahl|sonderzahl/.test(nkNormName(e.zweck))) out.push({ i, e, grund: "text" });
+  });
+  return out;
 }
 /* US-79: Mietrückstand des Abrechnungszeitraums = offene Soll-Miete (Summe Soll − Summe
    erhalten über die aktiven Monate, >= 0). Identisch zur Summe im Zahlungen-Reiter; mvBis ist
    das effektive Mietende (nkMvEnde). Reine Funktion. */
 function nkMietrueckstand(m, mvBis, pVon, pBis) {
-  const monate = nkAktiveMonate(m.von, mvBis, pVon, pBis);
+  const monate = nkAktiveMonate(m.von, mvBis, pVon, pBis).filter(k => !nkMonatZu(m, k)); // US-190
   const sumSoll = monate.reduce((s, k) => s + nkSollAm(m, k), 0), sumErh = monate.reduce((s, k) => s + nkErhaltenAm(m, k), 0);
   return Math.max(0, Math.round((sumSoll - sumErh) * 100) / 100);
 }
@@ -676,7 +724,7 @@ function nkMietrueckstand(m, mvBis, pVon, pBis) {
    US-64: mit monat ("JJJJ-MM") der in diesem Monat gültige Betrag, ohne der zuletzt vereinbarte. */
 function nkMonatNK(m, monat) {
   if (nkVorausListe(m).length) return monat ? nkVorausAm(m, monat) : nkVorausStand(m);
-  return (+m.vmonat) || Math.round((+m.voraus || 0) / (m.vmonate || 12));
+  return (+m.vmonat) || Math.round(((+m.voraus || 0) - (+m.einmal || 0)) / (m.vmonate || 12)); // US-190: Einmalzahlung ist kein Monatsbetrag
 }
 /* ---------- US-64: Vorauszahlung ändert sich im Laufe des Jahres ----------
    m.vmonat gilt ab Beginn, m.vorausAb = [{ab:"JJJJ-MM", betrag}] ab dem jeweiligen Monat. */
@@ -1546,6 +1594,7 @@ function nkVorjahrUebernehmen(src) {
         vorjahr: true
       });
       if (m.vmonat == null) delete neu.vmonat;
+      neu.einmal = 0; delete neu.sonder; if (neu.zahlZu && neu.zahlZu < start) delete neu.zahlZu; /* US-190: Einmalzahlungen gehören zu ihrem Jahr */
       delete neu.vorausAb;
       const miete = nkMieteListe(m); /* US-185: mit der zuletzt gültigen Miete beginnen */
       if (miete.length) { neu.grundmiete = nkMieteAm(m, start + "-01"); neu.mieteAb = miete.filter(a => a.ab > start); if (!neu.mieteAb.length) delete neu.mieteAb; }
@@ -2922,7 +2971,7 @@ function nkMonatImZweck(zweck, fallbackDatum) {
    Von Hand erfasste Beträge gelten im Monat des Zahltags als dieselbe Zahlung und werden nicht doppelt gezählt. */
 function nkMieteZuordnen(zahlungen, m, opts) {
   const o = opts || {}, obj = o.objekt || {}, Z = zahlungen || [], out = Z.map(() => null), M = d => String(d || "").slice(0, 7), plus = (k, n) => M(nkPlusMonate(k + "-01", n));
-  const gebucht = (o.gebucht || []).filter(e => !e.ohneBetrag).map(e => ({ monat: e.monat, betrag: +e.betrag || 0, datum: e.datum || "" }));
+  const gebucht = (o.gebucht || []).filter(e => !e.ohneBetrag && e.monat).map(e => ({ monat: e.monat, betrag: +e.betrag || 0, datum: e.datum || "" }));
   const tage = (o.tage || []).concat(o.auszug || []).filter(Boolean), monate = new Set(tage.map(M)), a = (o.auszug || []).filter(Boolean).slice().sort(), a0 = M(a[0]), a1 = M(a[a.length - 1]);
   const abgedeckt = k => (monate.has(k) && (monate.has(plus(k, -1)) || tage.some(d => M(d) === k && +d.slice(8, 10) <= 5))) || (!!a0 && k > a0 && k < a1);
   const ab = [M(m.von), M(obj.von)].sort().pop(), ende = m.laeuft ? "" : M(m.bis), gueltig = k => !!k && k >= ab && (!ende || k <= ende);
@@ -2939,7 +2988,7 @@ function nkMieteZuordnen(zahlungen, m, opts) {
       return setze(i, e ? e.monat : bm, "rueck");
     }
     if (!bm || /kaution|abrechnung|nebenkosten-?\s*nachzahlung/i.test(z.zweck || "")) return setze(i, bm, "buchung");
-    const alle = []; for (let k = ab; k && k <= bm && alle.length < 240; k = plus(k, 1)) if (gueltig(k) && (k === bm || abgedeckt(k))) alle.push(k);
+    const alle = []; for (let k = ab; k && k <= bm && alle.length < 240; k = plus(k, 1)) if (gueltig(k) && (k === bm || (abgedeckt(k) && !nkMonatZu(m, k)))) alle.push(k); // US-190: Abgeschlossenes ist nicht offen
     const alt = alle.find(k => passt(k, betrag, k === bm));
     if (alt) return setze(i, alt, alt === bm ? "buchung" : "offen");
     const spaet = +String(z.datum).slice(8, 10) >= 20;
@@ -4109,6 +4158,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkUmsatzFingerprint,
     nkSchonUebernommen,
     nkMonatAusZweck, nkMonatImZweck, nkMieteZuordnen, nkPlanMieten, nkSollAm, nkErhaltenAm, nkMietstand,
+    nkMonatZu, nkSonderSumme, nkSonderSetzen, nkSonderNeueId, nkSonderZwilling, nkSonderAusBuchung, nkSonderEntfernen, nkSonderHinweise,
     nkImportPlan,
     nkPlusMonate,
     nkTerminAmpel,

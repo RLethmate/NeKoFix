@@ -1740,7 +1740,7 @@ test("Golden-Master: Lindenhof-Abrechnung bleibt stabil (US-115)", () => {
     }))
   };
   const erwartet = {
-    summeAnteil: 14064.34, summeVoraus: 6880, summeSaldo: 7184.34, // US-64: Yilmaz ab Juli 130 statt 120 € (+60 € Vorauszahlung)
+    summeAnteil: 14064.34, summeVoraus: 7080, summeSaldo: 6984.34, // US-64: Yilmaz ab Juli 130 statt 120 € (+60 €); US-190: Petersen Einmalzahlung (+200 €)
     einheiten: [
       { name: "EG links", unitShare: 3508.86, leerstandBetrag: 0, mv: [
         { mieter: "Familie Brandt", gewerblich: false, netto: 3508.86, ust: 0, brutto: 3443.11, saldo: 1643.11 } ] },
@@ -1750,7 +1750,7 @@ test("Golden-Master: Lindenhof-Abrechnung bleibt stabil (US-115)", () => {
         { mieter: "Herr Novak", gewerblich: false, netto: 2887.5, ust: 0, brutto: 2834, saldo: 1474 },
         { mieter: "Familie Schäfer", gewerblich: false, netto: 1093.21, ust: 0, brutto: 1072.95, saldo: 532.95 } ] },
       { name: "DG", unitShare: 3569.74, leerstandBetrag: 0, mv: [
-        { mieter: "Herr Petersen", gewerblich: true, netto: 3185.27, ust: 605.2, brutto: 3728.31, saldo: 2048.31 } ] }
+        { mieter: "Herr Petersen", gewerblich: true, netto: 3185.27, ust: 605.2, brutto: 3728.31, saldo: 1848.31 } ] }
     ]
   };
   assert.deepEqual(snap, erwartet);
@@ -1767,6 +1767,7 @@ test("US-115: Lindenhof-Fixture deckt die abrechnungsrelevanten Pfade ab", () =>
   assert.ok(mvs.some(m => m.gewerblich), "mindestens ein gewerblicher Mieter (USt-Pfad)");
   assert.ok(d.einheiten.some(e => (e.mv || []).length > 1), "Mieterwechsel/unterjähriges Mietverhältnis");
   assert.ok(mvs.some(m => calc.nkVorausListe(m).length), "Vorauszahlung ändert sich im Jahr (US-64)");
+  assert.ok(mvs.some(m => calc.nkSonderSumme(m) > 0), "Einmalzahlung auf die Nebenkosten (US-190)");
   const heiz = d.kosten.filter(k => k.typ === "heizung");
   assert.ok(heiz.some(k => calc.nkHeizSplitAktiv(k, d.einheiten)), "Heizblock mit aktivem Grund-/Verbrauchs-Split");
   assert.ok(heiz.some(k => (+k.gesamtmenge || 0) > 0), "Verbrauchsposition mit Techem-Import-Gesamtmenge (nkVerbrauchGesamt-Pfad)");
@@ -1825,6 +1826,32 @@ test("US-179: Mieteingänge ohne Monat decken den ältesten offenen Monat", () =
   assert.equal(ordne([T("05-02"),T("05-30")],M({laeuft:false,bis:"2025-05-31"})),"05 05");
   // Mieterhöhung mitten im Jahr: das neue Soll gilt erst ab seinem Monat
   assert.equal(ordne([T("06-02"),T("06-30","",1020)],M({vorausAb:[{ab:"2025-07",betrag:220}]})),"06 07");
+});
+test("US-190: Einmalzahlung zählt als Vorauszahlung, Nachzahlung zählt nirgends", () => {
+  const O={von:"2025-01-01",bis:"2025-12-31"}, M=x=>Object.assign({id:7,mieter:"M",von:"2025-01-01",bis:"2025-12-31",vmonat:150,vmonate:12,voraus:1800,einmal:0,grundmiete:800,erhalten:{"2025-03":1250}},x);
+  const S=(art,betrag,x)=>Object.assign({id:1,art,datum:"2025-03-10",betrag},x);
+  const m=calc.nkSonderSetzen(M(),[S("voraus",300)]); assert.deepEqual([m.einmal,m.voraus,calc.nkVorausSumme(m,O),calc.nkMonatNK(m)],[300,2100,2100,150]);
+  calc.nkSonderSetzen(m,[S("abrechnung",300)]); assert.deepEqual([m.einmal,m.voraus],[0,1800]); calc.nkSonderSetzen(m,[]); assert.ok(!("sonder" in m));
+  assert.equal(calc.nkSonderSetzen(M({einmal:50,voraus:1850}),[S("voraus",300)]).voraus,2150); // älterer Wert ohne Datum bleibt
+  assert.equal(calc.nkMonatNK(calc.nkSonderSetzen(M({vmonat:0,voraus:1200}),[S("voraus",600)])),100); // kein höheres Monatssoll
+  const ab=calc.nkVorausAendern(calc.nkSonderSetzen(M(),[S("voraus",300)]),[{ab:"2025-07",betrag:180}],O); assert.deepEqual([ab.voraus,ab.vjahr],[2280,1980]);
+  const neu=calc.nkVorjahrUebernehmen({objekt:O,einheiten:[{id:1,name:"E",mv:[Object.assign(ab,{zahlZu:"2025-06"})]}],kosten:[],zahlung:{}}).einheiten[0].mv[0]; assert.deepEqual([neu.einmal,neu.voraus,"sonder" in neu,"zahlZu" in neu],[0,2160,false,false]);
+  // vom Konto: aus dem Monat heraus und wieder zurück
+  const e={fp:"x",art:"mieter",id:7,monat:"2025-03",betrag:300,datum:"2025-03-12",zweck:"Nachzahlung Nebenkosten 2024"}, G=[e], k=M();
+  assert.deepEqual(calc.nkSonderHinweise(k,G).map(h=>h.grund),["text"]); calc.nkSonderAusBuchung(k,e,"voraus");
+  assert.deepEqual([k.erhalten["2025-03"],k.voraus,e.monat,e.sonder,k.sonder[0].bank],[950,2100,"",1,true]); assert.equal(calc.nkSonderHinweise(k,G).length,0);
+  calc.nkSonderEntfernen(k,1,G); assert.deepEqual([k.erhalten["2025-03"],k.voraus,e.monat,"sonder" in e],[1250,1800,"2025-03",false]);
+  // von Hand erfasst, danach im Kontoauszug: melden und verknüpfen statt doppelt zählen
+  const h=calc.nkSonderSetzen(M(),[S("voraus",300)]); e.zweck="Überweisung"; assert.deepEqual(calc.nkSonderHinweise(h,G).map(x=>x.grund),["zwilling"]);
+  calc.nkSonderAusBuchung(h,e,"voraus"); assert.deepEqual([h.voraus,h.sonder.length,h.sonder[0].datum],[2100,1,"2025-03-12"]);
+});
+test("US-190: abgeschlossene Monate zählen nicht zum Rückstand", () => {
+  const O={von:"2025-01-01",bis:"2025-12-31"}, m={von:"2025-01-01",laeuft:true,grundmiete:1000,vmonat:0,voraus:0,erhalten:{"2025-01":400,"2025-05":1000}}, F=["2025-01","2025-02","2025-03","2025-04","2025-05"];
+  assert.equal(calc.nkMietstand(m,F).stand,3600); m.zahlZu="2025-03"; assert.deepEqual([calc.nkMietstand(m,F).stand,calc.nkMietstand(m,F).offen.join()],[1000,"2025-04"]);
+  assert.equal(calc.nkMietrueckstand(m,"2025-12-31",O.von,O.bis),8000); m.zahlZu="2025-12"; assert.equal(calc.nkMietrueckstand(m,"2025-12-31",O.von,O.bis),0); assert.equal(calc.nkMietstand(m,F).stand,0);
+  // neue Zahlungen füllen keine abgeschlossenen Monate auf
+  const z=[{datum:"2025-04-02",betrag:1000,zweck:"Miete"}], opt={objekt:O,auszug:["2025-01-02","2025-04-30"],gebucht:[{monat:"2025-04",betrag:0}]};
+  assert.equal(calc.nkMieteZuordnen(z,Object.assign({},m,{erhalten:{},zahlZu:"2025-03"}),opt)[0].monat,"2025-04"); assert.equal(calc.nkMieteZuordnen(z,Object.assign({},m,{erhalten:{},zahlZu:""}),opt)[0].monat,"2025-01");
 });
 test("US-179: Stand je Mieter rechnet Überzahltes gegen", () => {
   const m={von:"2025-01-01",laeuft:true,grundmiete:1000,erhalten:{"2025-01":1000,"2025-02":2000,"2025-03":0}}, F=["2025-01","2025-02","2025-03"], S=(x,f,b)=>{const s=calc.nkMietstand(Object.assign({},m,x),f||F,b);return [s.stand,s.offen.join()];};

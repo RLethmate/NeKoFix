@@ -106,6 +106,12 @@ const store = {
   /* US-179: Zahlung vom Konto einem anderen Mietmonat zuordnen (ein Schritt für „Rückgängig“) */
   setZahlungMonat(ei,mi,eintrag,monat){ const m=state.einheiten[ei].mv[mi], e=(state.objekt.gebucht||[])[eintrag]; if(!e) return; const w=k=>nkErhaltenAm(m,k), alt=e.monat, a=nkCentRund(w(alt)-e.betrag), n=nkCentRund(w(monat)+e.betrag);
     if(!m.erhalten) m.erhalten={}; m.erhalten[alt]=a; m.erhalten[monat]=n; if(m.erhaltenVorschlag){ delete m.erhaltenVorschlag[alt]; delete m.erhaltenVorschlag[monat]; if(!Object.keys(m.erhaltenVorschlag).length) delete m.erhaltenVorschlag; } e.monat=monat; commit(); },
+  /* US-190: Einmalzahlungen und abgeschlossene Monate */
+  setSonder(ei,mi,liste){ nkSonderSetzen(state.einheiten[ei].mv[mi], liste); commit(); },
+  zahlungAlsSonder(ei,mi,eintrag,art){ const e=(state.objekt.gebucht||[])[eintrag]; if(!e) return; nkSonderAusBuchung(state.einheiten[ei].mv[mi], e, art); commit(); },
+  removeSonder(ei,mi,id){ nkSonderEntfernen(state.einheiten[ei].mv[mi], id, state.objekt.gebucht); commit(); },
+  zahlungIstMiete(eintrag){ const e=(state.objekt.gebucht||[])[eintrag]; if(e){ e.mieteOk=true; commit(); } },
+  setZahlZu(liste,monat){ liste.forEach(m=>{ if(monat) m.zahlZu=monat; else delete m.zahlZu; }); commit(); },
   setErhaltenVorschlag(ei,mi,key,val){ const m=state.einheiten[ei].mv[mi]; if(!m.erhaltenVorschlag) m.erhaltenVorschlag={};
     if(val) m.erhaltenVorschlag[key]=true; else delete m.erhaltenVorschlag[key];
     if(!Object.keys(m.erhaltenVorschlag).length) delete m.erhaltenVorschlag; commit(); },
