@@ -29,7 +29,6 @@ renderObjTitle();
 (function(){ const j=document.getElementById('copyright_jahr'); if(j) j.textContent=new Date().getFullYear(); })(); /* US-125 */
 (function(){ if(new URLSearchParams(location.search).has('debug')){ const b=document.getElementById('btn_testdaten'); if(b) b.hidden=false;
   const t=document.getElementById('btn_techem_import'); if(t) t.hidden=false; /* Ralf-Vorgabe 2026-07-10: experimentell, s. index.html */ } })();
-(function(){ const a=document.getElementById('abr_status'); if(a) a.value=state.abrechnungStatus; })();
 fillObjektKopf();
 /* US-136: renderBriefkopf() NICHT hier aufrufen – pdf.js (buildTenantPdf/buildMieterhoehungPdf
    für die Live-Vorschau) lädt laut Skriptliste in index.html ERST NACH view-init.js. RENDERERS[9]

@@ -521,7 +521,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.227.0";
+const APP_VERSION="v-0.228.0";
 const BUILD_DATE="2026-12-31";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -538,7 +538,7 @@ function updateSaveStatus(){
   if(istGespeichert()){ el.textContent='✓ Gespeichert'; el.classList.remove('dirty'); el.title='Der aktuelle Stand ist gespeichert.'; }
   else { el.textContent='● Ungespeicherte Änderungen'; el.classList.add('dirty'); el.title='Es gibt ungespeicherte Änderungen. Speichern mit Strg/Cmd+S oder über „Datei → Speichern". Der Arbeitsstand ist im Browser zwischengespeichert (Absturzschutz).'; }
 }
-onStateChange(function(){ updateSaveStatus(); renderNavAufgaben(); }); /* US-149: Aufgaben folgen jeder Änderung */
+onStateChange(function(){ updateSaveStatus(); renderNavAufgaben(); abschlussPruefen(); }); /* US-149: Aufgaben folgen jeder Änderung */
 onPersist(function(ok){ if(!ok){ setSaveStatus('⚠ nicht gespeichert'); speicherFehlerMelden(); } else { updateSaveStatus(); } });
 /* US-137: Speicherfehler (z. B. voller Browser-Speicher) einmal pro Sitzung verständlich melden;
    eine aktive Sperre hat ihren eigenen Hinweis. */
@@ -724,7 +724,7 @@ function renderObjTitle(){
   nameSel.innerHTML=namen.map(n=>'<option value="'+n.idx+'"'+(n.name===aktName?' selected':'')+'>'+esc(n.name)+'</option>').join('');
   const jahre=objJahrListe(aktivIdx);
   jahrSel.disabled = jahre.length<=1;
-  jahrSel.innerHTML=jahre.map(j=>'<option value="'+j.idx+'"'+(j.idx===aktivIdx?' selected':'')+'>'+esc(j.jahr||'—')+'</option>').join('');
+  jahrSel.innerHTML=jahre.map(j=>'<option value="'+j.idx+'"'+(j.idx===aktivIdx?' selected':'')+'>'+esc(objektZeitraum(j.idx===aktivIdx?snapshot():objekte[j.idx])||'—')+'</option>').join('');
 }
 function onObjTitelChange(sel){ waehleObjekt(+sel.value); }
 function onObjJahrChange(sel){ waehleObjekt(+sel.value); }
@@ -803,7 +803,7 @@ function renderObjektDialog(){
     items.forEach(it=>{ if(!map[it.name]){ map[it.name]=[]; order.push(it.name); } map[it.name].push(it); });
     box.innerHTML=order.map(name=>{ const yrs=map[name].filter(match); if(!yrs.length) return '';
       return '<div class="dlg-grp-name">'+farbKnopf(name)+esc(name)+'</div><div class="dlg-years">'+
-        yrs.map(it=>'<button class="dlg-yr'+(it.idx===aktivIdx?' dlg-cur':'')+'" onclick="waehleObjekt('+it.idx+')">'+esc(it.jahr||'—')+'</button>').join('')+'</div>'; }).join('')
+        yrs.map(it=>'<button class="dlg-yr'+(it.idx===aktivIdx?' dlg-cur':'')+'" onclick="waehleObjekt('+it.idx+')">'+esc(objektZeitraum(objekte[it.idx])||'—')+'</button>').join('')+'</div>'; }).join('')
       || '<div class="dlg-grp-name">Kein Treffer</div>';
   } else {
     box.className='dlg-list dlg-flat';
@@ -819,7 +819,7 @@ function renderMruSub(){ const s=document.getElementById('mru_sub'); if(!s) retu
   s.innerHTML=list.map((x,n)=>'<button onclick="waehleObjekt('+x.idx+');toggleDateiMenu(true)"><span class="mru-num">'+(n+1)+'</span><span style="flex:1">'+esc(x.label)+'</span></button>').join('')
     +'<div class="menu-sep"></div><button onclick="openObjektDialog();toggleDateiMenu(true)">Alle Objekte öffnen…</button>'; }
 function renderAll(){ renderObjTitle(); renderVorjahrBanner(); renderSchnellstart(); fillObjektKopf();
-  const a=document.getElementById('abr_status'); if(a) a.value=state.abrechnungStatus;
+  renderAbrStatus();
   renderEinheiten(); renderVoraus(); renderKosten();
   const r=RENDERERS[ui.current]; if(r) r(); /* aktuellen Reiter über dieselbe Tabelle wie go() rendern */
   renderStepper(); }
@@ -1088,11 +1088,36 @@ function importSicherung(liste){
 }
 
 /* ---------- App-Rahmen: Status, Verlauf (Undo/Redo), Vorjahr-Umschaltung (US-118 AC-4) ---------- */
-function setAbrStatus(v){ store.setAbrechnungStatus(v); }
+/* ---------- US-192: Abrechnung abschließen, danach vor Änderungen nachfragen ---------- */
+let _abBasis=null, _abTimer=0, _abFeld=null;
+function istAbgeschlossen(d){ return (d||state).abrechnungStatus==='abgeschlossen'; }
+function abrStatusText(d){ const am=((d||state).objekt||{}).abgeschlossenAm; return istAbgeschlossen(d)?'Abgeschlossen'+(am?' am '+fmtDatum(am):''):'In Arbeit'; }
+function renderAbrStatus(){ const b=document.getElementById('abr_status'); if(b){ b.textContent=(istAbgeschlossen()?'✓ ':'')+abrStatusText(); } renderAbrJahre(); renderAbschluss(); }
+function abrAbschliessen(zu){ store.setAbrechnungStatus(zu?'abgeschlossen':'inArbeit',heute()); abschlussBasis(); }
+/* Vergleichsstand: letzter Stand, in dem das Ergebnis dem abgeschlossenen entsprach */
+function abschlussBasis(){ clearTimeout(_abTimer); _abTimer=0; _abBasis=istAbgeschlossen()?{sig:nkAbrechnungsSig(snapshot()),daten:nkClone(snapshot())}:null; renderAbrStatus(); }
+function abschlussPruefen(){
+  if(!istAbgeschlossen()){ _abBasis=null; return; }
+  if(!_abBasis){ abschlussBasis(); return; }
+  if(nkAbrechnungsSig(snapshot())===_abBasis.sig){ _abBasis.daten=nkClone(snapshot()); clearTimeout(_abTimer); _abTimer=0; return; }
+  _abFeld=document.activeElement; if(!_abTimer) _abTimer=setTimeout(_abschlussFragen,0);
+}
+/* Erst fragen, wenn das Feld verlassen ist und kein anderer Dialog offen steht. */
+async function _abschlussFragen(){
+  _abTimer=0; if(!_abBasis||!istAbgeschlossen()||nkAbrechnungsSig(snapshot())===_abBasis.sig) return;
+  const f=document.activeElement, tippt=f&&f===_abFeld&&(f.tagName==='TEXTAREA'||(f.tagName==='INPUT'&&!/^(checkbox|radio|button|submit)$/.test(f.type))), csv=document.getElementById('csv_overlay');
+  if(tippt||_frageCallback||document.querySelector('.overlay-obj:not([hidden])')||(csv&&csv.style.display!=='none')){ _abTimer=setTimeout(_abschlussFragen,300); return; }
+  const w=await frageAuswahl('Abgeschlossene Abrechnung ändern?','Die Abrechnung '+objektZeitraum(snapshot())+' ist '+abrStatusText().replace('A','a')+'. Deine Änderung wirkt sich auf sie aus.',
+    [{wert:'zurueck',text:'Änderung zurücknehmen',haupt:true},{wert:'bleibt',text:'Ändern, Abrechnung bleibt abgeschlossen'},{wert:'oeffnen',text:'Ändern und wieder in Arbeit nehmen'}],'zurueck');
+  if(!_abBasis) return;
+  if(w==='zurueck'){ histErsetze(_abBasis.daten); renderAll(); updateHistButtons(); updateSaveStatus(); abschlussBasis(); }
+  else if(w==='oeffnen') abrAbschliessen(false); else abschlussBasis();
+}
+document.addEventListener('focusout',()=>{ if(_abTimer){ clearTimeout(_abTimer); _abTimer=setTimeout(_abschlussFragen,0); } });
 /* US-82: Undo/Redo – Bedienung. Datenlogik liegt in core.js (histUndo/histRedo/histReset). */
-function undo(){ if(histUndo()) renderAll(); updateHistButtons(); }
-function redo(){ if(histRedo()) renderAll(); updateHistButtons(); }
-function neuerVerlauf(){ histReset(); updateHistButtons(); } /* an Objekt-Grenzen (Wechsel/Neu/Import/Vorjahr/Start) */
+function undo(){ if(histUndo()){ renderAll(); abschlussBasis(); } updateHistButtons(); }
+function redo(){ if(histRedo()){ renderAll(); abschlussBasis(); } updateHistButtons(); }
+function neuerVerlauf(){ histReset(); updateHistButtons(); abschlussBasis(); } /* an Objekt-Grenzen (Wechsel/Neu/Import/Vorjahr/Start) */
 function updateHistButtons(){
   const u=document.getElementById('btn_undo'), r=document.getElementById('btn_redo');
   if(u) u.disabled=!histCanUndo();
