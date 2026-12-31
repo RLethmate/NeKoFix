@@ -1554,8 +1554,15 @@ function nkFrueherFehler(e, objekt, angaben) {
   if (!String(name || "").trim()) return "Bitte den Namen des Mieters eintragen.";
   if (!nkDatum(von) || !nkDatum(bis)) return "Bitte Beginn und Ende eintragen.";
   if (bis < von) return "Das Ende liegt vor dem Beginn.";
-  const im = ((e && e.mv) || []).find(m => (m.von || "") <= bis && (nkMvEnde(m, (objekt || {}).bis) || "9999") >= von);
-  return im ? "In diesem Zeitraum ist die Wohnung schon an " + im.mieter + " vermietet." : "";
+  const im = nkFrueherBelegt(e, objekt, angaben), dt = d => d.split("-").reverse().join(".");
+  if (!im) return "";
+  const zeit = [nkDatum(im.von) ? "von " + dt(im.von) : "", im.laeuft ? "bis heute" : nkDatum(im.bis) ? "bis " + dt(im.bis) : ""].filter(Boolean).join(" ");
+  return "In diesem Zeitraum ist die Wohnung schon an " + (im.mieter || "einen Mieter ohne Namen") + " vermietet" + (zeit ? " (" + zeit + ")" : "") + ".";
+}
+/* Das Mietverhältnis, das den Zeitraum schon belegt (sonst undefined). */
+function nkFrueherBelegt(e, objekt, { von, bis }) {
+  if (!nkDatum(von) || !nkDatum(bis) || bis < von) return undefined;
+  return ((e && e.mv) || []).find(m => (m.von || "") <= bis && (nkMvEnde(m, (objekt || {}).bis) || "9999") >= von);
 }
 
 /* ---------- US-162: Namensschilder ----------
@@ -4062,7 +4069,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkWechselFaellig,
     nkWechselPunkte,
     nkWechselFehler,
-    nkFrueherFehler,
+    nkFrueherBelegt, nkFrueherFehler,
     nkSchildMass,
     nkMonatMapFuerZeitraum,
     nkOffeneVorjahrKosten,

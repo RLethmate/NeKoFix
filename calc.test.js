@@ -3188,6 +3188,11 @@ test("US-161: früheren Mieter nachtragen", () => {
   const e = { mv: [{ mieter: "J", von: "2026-10-01", laeuft: true }] };
   assert.equal(calc.nkFrueherFehler(e, O161, { name: "F", von: "2026-01-01", bis: "2026-09-30" }), "");
   assert.match(calc.nkFrueherFehler(e, O161, { name: "F", von: "2026-01-01", bis: "2026-10-01" }), /schon an J/);
+  const belegt = { mv: [{ id: 7, mieter: "Alt", von: "2021-01-01", bis: "2022-01-01" }, { id: 8, mieter: "", von: "2022-02-01", laeuft: true }] };
+  assert.equal(calc.nkFrueherFehler(belegt, O161, { name: "Alt", von: "2021-01-01", bis: "2022-01-01" }), "In diesem Zeitraum ist die Wohnung schon an Alt vermietet (von 01.01.2021 bis 01.01.2022).");
+  assert.match(calc.nkFrueherFehler(belegt, O161, { name: "X", von: "2022-01-15", bis: "2022-03-01" }), /ohne Namen vermietet \(von 01\.02\.2022 bis heute\)/);
+  assert.equal(calc.nkFrueherBelegt(belegt, O161, { von: "2021-06-01", bis: "2021-07-01" }).id, 7);
+  assert.equal(calc.nkFrueherBelegt(belegt, O161, { von: "2020-01-01", bis: "2020-12-31" }), undefined);
   assert.match(calc.nkFrueherFehler(e, O161, { name: "F", von: "2026-02-01", bis: "2026-01-01" }), /vor dem Beginn/);
 });
 test("US-161: nach dem Anlegen gelten die Daten der Mietverhältnisse, auch nach dem Jahreswechsel", () => {

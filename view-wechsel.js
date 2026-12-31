@@ -54,6 +54,8 @@ function wxFrueherHtml(e, ei){ const id=ei;
     '<p class="wx-rot" id="wx_fehler" role="alert"></p><div class="wx-knoepfe"><button class="btn-primary">Eintragen</button><button type="button" class="linklike" onclick="wx.frueher=false;wxZeige()">Zurück</button></div></form>'; }
 function _wxWert(id){ const el=document.getElementById(id); return el?el.value.trim():''; }
 function _wxMeldung(text){ const el=document.getElementById('wx_fehler'); if(el) el.textContent=text; return !!text; }
+/* US-191: Ein früherer Mieter steht unter der Karte des aktuellen, oft außerhalb des Bildes. Deshalb nach dem Eintragen hinspringen. */
+function _wxZumMieter(id){ const ei=state.einheiten.findIndex(e=>(e.mv||[]).some(m=>m.id===id)); if(ei>=0) mieterOeffnen(ei,state.einheiten[ei].mv.findIndex(m=>m.id===id)); }
 /* ---------- Mietverhältnisse schreiben (ein Weg für alle Einstiege) ---------- */
 function _wxNeuesMv(e, felder){
   const m=Object.assign(neuesMv(),felder); m.vmonate=nkMvMonate(m,state.objekt)||0; m.vjahr=m.vmonat*m.vmonate; m.voraus=m.vjahr;
@@ -67,10 +69,13 @@ function wxVorbereiten(ei){ const e=state.einheiten[ei], alt=nkWechselAlt(e,stat
   e.wechsel=nkWechselNeu({aus:_wxWert('wx_aus_'+ei),ein:_wxWert('wx_ein_'+ei),nach:_wxWert('wx_name_'+ei),leer:!alt,altId:alt?alt.id:0},wxVorlage()); commit(); wx.start=0; wxOeffne(ei,alt?'auszug':'vor'); }
 function wxDirekt(ei){ const e=state.einheiten[ei], alt=nkWechselAlt(e,state.objekt), aus=_wxWert('wx_aus_'+ei), ein=_wxWert('wx_ein_'+ei), name=_wxWert('wx_name_'+ei);
   if(_wxMeldung(nkWechselFehler(e,state.objekt,{aus,ein,name,alt}))) return;
-  _wxAendere(e,'Mietverhältnis „'+name+'“ eingetragen'+(alt?', „'+alt.mieter+'“ endet am '+_wxDatum(aus):'')+'.'+_wxVorjahrHinweis(alt,aus),()=>{ _wxWechsle(e,alt,aus,ein,name); wx.start=0; }); }
+  let id=0;
+  _wxAendere(e,'Mietverhältnis „'+name+'“ eingetragen'+(alt?', „'+alt.mieter+'“ endet am '+_wxDatum(aus):'')+'.'+_wxVorjahrHinweis(alt,aus),()=>{ id=_wxWechsle(e,alt,aus,ein,name).id; wx.start=0; }); _wxZumMieter(id); }
 function wxFrueherEintragen(ei){ const e=state.einheiten[ei], name=_wxWert('wx_name_'+ei), von=_wxWert('wx_von_'+ei), bis=_wxWert('wx_bis_'+ei);
-  if(_wxMeldung(nkFrueherFehler(e,state.objekt,{name,von,bis}))) return;
-  _wxAendere(e,'Mietverhältnis „'+name+'“ eingetragen.',()=>{ _wxNeuesMv(e,{mieter:name,von,bis,laeuft:false}); wx.start=0; wx.frueher=false; }); }
+  if(_wxMeldung(nkFrueherFehler(e,state.objekt,{name,von,bis}))){ const da=name&&nkFrueherBelegt(e,state.objekt,{von,bis});
+    if(da) document.getElementById('wx_fehler').insertAdjacentHTML('beforeend',' <button type="button" class="linklike" id="wx_zeigen" onclick="wx.start=0;wx.frueher=false;_wxZumMieter('+da.id+')">Anzeigen</button>'); return; }
+  let id=0;
+  _wxAendere(e,'Mietverhältnis „'+name+'“ eingetragen.',()=>{ const m=_wxNeuesMv(e,{mieter:name,von,bis,laeuft:false}); wx.start=0; wx.frueher=false; id=m.id; }); _wxZumMieter(id); }
 function wxAnlegen(ei){ const e=state.einheiten[ei], w=e.wechsel, d=nkWechselDaten(e,state.objekt), alt=w.leer?null:nkWechselAlt(e,state.objekt), name=_wxWert('wx_mname_'+ei);
   const f=w.leer&&nkWechselAlt(e,state.objekt)?'Hier wohnt noch '+nkWechselAlt(e,state.objekt).mieter+'. Entferne oben den Haken bei „Kein Vormieter“.':nkWechselFehler(e,state.objekt,{aus:d.aus,ein:d.ein,name,alt});
   if(_wxMeldung(f)) return;
