@@ -3662,3 +3662,25 @@ test("US-189: Ausgaben ohne Ziel kommen auf Wunsch in die Liste, beim zweiten Ma
   assert.strictEqual(calc.nkUmsaetzeErgaenzen(e.liste, b, [], [], [], null, true).liste.length, 1);
   assert.strictEqual(calc.nkUmsaetzeErgaenzen([], b, [], [], []).liste.length, 0);
 });
+
+test("US-192: Zeitraum von Monat bis Monat", () => {
+  assert.equal(calc.nkZeitraumMonate("2024-05-01", "2025-04-30"), "Mai 2024 – Apr 2025");
+  assert.equal(calc.nkZeitraumMonate("2025-01-01", "2025-12-31"), "Jan – Dez 2025");
+  assert.equal(calc.nkZeitraumMonate("2025-03-01", "2025-03-31"), "Mär 2025");
+  assert.equal(calc.nkZeitraumMonate("", "2025-03-31"), "");
+});
+test("US-192: Kennung ändert sich nur mit dem Ergebnis der Abrechnung", () => {
+  const d = JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "lindenhof-2025.fixture.json"), "utf8")), basis = calc.nkAbrechnungsSig(d);
+  const mit = f => { const x = JSON.parse(JSON.stringify(d)); f(x, x.einheiten[0].mv[0]); return calc.nkAbrechnungsSig(x) === basis; };
+  assert.ok(mit(() => {}));
+  assert.ok(mit((x, m) => { m.erhalten = { "2025-03": 500 }; m.bezahlt = { "2025-03": true }; m.zahlZu = "2025-06"; m.grundmiete = 999; m.email = "x@example.de"; }), "Zahlungen und Miete bleiben frei");
+  assert.ok(mit(x => { x.kosten[0].belege = [{ name: "a.pdf" }]; x.einheiten[0].mv.push({ id: 999, mieter: "Alt", von: "2010-01-01", bis: "2011-01-01", vmonat: 5 }); }), "Belege und Mieter außerhalb");
+  assert.ok(!mit(x => { const k = x.kosten.find(y => +y.betrag > 0); k.betrag = +k.betrag + 10; }), "Kosten");
+  assert.ok(!mit((x, m) => { m.mieter = "Anders"; }), "Name");
+  assert.ok(!mit((x, m) => { m.voraus = (+m.voraus || 0) + 12; m.vjahr = (+m.vjahr || 0) + 12; }), "Vorauszahlung");
+  assert.ok(!mit(x => { x.zahlung = Object.assign({}, x.zahlung, { iban: "DE00 0000" }); }), "Zahlungsangaben");
+});
+test("US-192: Folgejahr beginnt in Arbeit", () => {
+  const n = calc.nkVorjahrUebernehmen({ objekt: { von: "2025-01-01", bis: "2025-12-31", abgeschlossenAm: "2026-03-12" }, abrechnungStatus: "abgeschlossen", einheiten: [], kosten: [] });
+  assert.equal(n.abrechnungStatus, "inArbeit"); assert.equal("abgeschlossenAm" in n.objekt, false);
+});

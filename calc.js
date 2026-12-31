@@ -1595,6 +1595,7 @@ function nkVorjahrUebernehmen(src) {
   /* US-171: Nachweis nur für Mieten mitnehmen, die schon ins neue Jahr gehören */
   if (objekt.gebucht) objekt.gebucht = objekt.gebucht.filter(e => e.art === "mieter" && e.monat >= String(objekt.von).slice(0, 7) && e.monat <= String(objekt.bis).slice(0, 7));
   delete objekt.techem; /* US-170: eingelesene Abrechnungen gehören zu ihrem Jahr; k.techem/e.techem bleiben zum Wiedererkennen */
+  delete objekt.abgeschlossenAm; /* US-192 */
   delete objekt.aufgaben; /* US-149: Aufgaben gehören zur Abrechnung, in der sie entstanden sind */
   const einheiten = (s.einheiten || []).map(e => {
     const aktive = (e.mv || []).filter(m => m.laeuft || !altBis || !m.bis || m.bis > altBis || (m.bis === altBis && m.laeuft !== false));
@@ -1710,6 +1711,25 @@ function nkNormName(s) {
 }
 
 /* US-59: Jahr eines Objekt-Snapshots (vierstellig) aus von/bis ableiten. Reine Funktion. */
+/* US-192: Zeitraum von Monat bis Monat, z. B. „Mai 2024 – Apr 2025“ oder „Jan – Dez 2025“. */
+function nkZeitraumMonate(von, bis) {
+  if (!nkDatum(von) || !nkDatum(bis)) return "";
+  const n = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"], v = von.split("-"), b = bis.split("-"), ende = n[+b[1] - 1] + " " + b[0];
+  if (v[0] === b[0]) return v[1] === b[1] ? ende : n[+v[1] - 1] + " – " + ende;
+  return n[+v[1] - 1] + " " + v[0] + " – " + ende;
+}
+/* US-192: Kennung des Abrechnungsergebnisses. Sie ändert sich nur, wenn sich an der Abrechnung der Mieter etwas ändert (Beträge,
+   Mietzeiten im Zeitraum, Namen, Zahlungsangaben) – nicht durch Mietzahlungen, Belege oder Mieter außerhalb des Zeitraums. */
+function nkAbrechnungsSig(d) {
+  const o = (d && d.objekt) || {}, nachId = (a, b) => (+a.id || 0) - (+b.id || 0);
+  const einheiten = ((d && d.einheiten) || []).map(e => Object.assign({}, e, { mv: (e.mv || []).filter(m => nkMvImZeitraum(m, o)) }));
+  const ab = nkObjektAbrechnung(einheiten, (d && d.kosten) || [], o);
+  const zeilen = einheiten.map((e, ei) => ({ id: e.id, name: e.name, r: ab.einheiten[ei].leerstandBetrag, mv: e.mv.map((m, mi) => {
+    const bis = nkMvEnde(m, o.bis);
+    return { id: m.id, wer: [m.anrede || "", m.mieter || "", (m.von || "") < (o.von || "") ? o.von : m.von, o.bis && bis > o.bis ? o.bis : bis], ab: ab.einheiten[ei].mietverhaeltnisse[mi] };
+  }).sort(nachId) })).sort(nachId);
+  return nkSig({ o: [o.von, o.bis, o.addr || ""], z: (d && d.zahlung) || {}, zeilen });
+}
 function nkObjektJahr(s) {
   const v = s && s.objekt && (s.objekt.von || s.objekt.bis);
   const m = String(v == null ? "" : v).match(/(\d{4})/);
@@ -4037,6 +4057,8 @@ if (typeof module !== "undefined" && module.exports) {
     nkBaldFaellig,
     nkPlausibilitaet,
     nkPlusJahr,
+    nkZeitraumMonate,
+    nkAbrechnungsSig,
     nkObjektJahr,
     nkFindVorjahr,
     nkUmsatzKey,

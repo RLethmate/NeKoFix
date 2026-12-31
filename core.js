@@ -71,7 +71,8 @@ const store = {
   /* Techem-Import 2026-07-11: Vermieter-Felder, die aus einer Techem-Abrechnung vorgeschlagen
      wurden, aber noch nicht bestätigt sind (WISO-Stil blaues Eck, s. .vorschlag-tri). */
   setZahlungVorschlagFeld(field,val){ if(!state.zahlung) state.zahlung={}; if(!state.zahlung.vorschlag) state.zahlung.vorschlag={}; state.zahlung.vorschlag[field]=val; commit(); },
-  setAbrechnungStatus(val){ state.abrechnungStatus=val; commit(); },
+  /* US-192: nur noch „inArbeit" oder „abgeschlossen" (mit Datum); ältere „Vorabzüge" gelten als in Arbeit */
+  setAbrechnungStatus(val,datum){ state.abrechnungStatus=val; if(val==='abgeschlossen') state.objekt.abgeschlossenAm=datum; else delete state.objekt.abgeschlossenAm; commit(); },
   // Einheiten
   /* US-150: Buchung der Jahresliste ändern (null entfernt das Feld) bzw. Beleg von Hand zuordnen. */
   setUmsatzFeld(id,field,val){ const u=(state.objekt.umsaetze||[]).find(x=>x.id===id); if(!u) return; if(val===null) delete u[field]; else u[field]=val; commit(); },
@@ -263,7 +264,8 @@ function objektJahr(d){ const v=d&&d.objekt&&(d.objekt.von||d.objekt.bis); const
 function objName(d,i){ return (d&&d.objekt&&String((d.objekt.name||d.objekt.addr)||"").trim())||("Objekt "+(i+1)); }
 /* Kombiniertes Label (Name + Jahr) – wird noch für „Objekt öffnen…" und „Zuletzt verwendet" genutzt.
    Der Header-Titel selbst trennt Name und Jahr seit 2026-07-10 in zwei eigene Felder (view-shell.js). */
-function objektLabel(d,i){ const nm=objName(d,i); const j=objektJahr(d); return j?(nm+" · "+j):nm; }
+function objektZeitraum(d){ const o=(d&&d.objekt)||{}; return nkZeitraumMonate(o.von,o.bis)||objektJahr(d); } /* US-192: Anzeige; Ordner, Belege und Freischaltung zählen weiter mit objektJahr */
+function objektLabel(d,i){ const nm=objName(d,i); const j=objektZeitraum(d); return j?(nm+" · "+j):nm; }
 function objSignatur(d){ const o=(d&&d.objekt)||{}; return [String(o.addr||"").trim(), o.von||"", o.bis||""].join("|"); }
 /* US-38: Persistenz meldet Erfolg/Fehler über einen Listener; die DOM-Anzeige liegt im View. */
 let _persistListener = null;
@@ -420,6 +422,8 @@ function histCapture(){
   histFuture=[]; histBase=cur; histTs=now;
 }
 function histLoad(d){ ladeDaten(nkClone(d)); ensureIds(); histBase=nkClone(snapshot()); histTs=0; saveState(); }
+/* US-192: auf einen früheren Stand zurück, der Pfeil „Rückgängig“ holt den verworfenen wieder. */
+function histErsetze(d){ histPast.push(nkClone(snapshot())); if(histPast.length>HIST_MAX) histPast.shift(); histFuture=[]; histLoad(d); }
 function histUndo(){ if(!histPast.length) return false; histFuture.push(nkClone(snapshot())); histLoad(histPast.pop()); return true; }
 function histRedo(){ if(!histFuture.length) return false; histPast.push(nkClone(snapshot())); histLoad(histFuture.pop()); return true; }
 
