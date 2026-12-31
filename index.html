@@ -601,6 +601,9 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   .zm-tag:hover{color:var(--ink);} .zm-tag.spaet{color:var(--nachzahlung);}
   .zahl-stand{margin:4px 0 10px;padding:8px 12px;border-radius:7px;background:#f3faf6;font-size:var(--fs-m);} .zahl-stand b{color:var(--accent);margin-right:6px;}
   .zahl-stand.rueck{background:#fcf3ef;} .zahl-stand.rueck b{color:var(--nachzahlung);} .zahl-stand.gut{background:#eef3fd;} .zahl-stand.gut b{color:var(--ueberzahlt);}
+  .zahl-monat.zu{border-left-color:#c2ccd6;background:#fafbfc;color:var(--muted);} .zm-zu{margin-left:auto;font-size:var(--fs-s);color:var(--muted);} /* US-190 */
+  .zahl-zu-alle,.zahl-zu-zeile,.sonder-box,.sonder-zeile{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;font-size:var(--fs-s);} .zahl-zu-alle{margin:0 0 14px;} .zahl-zu-zeile{margin:0 0 8px;} .sonder-box{margin-top:10px;} .sonder-zeile{flex-basis:100%;}
+  .zahl-zu{display:inline-flex;align-items:center;gap:6px;} .zahl-zu select,.sonder-zeile select,.sonder-zeile input{width:auto;font-size:var(--fs-s);} .sonder-zeile input.short{max-width:120px;} .sonder-hinweis{margin:0 0 10px;font-size:var(--fs-s);}
   .zm-diff{font-size:var(--fs-xs);white-space:nowrap;font-weight:600;}
   .zm-diff.neg{color:var(--nachzahlung);}
   .zm-diff.pos{color:var(--ueberzahlt);}

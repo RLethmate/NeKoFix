@@ -78,6 +78,8 @@ function csvOffeneMerken(){ const c=ui.csvImport; return c.offeneMerken==null ? 
 /* US-189: aufklappbare Anleitung, im Import und unter „Steuer & Belege“ */
 const ZIEL_ANLEITUNG=[
   ['Miete, Nebenkosten, Stellplatz','der Mieter','Zählt unter „Zahlungen (Ist)“.'],
+  ['Nachzahlung oder Einmalzahlung des Mieters','der Mieter','Danach unter „Zahlungen (Ist)“ den Zahltag anklicken und „Keine Miete“ wählen, sonst zählt sie als Miete.'],
+  ['Rückzahlung eines Guthabens an den Mieter','der Mieter','Bleibt in der Liste für die Steuer und ändert den Mietstand nicht.'],
   ['Grundsteuer, Müll, Wasser, Versicherung, Hausmeister, Heizungswartung','die passende Kostenart','Laufende Kosten, umlagefähig.'],
   ['Kontoführung, Gebühren im Kontoabschluss','Sonstige Ausgabe','Verwaltungskosten, nicht umlagefähig.'],
   ['Hausverwaltung, Steuerberatung, Rechtsberatung','Sonstige Ausgabe','Verwaltungskosten, nicht umlagefähig.'],
@@ -203,12 +205,13 @@ async function uebernehmeUmsaetze(){
     if(w==='um'){
       const stimmt=e=>{ if(e.ohneBetrag) return true;
         if(e.art==='kosten'){ const k=state.kosten.find(x=>x.id===e.id); return !k.betragAusBeleg && Math.abs((+k.betrag||0)-(+k.sockel||0)-nkGebuchtSumme(gebucht,'kosten',e.id))<0.006; }
+        if(e.sonder){ const v=mvVon(e.id); return !!v && (v.m.sonder||[]).some(x=>x.id===e.sonder); } /* US-190 */
         if(e.art==='mieter'){ const v=mvVon(e.id); return !!v && Math.abs(((v.m.erhalten||{})[e.monat]||0)-nkGebuchtSumme(gebucht,'mieter',e.id,e.monat))<0.006; }
         const a=(state.ausgaben||[]).find(x=>x.id===e.id); return !!a && !(a.belege||[]).length && Math.abs((+a.betrag||0)-e.betrag)<0.006; };
       const ok=um.liste.map(x=>stimmt(x.eintrag));
       um.liste.forEach((x,n)=>{ const e=x.eintrag; gebucht=gebucht.filter(g=>g!==e); const p=gesehen.indexOf(e.fp); if(p>=0) gesehen.splice(p,1);
         umsaetze.filter(u=>nkUmsatzFingerprint(u)===e.fp).forEach(u=>{ delete u.pos; });
-        if(ok[n]){ if(!e.ohneBetrag){ const s=e.art+':'+e.id+':'+(e.monat||''); abzug.set(s, r2((abzug.get(s)||0)+e.betrag)); } }
+        if(ok[n]){ if(!e.ohneBetrag){ const s=(e.sonder?'sonder':e.art)+':'+e.id+':'+(e.sonder||e.monat||''); abzug.set(s, r2((abzug.get(s)||0)+e.betrag)); } }
         else behalten.push({ e, b:x.b }); });
       info.push(um.liste.length+' Buchung(en) wurden umgebucht.');
       if(behalten.length) info.push('Bei '+[...new Set(behalten.map(x=>vonText(x.e)))].join(', ')+' wurde der bisherige Betrag von Hand geändert. Dort hat NeKoFix nichts abgezogen, siehe „Aufgaben“.');
@@ -270,6 +273,7 @@ async function uebernehmeUmsaetze(){
   /* ---- ab hier wird geschrieben ---- */
   abzug.forEach((wert,s)=>{ const [art,id,monat]=s.split(':');
     if(art==='kosten'){ const i=state.kosten.findIndex(k=>k.id===+id); if(i>=0) store.setKostenBetrag(i, r2((+state.kosten[i].betrag||0)-wert), 'zahlung'); }
+    if(art==='sonder'){ const v=mvVon(+id); if(v) store.setSonder(v.ei, v.mi, (v.m.sonder||[]).filter(x=>x.id!==+monat)); }
     if(art==='mieter'){ const v=mvVon(+id); if(v) store.setErhalten(v.ei, v.mi, monat, r2(((v.m.erhalten||{})[monat]||0)-wert)); }
     if(art==='ausgabe'){ const i=state.ausgaben.findIndex(a=>a.id===+id); if(i>=0) store.removeAusgabe(i); } });
   behalten.forEach(x=>{ if(x.e.art==='kosten') aufgaben.push({ id:'umbuchung-'+x.e.id+'-'+x.e.fp, text:vonText(x.e)+': '+eur(x.e.betrag)+' ('+(x.b.name||'ohne Name')+') gehört nicht mehr hierher. Betrag prüfen', step:3, ziel:{art:'kosten',id:x.e.id}, erledigt:false });

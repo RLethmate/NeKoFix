@@ -1022,7 +1022,8 @@ function vorausAbZeilen(m,ei,mi){
       '<td class="num"><input id="vorab-'+ei+'-'+mi+'-'+a.ab+'" class="short" type="text" inputmode="decimal" aria-label="Nebenkosten ab '+monatLabel(a.ab)+'" value="'+nkFmtBetrag(a.betrag)+' €" onchange="vorausAbSetzen('+arg+',\''+a.ab+'\',{betrag:nkParseBetrag(this.value)})"></td>'+op('=')+
       '<td class="num">'+eur(nkSollMonat(miete,a.betrag,m.stellAnzahl,m.stellPreis))+'</td><td><button type="button" class="row-del" title="Änderung löschen" onclick="vorausAbWeg('+arg+',\''+a.ab+'\')">×</button></td></tr>'; }).join('');
   const knopf=monate.length-1>l.length?'<button type="button" class="linklike" onclick="vorausAbNeu('+arg+')">'+(l.length?'Weitere Änderung …':'Betrag ändert sich ab …')+'</button>':'';
-  return zeilen+'<tr class="voraus-fuss"><td colspan="12">'+(l.length?'<span>Nebenkosten-Vorauszahlung im Abrechnungszeitraum: <b id="vorsumme-'+ei+'-'+mi+'">'+eur(m.voraus)+'</b></span>':'')+knopf+'</td></tr>';
+  const einmal=+m.einmal||0; /* US-190 */
+  return zeilen+'<tr class="voraus-fuss"><td colspan="12">'+(l.length||einmal?'<span>Nebenkosten-Vorauszahlung im Abrechnungszeitraum: <b id="vorsumme-'+ei+'-'+mi+'">'+eur(m.voraus)+'</b>'+(einmal?', davon Einmalzahlungen '+eur(einmal):'')+'</span>':'')+knopf+' <button type="button" class="linklike" onclick="go(6)" title="Einmalzahlungen stehen unter „Zahlungen (Ist)“">'+(einmal?'Einmalzahlungen ansehen':'Einmalzahlung erfassen …')+'</button>'+'</td></tr>';
 }
 function renderVoraus(){
   const head=document.getElementById('voraus_head');
