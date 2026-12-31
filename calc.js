@@ -820,6 +820,17 @@ function nkMieterAm(e, objekt, heute) {
   let mi = -1; ((e && e.mv) || []).forEach((m, i) => { const bis = nkMvEnde(m, o.bis); if ((!m.von || m.von <= stichtag) && (!bis || bis >= stichtag)) mi = i; });
   return { mi, stichtag, jetzt: stichtag === heute };
 }
+/* US-191: Wie ausführlich steht jedes Mietverhältnis unter „Mieter & Vertrag“? "voll" = aktuell oder künftig im Zeitraum (sonst
+   der letzte Mieter), "zeile" = im Zeitraum ausgezogen, "weitere" = ohne Miettag im Zeitraum. */
+function nkMieterStaffel(e, objekt, heute) {
+  const mv = (e && e.mv) || [], tag = nkMieterAm(e, objekt, heute).stichtag, ende = m => m.laeuft ? "" : m.bis || "";
+  const st = mv.map(m => !nkMvImZeitraum(m, objekt) ? "weitere" : ende(m) && ende(m) < tag ? "zeile" : "voll");
+  if (mv.length && !st.includes("voll")) {
+    const art = st.includes("zeile") ? "zeile" : "weitere";
+    st[mv.reduce((b, m, i) => st[i] === art && (b < 0 || ende(m) >= ende(mv[b])) ? i : b, -1)] = "voll";
+  }
+  return st;
+}
 /* US-47: Gesamtzahl der Tage, an denen sich Mietverhältnisse derselben Einheit überschneiden
    (Summe über alle Paare). 0 = keine Überschneidung. periodeBis löst „läuft" auf. */
 function nkUeberlappungTageEinheit(e, periodeBis) {
@@ -4119,7 +4130,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkMonatDE,
     nkIndexMieteAm,
     nkMieteAm,
-    nkMieterAm,
+    nkMieterAm, nkMieterStaffel,
     nkMieteListe,
     nkMieteStufen,
     nkMieteHeute,

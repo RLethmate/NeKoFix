@@ -26,7 +26,7 @@ const STEPS = ["Gebäude & Einheiten","Vorauszahlung (Soll)","Heizung","Kosten",
 /* Ralf-Vorgabe 2026-07-14: "bis aktueller Monat" ist jetzt die Voreinstellung (US-83 – Monate
    sollen bis zum echten aktuellen Monat sichtbar sein, nicht nur bis zum Ende des
    Abrechnungszeitraums; passendes Markup dazu in index.html, s. #zv_faellig/#zahl_laeuft_hint). */
-const ui = { current:0, activeMieter:0, vorausModus:"monatlich", zeigeVorjahr:false, nurUngeprueft:false, expandedKosten:new Set(), expandedAusgaben:new Set(), expandedHeizZeit:new Set(), expandedAutomatik:new Set(), expandedChronik:new Set(), navPlausiOpen:false, drag:null, zahlBisAktuell:true, csvImport:{ buchungen:[], dateiname:"", fehler:null }, csvAutoProtokoll:false, termineAnsicht:"faellig", ersterStart:false, briefkopfOffen:{nk:true,mh:false}, briefkopfPreviewDok:"nk" }; /* AC-3 (US-118): gebündelter UI-/Sitzungs-State. expandedMV entfaellt (Mieter&Vertrag-Layout-Story 2026-07-07): Kaltmiete/Anrede/E-Mail immer sichtbar, kein Vertrag-Aufklapper mehr; expandedChronik neu fuer die "┃ Chronik"-Leiste. */
+const ui = { current:0, activeMieter:0, vorausModus:"monatlich", zeigeVorjahr:false, nurUngeprueft:false, expandedKosten:new Set(), expandedAusgaben:new Set(), expandedHeizZeit:new Set(), expandedAutomatik:new Set(), expandedChronik:new Set(), mvAuf:new Set(), mvWeitere:new Set(), navPlausiOpen:false, drag:null, zahlBisAktuell:true, csvImport:{ buchungen:[], dateiname:"", fehler:null }, csvAutoProtokoll:false, termineAnsicht:"faellig", ersterStart:false, briefkopfOffen:{nk:true,mh:false}, briefkopfPreviewDok:"nk" }; /* AC-3 (US-118): gebündelter UI-/Sitzungs-State. expandedMV entfaellt (Mieter&Vertrag-Layout-Story 2026-07-07): Kaltmiete/Anrede/E-Mail immer sichtbar, kein Vertrag-Aufklapper mehr; expandedChronik neu fuer die "┃ Chronik"-Leiste. */
 
 const eur = n => n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const SCHLUESSEL = { flaeche:"nach Wohnfläche (m²)", person:"nach Personen", einheit:"nach Wohneinheit", verbrauch:"nach Verbrauch", direkt:"Direkt (eine Einheit)" };
@@ -223,7 +223,7 @@ function aufgabeHaken(id,val){ store.setAufgabeErledigt(id,val); renderNavPlausi
 function aufgabenAufraeumen(){ store.removeErledigteAufgaben(nkAufgaben(state).filter(a=>a.erledigt).map(a=>a.id)); renderNavPlausi(); }
 /* Zum betroffenen Reiter springen und die Stelle kurz hervorheben. */
 function aufgabeOeffnen(id){
-  const a=nkAufgaben(state).find(x=>x.id===id); if(!a) return; go(a.step);
+  const a=nkAufgaben(state).find(x=>x.id===id); if(!a) return; if(a.ziel&&a.ziel.art==='mieter') mvAufklappen(a.ziel.id); go(a.step);
   if(id.startsWith('t-betrag-')) betragHerkunftZeigen(a.ziel.id); /* US-171 */
   if(id.startsWith('t-doppelt-')) techemDoppeltFragen(a.ziel.id); /* US-170 */
   const z=a.ziel||{}; let el=null;
@@ -521,7 +521,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.225.0";
+const APP_VERSION="v-0.226.0";
 const BUILD_DATE="2026-12-31";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
