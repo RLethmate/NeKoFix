@@ -1827,6 +1827,14 @@ test("US-179: Mieteingänge ohne Monat decken den ältesten offenen Monat", () =
   // Mieterhöhung mitten im Jahr: das neue Soll gilt erst ab seinem Monat
   assert.equal(ordne([T("06-02"),T("06-30","",1020)],M({vorausAb:[{ab:"2025-07",betrag:220}]})),"06 07");
 });
+test("US-191: frühere Mieter gestaffelt", () => {
+  const O={von:"2025-01-01",bis:"2025-12-31"}, S=(mv,h)=>calc.nkMieterStaffel({mv},O,h||"2025-10-15").join(), m=(von,bis)=>bis?{von,bis}:{von,laeuft:true};
+  assert.equal(S([m("2020-01-01","2023-12-31"),m("2024-01-01","2025-06-30"),m("2025-07-01")]),"weitere,zeile,voll");
+  assert.equal(S([m("2020-01-01","2025-06-30"),m("2025-07-01","2025-12-31"),m("2026-01-01")],"2026-05-01"),"zeile,voll,weitere"); // vergangener Zeitraum: letzter Mieter darin
+  assert.equal(S([m("2020-01-01","2025-10-31"),m("2025-11-01")]),"voll,voll"); // Nachfolger steht schon fest
+  assert.equal(S([m("2020-01-01","2025-03-31"),m("2025-04-01","2025-06-30")]),"zeile,voll"); // Leerstand
+  assert.equal(S([m("2010-01-01","2015-12-31"),m("2016-01-01","2020-12-31")]),"weitere,voll"); assert.equal(S([]),""); assert.equal(S([{von:"",bis:""}]),"voll");
+});
 test("US-190: Einmalzahlung zählt als Vorauszahlung, Nachzahlung zählt nirgends", () => {
   const O={von:"2025-01-01",bis:"2025-12-31"}, M=x=>Object.assign({id:7,mieter:"M",von:"2025-01-01",bis:"2025-12-31",vmonat:150,vmonate:12,voraus:1800,einmal:0,grundmiete:800,erhalten:{"2025-03":1250}},x);
   const S=(art,betrag,x)=>Object.assign({id:1,art,datum:"2025-03-10",betrag},x);

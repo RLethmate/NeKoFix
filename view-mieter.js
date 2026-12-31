@@ -82,8 +82,7 @@ function mvf(cap, inp, col){ return '<label class="hf" style="grid-column:'+col+
    Spaltenüberschriften wiederholen sich jetzt vor JEDEM Mietverhältnis (nicht nur einmal je Einheit),
    ab dem zweiten zusätzlich mit Trennlinie/Abstand nach oben. */
 function mvHeadrow(mi, anzahl){
-  /* Ralf-Feedback 2026-07-08: bei mehreren Mietverhältnissen "Mieter 1"/"Mieter 2" statt schlicht
-     "Mieter" je Wiederholung – nur nummeriert, wenn es tatsächlich mehr als eins gibt. */
+  /* US-191: Nummern nur noch im Vorjahresvergleich; sonst steht der aktuelle Mieter oben und frühere darunter. */
   const mieterLbl = anzahl>1 ? 'Mieter '+(mi+1) : 'Mieter';
   return '<div class="mv-grid mv-headrow'+(mi>0?' mv-headrow-repeat':'')+'">'+
     '<span class="lbl" style="grid-column:c0">Anrede</span>'+
@@ -93,10 +92,24 @@ function mvHeadrow(mi, anzahl){
     '<span class="lbl" style="grid-column:c5">läuft</span>'+
   '</div>';
 }
+/* ---------- US-191: frühere Mieter als eine Zeile, auf Klick mit allen Angaben ---------- */
+function mvAufklappen(id){ ui.mvAuf.add(id); state.einheiten.forEach(e=>{ if((e.mv||[]).some(m=>m.id===id)) ui.mvWeitere.add(e.id); }); }
+function _mvUmschalten(menge,id,knopf){ if(menge.has(id)) menge.delete(id); else menge.add(id); renderEinheiten(); const b=document.getElementById(knopf); if(b) b.focus({preventScroll:true}); }
+function mvStaffelHtml(e,karten){
+  if(e.mv.length<2) return karten.join('');
+  const st=nkMieterStaffel(e,state.objekt,heute()), von=art=>e.mv.map((m,i)=>i).filter(i=>st[i]===art), neueste=l=>l.sort((a,b)=>String(e.mv[b].von||'').localeCompare(String(e.mv[a].von||'')));
+  const kopf=(id,auf,ruf,text,mehr)=>'<button type="button" class="mv-frueher" id="'+id+'" aria-expanded="'+auf+'" onclick="'+ruf+'"><span class="chev" aria-hidden="true">'+(auf?'▾':'▸')+'</span><b>'+text+'</b><span class="hint">'+mehr+'</span></button>';
+  const zeile=i=>{ const m=e.mv[i], auf=ui.mvAuf.has(m.id)||!!m.mieterVorschlag;
+    return kopf('mvauf-'+m.id,auf,'_mvUmschalten(ui.mvAuf,'+m.id+',this.id)',esc(m.mieter||'ohne Namen'),(m.von?fmtDatum(m.von):'?')+' – '+(m.laeuft?'läuft':fmtDatum(m.bis||'')))+(auf?'<div class="mv-frueher-inhalt">'+karten[i]+'</div>':''); };
+  const w=neueste(von('weitere')), wAuf=ui.mvWeitere.has(e.id)||w.some(i=>e.mv[i].mieterVorschlag), z=neueste(von('zeile'));
+  return von('voll').map(i=>karten[i]).join('<div class="mv-abstand"></div>')+
+    (z.length?'<div class="mv-staffel"><span class="mv-cap-upper">Frühere Mieter im Abrechnungszeitraum</span>'+z.map(zeile).join('')+'</div>':'')+
+    (w.length?'<div class="mv-staffel">'+kopf('mvweitere-'+e.id,wAuf,'_mvUmschalten(ui.mvWeitere,'+e.id+',this.id)',w.length===1?'1 weiterer Mieter':w.length+' weitere Mieter','außerhalb des Abrechnungszeitraums')+(wAuf?'<div class="mv-frueher-inhalt">'+w.map(zeile).join('')+'</div>':'')+'</div>':'');
+}
 function mvZeilen(e, ei){
   const vjSnap = ui.zeigeVorjahr ? nkFindVorjahr(objekte, aktivIdx) : null; /* US-59 */
   const vjOn = ui.zeigeVorjahr && !!vjSnap;
-  return e.mv.map((m,mi)=>{
+  const karten=e.mv.map((m,mi)=>{
       if(vjOn){
         /* US-59: ohne Vertragsteil – nur Mieter + Zeitraum aus dem Vorjahr, read-only (Match je Einheit/Position). */
         const vm = vjSnap ? nkVorjahrMv(vjSnap, e.name, mi, m.mieter) : null;
@@ -124,7 +137,7 @@ function mvZeilen(e, ei){
          Der bisherige "Vertrag"-Aufklapper (mehr ▾/weniger ▴, expandedMV) entfällt: Kaltmiete-
          Gleichung/Anrede/E-Mail sind jetzt immer sichtbar, nur Mieterhöhungen/Chronik bleiben
          eigene Leisten (siehe mhAutomatikSection/Chronik-Abschnitt unten). */
-      let row=mvHeadrow(mi,e.mv.length)+'<div class="mv-grid mv-summary">'+
+      let row=mvHeadrow(0,1)+'<div class="mv-grid mv-summary">'+
         '<div style="grid-column:c0"><select onchange="updVertrag('+ei+','+mi+',\'anrede\',this.value)"><option value=""'+(m.anrede?'':' selected')+'>neutral</option><option value="herr"'+(m.anrede==="herr"?" selected":"")+'>Herr</option><option value="frau"'+(m.anrede==="frau"?" selected":"")+'>Frau</option></select></div>'+
         '<div class="mv-aux warn" style="grid-column:c1w">'+warnHtml+'</div>'+
         '<div style="grid-column:c1 / c3"><span class="feld-wrap'+(m.mieterVorschlag?' unbestaetigt':'')+'" id="mvname-wrap-'+ei+'-'+mi+'"><input id="mvname-'+ei+'-'+mi+'" value="'+esc(m.mieter)+'" oninput="updMV('+ei+','+mi+',\'mieter\',this.value)">'+(m.mieterVorschlag?'<button type="button" class="vorschlag-tri" title="Mieter-Name aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Namen anpassen)" onclick="mvMieterVorschlagUebernehmen('+ei+','+mi+')"></button>':'')+'</span></div>'+
@@ -245,7 +258,8 @@ function mvZeilen(e, ei){
             : '');
       }
       return row;
-    }).join('');
+    });
+  return vjOn?karten.join(''):mvStaffelHtml(e,karten);
 }
 /* US-81: Reiter "Mieter & Vertrag" - je Einheit die Mietverhaeltnisse samt Vertrag-Detail. */
 function renderMieterVertrag(){
@@ -355,14 +369,14 @@ function einheitFlaecheVorschlagUebernehmen(ei){ store.setEinheitVorschlagFeld(e
 /* US-166: Die Vorauszahlung zählt nur die Monate, in denen das Mietverhältnis im Zeitraum liegt. */
 function mvMonateNachziehen(m){ const n=nkMvMonate(m,state.objekt); if(n==null||(n===+m.vmonate&&!nkVorausListe(m).length)) return; m.vmonate=n; m.vjahr=(+m.vmonat||0)*n; recomputeVoraus(m); }
 function vorausMonateKorrigieren(ei,mi){ mvMonateNachziehen(store.mv(ei,mi)); commit(); renderAll(); }
-function updMV(ei,mi,field,val){ store.setMvFeld(ei,mi,field,val); if(field==='von'||field==='bis') mvMonateNachziehen(store.mv(ei,mi)); /* Datum: Neu-Zeichnen via onblur, nicht beim Tippen */
+function updMV(ei,mi,field,val){ store.setMvFeld(ei,mi,field,val); if(field==='von'||field==='bis') mvAufklappen(store.mv(ei,mi).id); /* US-191: nicht beim Bearbeiten zuklappen */ if(field==='von'||field==='bis') mvMonateNachziehen(store.mv(ei,mi)); /* Datum: Neu-Zeichnen via onblur, nicht beim Tippen */
   if(field==='mieter') mvMieterVorschlagAbgelehnt(ei,mi); /* manuelle Eingabe verwirft einen evtl. offenen Techem-Namensvorschlag */
 }
 /* Techem-Import 2026-07-11: Mieter-Name-Vorschlag (WISO-Stil blaues Eck) bestätigen/verwerfen –
    ohne Voll-Rerender, damit der Cursor beim Tippen im Feld nicht verloren geht (wie updKostenBetrag). */
 function mvMieterVorschlagUebernehmen(ei,mi){ store.setMvFeld(ei,mi,'mieterVorschlag',false); setFeldVorschlagUi('mvname-wrap-'+ei+'-'+mi,false); }
 function mvMieterVorschlagAbgelehnt(ei,mi){ const m=state.einheiten[ei].mv[mi]; if(m.mieterVorschlag) mvMieterVorschlagUebernehmen(ei,mi); }
-function updMVLaeuft(ei,mi,checked){ store.setMvFeld(ei,mi,'laeuft', !!checked); mvMonateNachziehen(store.mv(ei,mi)); renderEinheiten(); } /* US-75: offenes Ende */
+function updMVLaeuft(ei,mi,checked){ store.setMvFeld(ei,mi,'laeuft', !!checked); mvAufklappen(store.mv(ei,mi).id); mvMonateNachziehen(store.mv(ei,mi)); renderEinheiten(); } /* US-75: offenes Ende */
 /* Ralf-Vorgabe 2026-07-08: Löschen sperren, solange im Dokumentenordner dieses Mietverhältnisses
    noch Dateien liegen (Mieter zieht aus, Unterlagen sollen nicht "verschwinden" – die Dateien
    selbst werden nie automatisch gelöscht, aber nach dem Löschen des Mietverhältnisses fehlt jede
@@ -961,7 +975,7 @@ function einheitMieterLink(e,ei){
   return '<div class="hf einh-mieter"><span>'+(x.jetzt?'Aktueller Mieter':'Mieter am '+fmtDatum(x.stichtag))+'</span><button type="button" class="linklike" id="einh_mieter_'+ei+'" onclick="mieterOeffnen('+ei+','+x.mi+')" title="'+esc(m?m.mieter||'ohne Namen':'Leerstand')+' – unter „Mieter &amp; Vertrag“ öffnen">'+esc(m?m.mieter||'ohne Namen':'Leerstand')+'</button></div>';
 }
 function mieterOeffnen(ei,mi){
-  wx.inter=false; wx.vorlage=false; go(7);
+  wx.inter=false; wx.vorlage=false; const ziel=(state.einheiten[ei].mv||[])[mi]; if(ziel) mvAufklappen(ziel.id); go(7);
   const karte=document.querySelectorAll('#mieter_vertrag_box .einheit-card')[ei]; if(!karte) return;
   const el=document.getElementById('mvname-'+ei+'-'+mi)||karte.querySelector('.einh-titel'); el.focus({preventScroll:true}); el.scrollIntoView({block:'center'});
 }

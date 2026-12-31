@@ -57,7 +57,7 @@ function _wxMeldung(text){ const el=document.getElementById('wx_fehler'); if(el)
 /* ---------- Mietverhältnisse schreiben (ein Weg für alle Einstiege) ---------- */
 function _wxNeuesMv(e, felder){
   const m=Object.assign(neuesMv(),felder); m.vmonate=nkMvMonate(m,state.objekt)||0; m.vjahr=m.vmonat*m.vmonate; m.voraus=m.vjahr;
-  e.mv.push(m); e.mv.sort((a,b)=>String(a.von||'').localeCompare(String(b.von||''))); ensureIds(); return m; }
+  e.mv.push(m); e.mv.sort((a,b)=>String(a.von||'').localeCompare(String(b.von||''))); ensureIds(); mvAufklappen(m.id); return m; }
 function _wxWechsle(e, alt, aus, ein, name, mehr){
   if(alt){ if(state.objekt.von&&aus<state.objekt.von) e.mv.splice(e.mv.indexOf(alt),1); else { alt.bis=aus; alt.laeuft=false; mvMonateNachziehen(alt); } }
   return _wxNeuesMv(e,Object.assign({mieter:name,von:ein,laeuft:true},mehr)); }
