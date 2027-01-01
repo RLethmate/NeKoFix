@@ -525,7 +525,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.229.0";
+const APP_VERSION="v-0.230.0";
 const BUILD_DATE="2027-01-01";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -1128,6 +1128,16 @@ function updateHistButtons(){
   if(r) r.disabled=!histCanRedo();
 }
 /* saveState, loadState, resetState, commit/scheduleSave: in core.js (US-33b). */
+/* Tausenderpunkte in allen Zahlenfeldern beim Tippen nachziehen (nkPunkteNachziehen). Läuft vor den Feld-Handlern (capture), damit sie den
+   richtigen Text lesen. Weil ein per Skript geänderter Wert das „change“ beim Verlassen unterdrücken kann, wird es notfalls nachgeholt. */
+(function(){
+  let vorher=null, offen=null; const zahlfeld=e=>e.target instanceof HTMLInputElement && e.target.inputMode==='decimal' && e.target.type==='text';
+  document.addEventListener('beforeinput', e=>{ vorher=zahlfeld(e)?{ el:e.target, text:e.target.value }:null; }, true);
+  document.addEventListener('input', e=>{ const v=vorher; vorher=null; if(!v || v.el!==e.target || !(/^delete/.test(e.inputType||'') || (e.inputType==='insertText' && /^\d$/.test(e.data||'')))) return;
+    const r=nkPunkteNachziehen(v.text, e.target.value, e.target.selectionStart); if(!r) return; e.target.value=r.text; e.target.setSelectionRange(r.pos, r.pos); offen=e.target; }, true);
+  document.addEventListener('change', e=>{ if(e.target===offen) offen=null; }, true);
+  document.addEventListener('blur', e=>{ if(e.target!==offen) return; offen=null; e.target.dispatchEvent(new Event('change',{bubbles:true})); }, true);
+})();
 document.addEventListener('input', commit);  /* Sicherheitsnetz für nicht über den Store laufende Eingaben */
 document.addEventListener('change', commit);
 window.addEventListener('beforeunload', function(e){ if(_resetInProgress || speicherSperre()) return; saveState(); if(!istGespeichert()){ e.preventDefault(); e.returnValue=''; } }); /* US-84: bei ungespeicherten Änderungen warnen (Arbeitsstand bleibt im Browser); _resetInProgress (core.js): resetState() lässt hier NICHT erneut den alten Stand zurückschreiben */
