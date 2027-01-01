@@ -51,7 +51,7 @@ function kostenSchluesselVorschlagUebernehmen(idx){ store.setKostenVorschlagFeld
 function verbrauchSumme(k){ return nkVerbrauchSumme(k, state.einheiten); }
 /* US-124: Nicht erfasste Verbräuche bleiben als leeres Feld sichtbar, eine eingetragene 0 zählt als Wert. */
 function verbrauchEingabe(val){ return /\d/.test(val) ? nkParseBetrag(val) : null; }
-function verbrauchFeldWert(k,x,einheit){ return nkVerbrauchErfasst(k,x) ? 'value="'+nkFmtZahl(k.verbrauch[x.id])+' '+esc(einheit)+'"' : 'value="" placeholder="fehlt"'; }
+function verbrauchFeldWert(k,x,einheit){ return nkVerbrauchErfasst(k,x) ? 'value="'+nkFmtFeld(k.verbrauch[x.id])+' '+esc(einheit)+'"' : 'value="" placeholder="fehlt"'; }
 function verbrauchHinweisHtml(k){ const l=nkVerbrauchLuecke(k, state.einheiten); return l ? '<div class="leer-hint" data-verbrauch-hinweis style="margin-top:6px;width:100%;">⚠ '+esc(l.text)+'</div>' : ''; }
 function updKostenVerbrauch(idx,einheitId,val){ store.setKostenVerbrauch(idx,einheitId, verbrauchEingabe(val)); renderKosten(); }
 const KOSTEN_KATALOG = [
@@ -242,7 +242,7 @@ function aufgabeOeffnen(id){
 function renderNavPlausi(){
   renderNavAufgaben();
   const box=document.getElementById('nav_plausi'); if(!box) return;
-  const r=nkPlausibilitaet(state);
+  const r=nkPlausibilitaet(state, nkFindVorjahr(objekte, aktivIdx));
   const fehler=r.punkte.filter(p=>p.level==='fehler').length;
   const warn=r.punkte.filter(p=>p.level==='warn').length;
   const kurz=r.bereit ? '✓ Versandfertig' : (fehler+' offene'+(fehler===1?'r Punkt':' Punkte'));
@@ -525,7 +525,7 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.230.0";
+const APP_VERSION="v-0.231.0";
 const BUILD_DATE="2027-01-01";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
@@ -1128,15 +1128,37 @@ function updateHistButtons(){
   if(r) r.disabled=!histCanRedo();
 }
 /* saveState, loadState, resetState, commit/scheduleSave: in core.js (US-33b). */
-/* Tausenderpunkte in allen Zahlenfeldern beim Tippen nachziehen (nkPunkteNachziehen). Läuft vor den Feld-Handlern (capture), damit sie den
-   richtigen Text lesen. Weil ein per Skript geänderter Wert das „change“ beim Verlassen unterdrücken kann, wird es notfalls nachgeholt. */
+/* US-194/195: Wächter für alle Zahlenfelder (type=text, inputmode=decimal). Läuft vor den Feld-Handlern (capture), deshalb kann kein Feld ihn
+   umgehen. 1. Tausenderpunkte rücken beim Tippen nach (nkPunkteNachziehen). 2. Nicht eindeutig Lesbares erreicht die Daten nie; beim
+   Verlassen kommt der alte Wert zurück, mit Hinweis. 3. Springt ein Wert etwa um das Tausendfache, wird nachgefragt.
+   Ein per Skript geänderter Wert kann das „change“ beim Verlassen unterdrücken, dann wird es nachgeholt. data-freitext nimmt ein Feld aus. */
+let _zahlHinweisTimer=0;
+function zahlHinweisZu(){ clearTimeout(_zahlHinweisTimer); document.getElementById('zahl_hinweis').hidden=true; }
+function zahlHinweis(el, text){ const h=document.getElementById('zahl_hinweis'), r=el.getBoundingClientRect(); h.textContent=text; h.hidden=false;
+  h.style.left=Math.max(8,Math.min(r.left,innerWidth-h.offsetWidth-8))+'px'; h.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-h.offsetHeight-8))+'px';
+  clearTimeout(_zahlHinweisTimer); _zahlHinweisTimer=setTimeout(zahlHinweisZu, 9000); }
 (function(){
-  let vorher=null, offen=null; const zahlfeld=e=>e.target instanceof HTMLInputElement && e.target.inputMode==='decimal' && e.target.type==='text';
-  document.addEventListener('beforeinput', e=>{ vorher=zahlfeld(e)?{ el:e.target, text:e.target.value }:null; }, true);
-  document.addEventListener('input', e=>{ const v=vorher; vorher=null; if(!v || v.el!==e.target || !(/^delete/.test(e.inputType||'') || (e.inputType==='insertText' && /^\d$/.test(e.data||'')))) return;
-    const r=nkPunkteNachziehen(v.text, e.target.value, e.target.selectionStart); if(!r) return; e.target.value=r.text; e.target.setSelectionRange(r.pos, r.pos); offen=e.target; }, true);
-  document.addEventListener('change', e=>{ if(e.target===offen) offen=null; }, true);
+  let vorher=null, offen=null, basis=null, frei=false;
+  const zahlfeld=el=>el instanceof HTMLInputElement && el.inputMode==='decimal' && el.type==='text' && !el.readOnly && !('freitext' in el.dataset);
+  const alt=el=>basis&&basis.el===el?basis:{ text:'', einheit:'', wert:0 };
+  const merke=el=>{ const einheit=el.value.replace(/^[\s\d.,+-]+/,''); basis={ el, text:el.value, einheit, wert:nkZahlLesen(el.value,einheit).wert }; };
+  const melde=(el,art)=>{ frei=true; try{ el.dispatchEvent(new Event(art,{bubbles:true})); }finally{ frei=false; } };
+  const zurueck=(el,b)=>{ el.value=b.text; melde(el,'input'); if(el.hasAttribute('oninput')&&el.hasAttribute('onchange')) melde(el,'change'); if(!el.isConnected&&RENDERERS[ui.current]) RENDERERS[ui.current](); };
+  document.addEventListener('focusin', e=>{ if(zahlfeld(e.target)) merke(e.target); }, true);
+  document.addEventListener('beforeinput', e=>{ vorher=zahlfeld(e.target)?{ el:e.target, text:e.target.value }:null; }, true);
+  document.addEventListener('input', e=>{ const v=vorher, el=e.target; vorher=null; if(frei || !zahlfeld(el)) return; zahlHinweisZu();
+    if(v && v.el===el && (/^delete/.test(e.inputType||'') || (e.inputType==='insertText' && /^\d$/.test(e.data||'')))){ const r=nkPunkteNachziehen(v.text, el.value, el.selectionStart); if(r){ el.value=r.text; el.setSelectionRange(r.pos, r.pos); offen=el; } }
+    if(!nkZahlLesen(el.value, alt(el).einheit).ok) e.stopPropagation(); }, true);
+  document.addEventListener('change', e=>{ const el=e.target; if(el===offen) offen=null; if(frei || !zahlfeld(el)) return;
+    const b=alt(el), r=nkZahlLesen(el.value, b.einheit), d=el.dataset, grenze=r.ok&&!r.leer&&((d.min&&r.wert<+d.min)||(d.max&&r.wert>+d.max));
+    if(!r.ok || grenze){ e.stopPropagation(); const text=el.value.trim(); zurueck(el,b);
+      zahlHinweis(el, (grenze?'„'+text+'“ liegt nicht zwischen '+d.min+' und '+d.max+'.':'„'+text+'“ ist keine eindeutige Zahl.')+(/\d/.test(b.text)?' Es bleibt bei „'+b.text.trim()+'“.':' Das Feld bleibt leer.')+(grenze?'':' Schreibe zum Beispiel 1.234,50.')); return; }
+    if(!r.leer && nkTausenderSprung(b.wert, r.wert)){ e.stopPropagation(); const neu=el.value.trim();
+      frageAuswahl('Stimmt dieser Wert?','Der Wert ändert sich etwa um das Tausendfache: von „'+b.text.trim()+'“ auf „'+neu+'“.',[{wert:'zurueck',text:'Nein, zurück zu '+b.text.trim(),haupt:true},{wert:'neu',text:'Ja, '+neu+' stimmt'}],'zurueck')
+        .then(w=>{ if(w==='neu') melde(el,'change'); else zurueck(el,b); renderNavPlausi(); }); return; }
+    merke(el); }, true);
   document.addEventListener('blur', e=>{ if(e.target!==offen) return; offen=null; e.target.dispatchEvent(new Event('change',{bubbles:true})); }, true);
+  ['wheel','touchmove'].forEach(n=>document.addEventListener(n, zahlHinweisZu, { capture:true, passive:true })); /* nur eigenes Scrollen: Springt die Seite beim Feldwechsel, soll der Hinweis lesbar bleiben */
 })();
 document.addEventListener('input', commit);  /* Sicherheitsnetz für nicht über den Store laufende Eingaben */
 document.addEventListener('change', commit);

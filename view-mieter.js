@@ -37,20 +37,20 @@ function renderEinheiten(){
     const flaecheVorschlag = !!(e.vorschlag && e.vorschlag.flaeche);
     const flaecheInp = vjOn
       ? vjFeld(vjE && vjE.flaeche!=null ? nkFmtZahl(vjE.flaeche)+' m²' : null)
-      : '<span class="feld-wrap'+(flaecheVorschlag?' unbestaetigt':'')+'" id="einh-flaeche-wrap-'+ei+'"><input class="short" type="text" inputmode="decimal" value="'+nkFmtZahl(e.flaeche)+' m²" oninput="updEinheit('+ei+',\'flaeche\',this.value)" onblur="this.value=nkFmtZahl(nkParseBetrag(this.value))+\' m²\'">'+(flaecheVorschlag?'<button type="button" class="vorschlag-tri" title="Fläche aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="einheitFlaecheVorschlagUebernehmen('+ei+')"></button>':'')+'</span>';
+      : '<span class="feld-wrap'+(flaecheVorschlag?' unbestaetigt':'')+'" id="einh-flaeche-wrap-'+ei+'"><input class="short" type="text" inputmode="decimal" value="'+nkFmtFeld(e.flaeche)+' m²" oninput="updEinheit('+ei+',\'flaeche\',this.value)" onblur="this.value=nkFmtFeld(nkParseBetrag(this.value))+\' m²\'">'+(flaecheVorschlag?'<button type="button" class="vorschlag-tri" title="Fläche aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="einheitFlaecheVorschlagUebernehmen('+ei+')"></button>':'')+'</span>';
     const personenInp = vjOn
       ? vjFeld(vjE && vjE.personen!=null ? vjE.personen : null)
-      : '<input class="short" type="number" value="'+e.personen+'" oninput="updEinheit('+ei+',\'personen\',this.value)">';
+      : '<input class="short" type="number" value="'+e.personen+'" oninput="updEinheit('+ei+',\'personen\',+this.value)">';
     /* Ralf-Vorgabe 2026-07-10: Anzahl Rauchwarnmelder je Einheit – Basis für die daraus abgeleiteten
        Termine (jährliche Wartung durch die Mieter, Austausch alle 10 Jahre) im Reiter "Termine &
        Wartung" (nkRwmTermine). Ohne Anzahl entsteht dort kein Termin. */
     const rwmInp = vjOn
       ? vjFeld(vjE && vjE.rwmAnzahl!=null ? vjE.rwmAnzahl : null)
-      : '<input class="short" type="number" min="0" step="1" value="'+(+e.rwmAnzahl||0)+'" oninput="updEinheit('+ei+',\'rwmAnzahl\',this.value)">';
+      : '<input class="short" type="number" min="0" step="1" value="'+(+e.rwmAnzahl||0)+'" oninput="updEinheit('+ei+',\'rwmAnzahl\',+this.value)">';
     /* US-96: unbeheizte Fläche (z. B. Terrasse) – wird bei den Heiz-Grundkosten von der Fläche abgezogen. */
     const unbeheiztInp = vjOn
       ? vjFeld(vjE && vjE.unbeheizt!=null ? nkFmtZahl(vjE.unbeheizt)+' m²' : null)
-      : '<input class="short" type="text" inputmode="decimal" value="'+nkFmtZahl(e.unbeheizt||0)+' m²" oninput="updEinheit('+ei+',\'unbeheizt\',this.value)" onblur="this.value=nkFmtZahl(nkParseBetrag(this.value))+\' m²\'">';
+      : '<input class="short" type="text" inputmode="decimal" value="'+nkFmtFeld(e.unbeheizt||0)+' m²" oninput="updEinheit('+ei+',\'unbeheizt\',this.value)" onblur="this.value=nkFmtFeld(nkParseBetrag(this.value))+\' m²\'">';
     /* Ralf-Feedback 2026-07-06: Beschriftung über statt neben dem Feld (wie überall sonst, .hf statt
        .unit-f) – die inline-Labels ließen die Zeile zu breit werden, das "×" brach dadurch schlecht
        um und machte die Karte höher als nötig. */
@@ -229,7 +229,7 @@ function mvZeilen(e, ei){
               ? mvf('Grundmiete'+abText(stufen[0].ab),'<input type="text" class="ro" readonly tabindex="-1" id="miete-'+ei+'-'+mi+'" value="'+nkFmtBetrag(stufen[0].betrag)+' €">','c0 / aux1')
               : mvf('Grundmiete'+abText(stufen[0].ab),'<input type="text" id="miete-'+ei+'-'+mi+'" title="Kaltmiete ohne Nebenkosten und Stellplatz, wie sie im Abrechnungszeitraum galt" inputmode="decimal" value="'+nkFmtBetrag(m.grundmiete||0)+' €" oninput="updVertrag('+ei+','+mi+',\'grundmiete\',this.value,1)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">','c0 / aux1'))+
             opPlus+
-            mvf('Stellplätze','<input type="number" min="0" value="'+(m.stellAnzahl||0)+'" oninput="updVertrag('+ei+','+mi+',\'stellAnzahl\',this.value,1)">','c2')+
+            mvf('Stellplätze','<input type="number" min="0" value="'+(m.stellAnzahl||0)+'" oninput="updVertrag('+ei+','+mi+',\'stellAnzahl\',+this.value,1)">','c2')+
             opTimes+
             mvf('Preis je Stellplatz','<input type="text" inputmode="decimal" value="'+nkFmtBetrag(m.stellPreis||0)+' €" oninput="updVertrag('+ei+','+mi+',\'stellPreis\',this.value,1)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">','c3')+
             opEq+
@@ -347,7 +347,7 @@ document.getElementById('z_frist').addEventListener('input',e=>{store.setZahlung
   const dk=document.getElementById('co2_denkmal');
   if(dk) dk.addEventListener('change',e=>{ store.setObjektFeld('co2Denkmal', e.target.checked); renderCo2Settings(); });
   const ov=document.getElementById('co2_override');
-  if(ov) ov.addEventListener('input',e=>{ const v=e.target.value; store.setObjektFeld('co2ProzentOverride', v===''?'':nkParseBetrag(v)); renderCo2Settings(); });
+  if(ov) ov.addEventListener('input',e=>{ const v=e.target.value; store.setObjektFeld('co2ProzentOverride', nkZahlLesen(v,'%').leer?'':nkParseBetrag(v)); renderCo2Settings(); });
 })();
 
 /* Store (Zustandsmutationen) ausgelagert nach core.js (US-33b/US-34). */
@@ -859,7 +859,7 @@ function indexBlock(m,ei,mi){
     h+='<div class="heiz-felder">'+
       hfFeld('Beginn / Einzug','<input type="date" value="'+(m.idxEinzug||'')+'" onchange="store.setMvFeld('+ei+','+mi+',\'idxEinzug\',this.value)" onblur="renderEinheiten()">')+
       hfFeld('Miete bei Einzug','<input type="text" inputmode="decimal" value="'+nkFmtBetrag(m.idxAusgangsmiete||0)+' €" onchange="updIdxNum('+ei+','+mi+',\'idxAusgangsmiete\',this.value)">')+
-      hfFeld('Anpassungsintervall','<input type="number" min="1" step="1" value="'+(m.idxFrequenz||1)+'" onchange="updIdxNum('+ei+','+mi+',\'idxFrequenz\',this.value)">')+
+      hfFeld('Anpassungsintervall','<input type="number" min="1" step="1" value="'+(m.idxFrequenz||1)+'" onchange="updIdxNum('+ei+','+mi+',\'idxFrequenz\',+this.value)">')+
     '</div>';
     if(!nkIndexFrequenzGueltig(m.idxFrequenz||1)) h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Frequenz muss eine ganze Zahl ab 1 Jahr sein (§ 557b).</div>';
     h+='<div class="mh-aktuell">Aktuell gültige Miete: <b>'+eur(basis)+'</b></div>';
@@ -904,7 +904,7 @@ function indexBlock(m,ei,mi){
       hfFeld('Enddatum','<input type="date" value="'+(m.stafEnde||'')+'" onchange="updStafDatum('+ei+','+mi+',\'stafEnde\',this.value)" onblur="renderEinheiten()">')+
       hfFeld('Miete bei Beginn','<input type="text" inputmode="decimal" value="'+nkFmtBetrag(m.stafAusgangsmiete||0)+' €" onchange="updStaf('+ei+','+mi+',\'stafAusgangsmiete\',this.value)">')+
       hfFeld('Erhöhung je Staffel','<input type="text" inputmode="decimal" value="'+((+m.stafBetrag||0)?nkFmtBetrag(m.stafBetrag)+' €':'')+'" placeholder="z. B. 25,00 €" onchange="updStaf('+ei+','+mi+',\'stafBetrag\',this.value)">')+
-      hfFeld('Anpassung alle … Jahre','<input type="number" min="1" step="1" value="'+(m.stafFrequenz||1)+'" onchange="updStaf('+ei+','+mi+',\'stafFrequenz\',this.value)">')+
+      hfFeld('Anpassung alle … Jahre','<input type="number" min="1" step="1" value="'+(m.stafFrequenz||1)+'" onchange="updStaf('+ei+','+mi+',\'stafFrequenz\',+this.value)">')+
     '</div>';
     if(!m.stafEnde) h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Bitte ein Enddatum der Staffelvereinbarung angeben – ohne Enddatum wird die Miete NICHT automatisch auf die fällige Stufe angehoben.</div>';
     if(!nkIndexFrequenzGueltig(m.stafFrequenz||1)) h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Frequenz muss eine ganze Zahl ab 1 Jahr sein (§ 557a).</div>';

@@ -67,8 +67,8 @@ function heizKarte(k,idx){
      (Vorauszahlungen/Kontrolle) an anderer Stelle der App bereits üblich. */
   const op = (sym)=>'<span class="hf-op">'+sym+'</span>';
   /* Ralf-Feedback 2026-07-06 ("durch die Lappen gegangen"): Einheit auch hier im Wert statt nur im Label. */
-  const verbrauchFeld = hf(fi.verbrauch, '<input type="text" inputmode="decimal" value="'+nkFmtZahl(k.menge||0)+' '+fi.verbrauchEinheit+'" onchange="updHeiz('+idx+',\'menge\',this.value)">', 'Optional – nur für die Kennzahl Ø €/kWh (Energieträger-/Heizungsvergleich), keine Rechengrundlage.', 'hf-2u');
-  const heizwertFeld = fi.show ? hf(fi.label, '<input type="text" inputmode="decimal" value="'+nkFmtZahl(k.heizwert||0)+' '+fi.heizwertEinheit+'" onchange="updHeiz('+idx+',\'heizwert\',this.value)">', fi.tip, 'hf-2u') : '';
+  const verbrauchFeld = hf(fi.verbrauch, '<input type="text" inputmode="decimal" value="'+nkFmtFeld(k.menge||0)+' '+fi.verbrauchEinheit+'" onchange="updHeiz('+idx+',\'menge\',this.value)">', 'Optional – nur für die Kennzahl Ø €/kWh (Energieträger-/Heizungsvergleich), keine Rechengrundlage.', 'hf-2u');
+  const heizwertFeld = fi.show ? hf(fi.label, '<input type="text" inputmode="decimal" value="'+nkFmtFeld(k.heizwert||0)+' '+fi.heizwertEinheit+'" onchange="updHeiz('+idx+',\'heizwert\',this.value)">', fi.tip, 'hf-2u') : '';
   const waermemengeFeld = hf('Wärmemenge', ro(nkFmtBetrag(kwh)+' '+fi.kwhLabel), null, 'hf-2u');
   /* Nenner der Mittelwert-Gleichung: bei Faktor-Energiearten (Heizöl/Flüssiggas/Pellets/Erdgas m³/
      Wärmepumpe) ist das die umgerechnete Wärmemenge (kWh), nicht der roh eingetragene Verbrauch
@@ -103,7 +103,7 @@ function heizKarte(k,idx){
     op('=')+
     hf('Mittelwert (Ø €/kWh)', ro(eurKwh!=null ? nkFmtBetrag(eurKwh)+' €/kWh' : '– €/kWh'), 'Mittlerer Energiepreis – nur Kennzahl zum Vergleich (z. B. vor/nach Heizungswechsel).', 'hf-2u');
   const grundVerbrauchZeile =
-    hf('Grundkosten', '<input type="text" inputmode="decimal" value="'+nkFmtZahl(grund)+' %" onchange="updHeizGrund('+idx+',this.value)">', 'Grundkosten nach (beheizter) Fläche, Rest nach erfasstem Verbrauch (§ 7/§ 8 HeizkostenV). Zulässig: 30–50 % Grund (= 50–70 % Verbrauch).', 'hf-1u')+
+    hf('Grundkosten', '<input type="text" inputmode="decimal" value="'+nkFmtFeld(grund)+' %" onchange="updHeizGrund('+idx+',this.value)">', 'Grundkosten nach (beheizter) Fläche, Rest nach erfasstem Verbrauch (§ 7/§ 8 HeizkostenV). Zulässig: 30–50 % Grund (= 50–70 % Verbrauch).', 'hf-1u')+
     hf('Verbrauch', ro(nkFmtZahl(verbr)+' %'), null, 'hf-1u');
   /* US-121 (Nachbesserung): Grundkosten %/Verbrauch % sind das Breitenmaß für alles, was
      inhaltlich darunter/danach kommt (CO2-Felder, Verbrauch je Einheit, Zeitraum) – hf-1u statt
@@ -113,7 +113,7 @@ function heizKarte(k,idx){
      nicht bestätigt ist (ein gemeinsames Flag für beide Felder, da techem.js sie zusammen setzt). */
   const co2Vorschlag = !!(k.vorschlag && k.vorschlag.co2);
   const co2Tri = (feldId)=> co2Vorschlag ? '<button type="button" class="vorschlag-tri" title="CO2-Wert aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="heizCo2VorschlagUebernehmen('+idx+')"></button>' : '';
-  const co2Felder = ea.fossil ? hf('CO₂-Emissionen', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kg-wrap-'+idx+'"><input type="text" inputmode="decimal" '+(k.co2Kg==null?'value="" placeholder="fehlt"':'value="'+nkFmtZahl(k.co2Kg)+' kg"')+' onchange="updHeizNum('+idx+',\'co2Kg\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u')+hf('CO₂-Kosten', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kosten-wrap-'+idx+'"><input type="text" inputmode="decimal" '+(k.co2Kosten==null?'value="" placeholder="fehlt"':'value="'+nkFmtBetrag(k.co2Kosten)+' €"')+' onchange="updHeizNum('+idx+',\'co2Kosten\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u') : '';
+  const co2Felder = ea.fossil ? hf('CO₂-Emissionen', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kg-wrap-'+idx+'"><input type="text" inputmode="decimal" '+(k.co2Kg==null?'value="" placeholder="fehlt"':'value="'+nkFmtFeld(k.co2Kg)+' kg"')+' onchange="updHeizNum('+idx+',\'co2Kg\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u')+hf('CO₂-Kosten', '<span class="feld-wrap'+(co2Vorschlag?' unbestaetigt':'')+'" id="heiz-co2kosten-wrap-'+idx+'"><input type="text" inputmode="decimal" '+(k.co2Kosten==null?'value="" placeholder="fehlt"':'value="'+nkFmtBetrag(k.co2Kosten)+' €"')+' onchange="updHeizNum('+idx+',\'co2Kosten\',this.value)">'+co2Tri()+'</span>', 'CO2KostAufG: von der Brennstoffrechnung übernehmen.', 'hf-1u') : '';
   /* Ralf-Feedback 2026-07-06: dieselbe Einheit wie die Summe (Zeile darunter) auch je Einheit im Feld. */
   const vbEinheitenFelder = state.einheiten.filter(x=>nkTeilnahme(x,k)).map(x=>hf(esc(x.name), '<input type="text" inputmode="decimal" '+verbrauchFeldWert(k,x,k.einheit||'kWh')+' onchange="updHeizVerbrauch('+idx+','+x.id+',this.value)">', null, 'hf-1u'));
   const vbFelder = vbEinheitenFelder.join(op('+'))+op('=')+hf('Erfasst', ro(nkFmtBetrag(vsum)+' '+esc(k.einheit||'kWh')), 'Summe der oben je Einheit erfassten Verbräuche – zeigt, wie viele Einheiten schon importiert/erfasst sind.', 'hf-1u');
@@ -124,7 +124,7 @@ function heizKarte(k,idx){
   const gvVorschlag = !!(k.vorschlag && k.vorschlag.gesamtmenge);
   const gesamtmengeFeld = hf('Gesamtmenge (Liegenschaft)',
     '<span class="feld-wrap'+(gvVorschlag?' unbestaetigt':'')+'" id="heiz-gesamt-wrap-'+idx+'">'+
-      '<input type="text" inputmode="decimal" value="'+nkFmtZahl(k.gesamtmenge||0)+' '+esc(k.einheit||'kWh')+'" onchange="updHeizGesamtmenge('+idx+',this.value)">'+
+      '<input type="text" inputmode="decimal" value="'+nkFmtFeld(k.gesamtmenge||0)+' '+esc(k.einheit||'kWh')+'" onchange="updHeizGesamtmenge('+idx+',this.value)">'+
       (gvVorschlag?'<button type="button" class="vorschlag-tri" title="Gesamtmenge aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="heizGesamtmengeVorschlagUebernehmen('+idx+')"></button>':'')+
     '</span>',
     'Gesamtmenge der Liegenschaft laut Techem-Abrechnung – Grundlage für den Verteilerschlüssel, auch bevor alle Einheiten importiert sind. Ohne Import: leer lassen, dann gilt die Summe der erfassten Einzelverbräuche.', 'hf-1u');
@@ -228,7 +228,7 @@ function co2GebaeudeText(){
   const o=state.objekt||{};
   const spez=nkSpezCo2(kg, fl), stufe=nkCo2Stufe(spez), stufenP=nkCo2StufeProzent(spez);
   const ovGesetzt=(o.co2ProzentOverride!=null && o.co2ProzentOverride!=='');
-  const wohnBasis=ovGesetzt? (+o.co2ProzentOverride||0) : stufenP;
+  const wohnBasis=ovGesetzt? Math.min(100,Math.max(0,+o.co2ProzentOverride||0)) : stufenP;
   const pct=n=>String(Math.round((+n||0)*100)/100);
   let t='spez. Ausstoß '+nkFmtBetrag(spez)+' kg/m²·a → Stufe '+stufe+' von 10. '+
         'Vermieteranteil Wohnen '+pct(o.co2Denkmal?wohnBasis/2:wohnBasis)+' %'+(ovGesetzt?' (manuell)':'')+'.';
@@ -241,7 +241,7 @@ function co2GebaeudeText(){
 function renderCo2Settings(){
   const o=state.objekt||{};
   const dk=document.getElementById('co2_denkmal'); if(dk) dk.checked=!!o.co2Denkmal;
-  const ov=document.getElementById('co2_override'); if(ov && document.activeElement!==ov) ov.value=(o.co2ProzentOverride!=null?o.co2ProzentOverride:'');
+  const ov=document.getElementById('co2_override'); if(ov && document.activeElement!==ov) ov.value=(o.co2ProzentOverride==null||o.co2ProzentOverride==='')?'':nkFmtFeld(o.co2ProzentOverride)+' %';
   const info=document.getElementById('co2_settings_info');
   if(info){ const t=co2GebaeudeText(); info.textContent = t ? ('CO2KostAufG: '+t) : 'Noch keine fossilen CO2-Kosten erfasst – sobald CO2-Menge (kg) und CO2-Kosten (€) in einem fossilen Heizblock stehen, wird hier die Stufe ermittelt.'; }
 }

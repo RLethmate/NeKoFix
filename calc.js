@@ -12,6 +12,7 @@ function nkFmtBetrag(n) {
   return (Number(n) || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function nkParseBetrag(s) {
+  if (typeof s === "number") return isFinite(s) ? s : 0; /* US-195: 12.345 als Zahl ist kein Text mit Tausenderpunkt */
   /* US-171: Komma ist Dezimalzeichen. Ein einzelner Punkt ist nur dann eines, wenn dahinter nicht genau drei
      Ziffern stehen ("1234.56"); "12.345" bleibt zwölftausend (so schreibt es nkFmtZahl). Stehen Punkt und Komma
      im Text, trennt das letzte Zeichen die Nachkommastellen. Minus auch nachgestellt ("600,00-"). */
@@ -30,6 +31,31 @@ function nkParseBetrag(s) {
    auch diese Werte korrekt (generischer de-DE-Zahlenparser, kein Geld-spezifisches Verhalten). */
 function nkFmtZahl(n) {
   return (Number(n) || 0).toLocaleString("de-DE", { maximumFractionDigits: 2 });
+}
+/* US-195: Anzeige in bearbeitbaren Mengenfeldern. Wie nkFmtZahl, aber ohne Verlust von Nachkommastellen beim Wiedereinlesen. */
+function nkFmtFeld(n) { return (Number(n) || 0).toLocaleString("de-DE", { maximumFractionDigits: 6 }); }
+/* US-195: Eingabe streng lesen. {ok, leer, wert}: ok=false heißt nicht eindeutig lesbar, dann darf nichts gespeichert werden. leer = keine
+   Ziffern, höchstens die Einheit des Felds. Lässt nur vollständige Schreibweisen zu, den Wert liefert nkParseBetrag. Reine Funktion. */
+function nkZahlLesen(text, einheit) {
+  const eng = x => String(x == null ? "" : x).replace(/[\s\u00a0\u202f]/g, ""), ohneEuro = x => eng(x).replace(/€|EUR/gi, "");
+  const roh = String(text == null ? "" : text).trim(), ende = /\/?[\p{L}%°²³][\p{L}%°²³\/.]*$/u, voll = ohneEuro(roh).replace(/[\u2212\u2013]/g, "-");
+  const t = voll.replace(ende, ""), rest = voll.slice(t.length);
+  if (t === "") return { ok: rest === "" || rest === ohneEuro(einheit), leer: true, wert: 0 };
+  const z = t.replace(/,-+$/, "").replace(/^[-+]/, "").replace(/-$/, ""), luecke = /\d[\s\u00a0\u202f]+\d/.test(roh) && !/^[^\d]*\d{1,3}([\s\u00a0\u202f]\d{3})+(?!\d)/.test(roh);
+  const ok = !luecke && !/^\d{4,}\.\d{3}$/.test(z) && [/^\d+$/, /^(\d+,\d*|,\d+)$/, /^\d{1,3}(\.\d{3})+(,\d*)?$/, /^(\d+\.\d*|\.\d+)$/, /^\d{1,3}(,\d{3})+\.\d+$/, /^\d{1,3}(,\d{3}){2,}$/].some(m => m.test(z));
+  return { ok, leer: false, wert: ok ? nkParseBetrag(t) : 0 };
+}
+/* US-195: Unterscheiden sich zwei Werte etwa um das Tausendfache? Typisch für einen falsch gelesenen Punkt. Reine Funktion. */
+function nkTausenderSprung(a, b) { const x = Math.abs(+a || 0), y = Math.abs(+b || 0), q = x && y ? Math.max(x, y) / Math.min(x, y) : 1; return q >= 500 && q <= 2000; }
+/* US-195: Werte, die etwa um das Tausendfache vom Vorjahr abweichen. Rückgabe: Hinweistexte. Reine Funktion. */
+function nkTausenderVerdacht(s, vj) {
+  const out = [], K = (s && s.kosten) || [], V = (vj && vj.kosten) || [], E = (s && s.einheiten) || [], VE = (vj && vj.einheiten) || [], gleich = (a, b) => !!nkNormName(a) && nkNormName(a) === nkNormName(b);
+  const pruefe = (wo, was, neu, alt) => { if (nkTausenderSprung(neu, alt)) out.push("„" + wo + "“: " + was + " " + nkFmtZahl(neu) + ", im Vorjahr " + nkFmtZahl(alt) + ". Das ist etwa das Tausendfache Unterschied. Bitte prüfen, ob ein Punkt falsch gelesen wurde."); };
+  E.forEach(e => { const v = VE.find(x => gleich(x.name, e.name)); if (v) pruefe(e.name, "Fläche", e.flaeche, v.flaeche); });
+  K.forEach(k => { const v = V.find(x => gleich(x.bez, k.bez)); if (!v) return;
+    [["betrag", "Betrag"], ["menge", "Verbrauch"], ["gesamtmenge", "Gesamtmenge"], ["co2Kg", "CO₂-Emissionen"], ["co2Kosten", "CO₂-Kosten"], ["arbeitskosten", "Arbeitskosten"]].forEach(f => pruefe(k.bez, f[1], k[f[0]], v[f[0]]));
+    E.forEach(e => { const x = VE.find(y => gleich(y.name, e.name)); if (x) pruefe(k.bez, "Verbrauch " + e.name, (k.verbrauch || {})[e.id], (v.verbrauch || {})[x.id]); }); });
+  return out;
 }
 /* Tausenderpunkte beim Tippen nachziehen: Wird in "20.000 kWh" eine Ziffer gelöscht, entstünde "20.00", gelesen als 20 statt 2.000.
    alt/neu = Feldinhalt vor und nach dem Tastendruck, pos = Schreibmarke danach. Greift nur, wenn alt richtig gesetzte Tausenderpunkte
@@ -157,7 +183,7 @@ function nkCo2StufeProzent(spez) {
    override (falls gesetzt) ersetzt den Stufenwert (nur Wohnen); denkmal → Ergebnis halbiert. */
 function nkCo2Vermieterprozent(spez, opts) {
   const o = opts || {};
-  let p = (o.override != null && o.override !== "") ? (+o.override || 0) : nkCo2StufeProzent(spez);
+  let p = (o.override != null && o.override !== "") ? Math.min(100, Math.max(0, +o.override || 0)) : nkCo2StufeProzent(spez);
   if (o.gewerblich) p = 50;
   if (o.denkmal) p = p / 2;
   return p;
@@ -1146,7 +1172,7 @@ function nkAufgabenErgaenzen(liste, neue) {
   const ids = new Set((neue || []).map(a => a.id));
   return (liste || []).filter(a => !ids.has(a.id)).concat(neue || []);
 }
-function nkPlausibilitaet(s) {
+function nkPlausibilitaet(s, vorjahr) {
   const punkte = [];
   const E = s.einheiten || [], K = s.kosten || [], Z = s.zahlung || {}, O = s.objekt || {};
   if (nkTageInklusive(O.von, O.bis) > 0) punkte.push({ level: "ok", text: "Abrechnungszeitraum gültig." });
@@ -1192,6 +1218,7 @@ function nkPlausibilitaet(s) {
   nkVerbrauchAusreisser(E, K).forEach(a => {
     punkte.push({ level: "warn", text: "Einheit „" + a.einheit + "“: auffällig niedriger Verbrauch bei „" + a.kostenart + "“ (" + a.perQm + " je m² gegenüber Median " + a.median + "). Bitte Zähler/Erfassung prüfen." });
   });
+  nkTausenderVerdacht(s, vorjahr).forEach(text => punkte.push({ level: "warn", text })); // US-195
   const aufg = nkAufgaben(s).filter(a => !a.erledigt).length; // US-149: Hinweis, sperrt den Versand nicht
   if (aufg) punkte.push({ level: "warn", text: aufg + (aufg === 1 ? " Aufgabe" : " Aufgaben") + " noch offen (siehe „Aufgaben“ in der Seitenleiste)." });
   return { bereit: !punkte.some(p => p.level === "fehler"), punkte };
@@ -4158,7 +4185,7 @@ if (typeof module !== "undefined" && module.exports) {
     NK_LEERSTAND_EPS,
     nkFmtBetrag,
     nkParseBetrag,
-    nkFmtZahl, nkPunkteNachziehen,
+    nkFmtZahl, nkFmtFeld, nkZahlLesen, nkTausenderSprung, nkTausenderVerdacht, nkPunkteNachziehen,
     nkFmtIban,
     nkSplitAdresse,
     nkJoinAdresse,
