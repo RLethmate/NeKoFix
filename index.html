@@ -641,6 +641,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   /* US-199: Mietentwicklung, feste Liste */
   .me-liste{border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:var(--fs-s);}
   .me-zeile{display:grid;grid-template-columns:84px 250px minmax(170px,1fr) auto;gap:12px;align-items:center;padding:7px 10px;border-top:1px solid var(--line);}
+  .me-zeile.verlauf{grid-template-columns:170px 250px minmax(120px,1fr) auto;} .me-zeile.verlauf input{width:110px;} .me-zeile.verlauf input.anzahl{width:64px;} .me-zeile.verlauf .row-del{width:auto;flex:none;} .ab-wahl select{width:auto;}
   .me-zeile:first-child{border-top:none;}
   .me-zeile.jetzt{background:var(--soft);}
   .me-rechts{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;}
@@ -1329,14 +1330,14 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   <!-- Step 2: Mieter & Vorauszahlung -->
   <section class="panel" data-step="1">
     <h1>Vorauszahlungen (Soll)<span id="vjt_voraus" class="vj-titel"></span></h1>
-    <p class="sub">Monatliches Soll je Mieter: Grundmiete und Stellplätze stammen aus dem Vertrag, die NK-Vorauszahlung (Nebenkosten) erfasst du hier. Am Ende mit dem Anteil saldiert.</p>
+    <p class="sub">Monatliches Soll je Mieter: Grundmiete und Stellplätze stammen aus dem Vertrag, die NK-Vorauszahlung (Nebenkosten) erfasst du hier oder dort. Am Ende mit dem Anteil saldiert.</p>
     <details class="rechts-info"><summary>ⓘ Rechtlicher Hinweis</summary><div><p>Soll-Basis: Saldiert wird mit den <b>vereinbarten</b> Vorauszahlungen. Tatsächliche Zahlungseingänge und Rückstände führst du getrennt im Reiter „Zahlungseingänge (Ist)".</p><p>Recht (§ 556 BGB): Die Saldierung der Vorauszahlungen ist eine formelle Pflichtangabe der Abrechnung.</p></div></details>
     <div id="voraus_hinweis"></div>
     <table id="tbl_voraus">
       <thead id="voraus_head"></thead>
       <tbody></tbody>
     </table>
-    <p class="hint">Grundmiete, Anzahl Stellplätze und Stellplatzpreis stammen aus dem Reiter „Mieter &amp; Vertrag". Gesamt = Grundmiete + Anzahl × Stellplatz + Nebenkosten (monatlich).</p>
+    <p class="hint">Grundmiete und Stellplätze stammen aus dem Reiter „Mieter &amp; Vertrag“. Gesamt = Grundmiete + Stellplätze + Nebenkosten (monatlich).</p>
   </section>
 
   <!-- Step 3: Kosten -->

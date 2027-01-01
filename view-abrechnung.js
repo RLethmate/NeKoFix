@@ -459,7 +459,7 @@ function renderZahlungen(){
       /* US-97: Differenz zum Soll – bei Unterzahlung rot („offener Betrag"), bei Überzahlung blau. */
       const diffBetrag=Math.round((soll-erhalten)*100)/100; /* >0 offen, <0 Überzahlung */
       /* US-77: Zusammensetzung des Solls als Tooltip (im jeweiligen Monat gültige Werte). */
-      const teile=nkSollTeile(nkMieteAm(m, k+'-01'), nkMonatNK(m, k), m.stellAnzahl, m.stellPreis);
+      const teile=nkSollTeile(nkMieteAm(m, k+'-01'), nkMonatNK(m, k), nkStellAm(m, k));
       const sollTitle=teile.length? eur(soll)+' = '+teile.map(t=>eur(t.betrag)+' '+t.label).join(' + ') : '';
       const geprueft=(st==='bezahlt'||st==='ueberzahlt');
       const diffHtml = zu ? '' : st==='teilweise'
@@ -490,7 +490,7 @@ function renderZahlungen(){
       '<div class="unit-card">'+
         '<div class="unit-head"><b>'+esc(m.mieter)+'</b> <span class="pill">'+esc(e.name)+'</span></div>'+
         '<div class="hint" style="margin:2px 0 6px;">Soll je Monat aus der jeweils gültigen Miete; „erhalten" frei erfassbar (auch Teilzahlungen). Voll bezahlte Monate frieren ihr Soll ein.</div>'+zahlZuHtml(m,ei,mi)+mietstandHtml(m)+sonderHinweisHtml(m,ei,mi)+
-        (danach?(nkMvImZeitraum(m,state.objekt)?abschnitt('Im Abrechnungszeitraum '+objektZeitraum(snapshot()),teil(false)):'')+abschnitt('Seitdem, bis heute',teil(true)):'<div class="zahl-monate">'+(rows||'<span class="hint">'+(ui.zahlBisAktuell?(m.zahlZu?'Bis zum aktuellen Monat nichts offen.':'Bis zum aktuellen Monat alles beglichen.'):'keine aktiven Monate im Zeitraum')+'</span>')+'</div>')+sonderHtml(m,ei,mi)+
+        (danach?(nkMvImZeitraum(m,state.objekt)?abschnitt('Im Abrechnungszeitraum '+objektZeitraum(snapshot()),teil(false)):'')+abschnitt('Seitdem, bis heute <button type="button" class="linklike" onclick="mieterOeffnen('+ei+','+mi+')" title="Miete, Nebenkosten und Stellplätze mit Monat eintragen">Betrag hat sich geändert …</button>',teil(true)):'<div class="zahl-monate">'+(rows||'<span class="hint">'+(ui.zahlBisAktuell?(m.zahlZu?'Bis zum aktuellen Monat nichts offen.':'Bis zum aktuellen Monat alles beglichen.'):'keine aktiven Monate im Zeitraum')+'</span>')+'</div>')+sonderHtml(m,ei,mi)+
         (ui.zahlBisAktuell?'':'<div class="leer-hint" style="margin-top:8px;">'+summary+'</div>')+
         (hatTeil? '<div class="legal" style="margin-top:6px;">Bei Teilzahlung wird – sofern der Mieter nichts anderes bestimmt – die NK-Vorauszahlung vorrangig vor der Kaltmiete getilgt (§ 366 Abs. 2 BGB; BGH, 21.03.2018, VIII ZR 84/17). Der offene Rest ist daher i. d. R. ein Kaltmieten-Rückstand.</div>' : '')+
       '</div>');
@@ -502,7 +502,7 @@ function updErhalten(ei,mi,key,val){
   const mv0=store.mv(ei,mi); if(mv0.erhaltenVorschlag&&mv0.erhaltenVorschlag[key]) store.setErhaltenVorschlag(ei,mi,key,false); /* manuelle Eingabe bestätigt einen offenen CSV-Vorschlag zugleich (Kano/blaue Ecke) */
   const m=store.mv(ei,mi); const snap=m.sollSnap||{};
   if(!(key in snap)){ /* Soll einfrieren, sobald der Monat voll beglichen ist (bezahlt oder überzahlt) */
-    const soll=nkSollMonat(nkMieteAm(m, key+'-01'), nkMonatNK(m, key), m.stellAnzahl, m.stellPreis);
+    const soll=nkSollLive(m, key);
     if(betrag+0.005>=soll && soll>0) store.setSollSnap(ei,mi,key, soll);
   }
   renderZahlungen();

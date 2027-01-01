@@ -12,14 +12,14 @@ const state = {
   objekt: { addr:"Universitätsstraße 14, 50939 Köln", von:"2025-01-01", bis:"2025-12-31", co2Denkmal:false, co2ProzentOverride:"" },
   einheiten: [
     { id:1, name:"EG links", flaeche:70, personen:2, mv:[
-      { mieter:"Mieter 1", von:"2025-01-01", bis:"2025-12-31", vmonat:150, vmonate:12, vjahr:1800, einmal:0, voraus:1800, grundmiete:800, stellAnzahl:1, stellPreis:40, bezahlt:{}, vertragGrundmiete:760, vertragNK:140, letzteAnpassung:"2025-09-01", naechsteAnpassung:"2026-09-01", chronik:[{datum:"2025-09-01",text:"Indexmiete +5 % (Grundmiete 760 → 800 €)"}] }
+      { mieter:"Mieter 1", von:"2025-01-01", bis:"2025-12-31", vmonat:150, vmonate:12, vjahr:1800, einmal:0, voraus:1800, grundmiete:800, stellAnzahl:1, stellGesamt:40, bezahlt:{}, vertragGrundmiete:760, vertragNK:140, letzteAnpassung:"2025-09-01", naechsteAnpassung:"2026-09-01", chronik:[{datum:"2025-09-01",text:"Indexmiete +5 % (Grundmiete 760 → 800 €)"}] }
     ]},
     { id:2, name:"1. OG", flaeche:85, personen:3, mv:[
-      { mieter:"Mieter 2", von:"2025-01-01", bis:"2025-08-31", vmonat:175, vmonate:8, vjahr:1400, einmal:0, voraus:1400, grundmiete:950, stellAnzahl:0, stellPreis:40, bezahlt:{} },
-      { mieter:"Mieter 3",  von:"2025-10-01", bis:"2025-12-31", vmonat:175, vmonate:3, vjahr:525,  einmal:0, voraus:525, grundmiete:980, stellAnzahl:1, stellPreis:40, bezahlt:{} }
+      { mieter:"Mieter 2", von:"2025-01-01", bis:"2025-08-31", vmonat:175, vmonate:8, vjahr:1400, einmal:0, voraus:1400, grundmiete:950, stellAnzahl:0, stellGesamt:0, bezahlt:{} },
+      { mieter:"Mieter 3",  von:"2025-10-01", bis:"2025-12-31", vmonat:175, vmonate:3, vjahr:525,  einmal:0, voraus:525, grundmiete:980, stellAnzahl:1, stellGesamt:40, bezahlt:{} }
     ]},
     { id:3, name:"2. OG", flaeche:60, personen:1, mv:[
-      { mieter:"Mieter 4", von:"2025-01-01", bis:"2025-12-31", vmonat:125, vmonate:12, vjahr:1500, einmal:0, voraus:1500, grundmiete:650, stellAnzahl:0, stellPreis:40, bezahlt:{} }
+      { mieter:"Mieter 4", von:"2025-01-01", bis:"2025-12-31", vmonat:125, vmonate:12, vjahr:1500, einmal:0, voraus:1500, grundmiete:650, stellAnzahl:0, stellGesamt:0, bezahlt:{} }
     ]}
   ],
   kosten: [
@@ -46,7 +46,7 @@ const STORAGE_KEY="nekofix-state-v1";
 /* ---------- US-34: dünne Zustands-Schicht (Store) ----------
    Einziger Ort, der tief in `state` schreibt, und löst zentral über commit() das
    Speichern aus. Rendering bleibt in der UI-Schicht (Handler rufen renderX()). */
-function neuesMv(){ return {mieter:"Neuer Mieter",von:state.objekt.von,bis:state.objekt.bis,laeuft:true,vmonat:0,vmonate:12,vjahr:0,einmal:0,voraus:0,grundmiete:0,stellAnzahl:0,stellPreis:0,bezahlt:{}}; }
+function neuesMv(){ return {mieter:"Neuer Mieter",von:state.objekt.von,bis:state.objekt.bis,laeuft:true,vmonat:0,vmonate:12,vjahr:0,einmal:0,voraus:0,grundmiete:0,stellAnzahl:0,stellGesamt:0,bezahlt:{}}; }
 const store = {
   // Lesezugriffe
   mv(ei,mi){ return state.einheiten[ei].mv[mi]; },
@@ -93,6 +93,8 @@ const store = {
   removeMv(ei,mi){ const mv=state.einheiten[ei].mv; if(mv.length>1){ this._verweiseLoesen('mieter', mv[mi].id); mv.splice(mi,1); commit(); } },
   setMvFeld(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=val; commit(); },
   setVorausAb(ei,mi,liste){ nkVorausAendern(state.einheiten[ei].mv[mi], liste, state.objekt); commit(); }, /* US-64 */
+  setStell(ei,mi,s){ const m=state.einheiten[ei].mv[mi]; m.stellAnzahl=s.anzahl; m.stellGesamt=s.betrag; delete m.stellPreis; commit(); }, /* US-202 */
+  setStellAb(ei,mi,liste){ nkStellAendern(state.einheiten[ei].mv[mi], liste); commit(); },
   setMieteAb(ei,mi,liste){ nkMieteAendern(state.einheiten[ei].mv[mi], liste); commit(); }, /* US-185 */
   setMvNum(ei,mi,field,val){ state.einheiten[ei].mv[mi][field]=+val; commit(); },
   setVertragFeld(ei,mi,field,val,num){ state.einheiten[ei].mv[mi][field]= num?(+val):val; commit(); },
@@ -250,7 +252,7 @@ function migriereAnkuendigungen(){ state.einheiten.forEach(e=>(e.mv||[]).forEach
    frühere Kennzeichen dokAblageVersion entfiel. */
 function makeFreshDaten(){ const von="2025-01-01", bis="2025-12-31"; return {
   objekt:{ addr:"Neues Objekt", name:"Neues Objekt", von, bis },
-  einheiten:[{ id:1, name:"EG", flaeche:0, personen:1, mv:[{ mieter:"Mieter 1", von, bis, vmonat:0, vmonate:12, vjahr:0, einmal:0, voraus:0, grundmiete:0, stellAnzahl:0, stellPreis:0, bezahlt:{} }] }],
+  einheiten:[{ id:1, name:"EG", flaeche:0, personen:1, mv:[{ mieter:"Mieter 1", von, bis, vmonat:0, vmonate:12, vjahr:0, einmal:0, voraus:0, grundmiete:0, stellAnzahl:0, stellGesamt:0, bezahlt:{} }] }],
   kosten:[],
   ausgaben:[],
   zahlung:{ frist:"14 Tage nach Zugang", iban:"", bic:"", empfaenger:"", anschrift:"" },

@@ -673,23 +673,49 @@ function nkBaldFaellig(zielDatum, heuteDatum, schwelleMonate) {
 }
 
 /* Zahlungseingänge (US-28): monatlicher Soll-Betrag und aktive Monate. */
-function nkSollMonat(grundmiete, nkMonat, stellAnzahl, stellPreis) {
-  return (+grundmiete || 0) + (+nkMonat || 0) + (+stellAnzahl || 0) * (+stellPreis || 0);
+function nkSollMonat(grundmiete, nkMonat, stellplaetze) {
+  return nkCentRund((+grundmiete || 0) + (+nkMonat || 0) + (+stellplaetze || 0));
+}
+/* ---------- US-202: Stellplätze ----------
+   Ein Gesamtpreis für alle Stellplätze (m.stellGesamt) und ihre Anzahl, ab Beginn. m.stellAb = [{ab:"JJJJ-MM", anzahl, betrag}] ab dem
+   jeweiligen Monat. Ältere Stände kennen nur den Preis je Stellplatz (m.stellPreis), daraus ergibt sich die Summe. */
+function nkStellStart(m) {
+  const anzahl = +(m && m.stellAnzahl) || 0;
+  return { anzahl, betrag: !anzahl ? 0 : m.stellGesamt != null ? +m.stellGesamt || 0 : nkCentRund(anzahl * (+m.stellPreis || 0)) };
+}
+function nkStellListe(m) { return nkVorausListe({ vorausAb: m && m.stellAb }); }
+function nkStellAm(m, monat) {
+  return nkStellListe(m).reduce((v, a) => monat && a.ab <= monat ? { anzahl: +a.anzahl || 0, betrag: +a.betrag || 0 } : v, nkStellStart(m));
+}
+/* Eingabe übernehmen: Ohne Stellplatz kein Preis, mit Preis mindestens ein Stellplatz. */
+function nkStellSetzen(s, feld, wert) {
+  const w = Math.max(0, +wert || 0);
+  if (feld === "anzahl") { const a = Math.round(w); return { anzahl: a, betrag: a ? s.betrag : 0 }; }
+  return { anzahl: w && !s.anzahl ? 1 : s.anzahl, betrag: nkCentRund(w) };
+}
+function nkStellText(anzahl) { return +anzahl > 1 ? "Stellplätze (" + (+anzahl) + ")" : "Stellplatz"; }
+/* Soll eines Monats aus den dort gültigen Beträgen, ohne eingefrorenen Wert. */
+function nkSollLive(m, monat) { return nkSollMonat(nkMieteAm(m, monat + "-01"), nkMonatNK(m, monat), nkStellAm(m, monat).betrag); }
+/* US-201: Verlauf eines Werts im Abrechnungszeitraum: [{ab, w}], eine Zeile je Änderung. */
+function nkVerlauf(m, objekt, wert) {
+  const o = objekt || {}, out = []; let zuletzt;
+  nkAktiveMonate(m.von, nkMvEnde(m, o.bis), o.von, o.bis).forEach(k => { const w = wert(m, k), j = JSON.stringify(w); if (!out.length || j !== zuletzt) out.push({ ab: k, w }); zuletzt = j; });
+  return out;
 }
 /* US-77: Zusammensetzung des Monats-Solls als Teile (Nettokaltmiete + NK-Vorauszahlung +
    Stellplatz). Komponenten mit 0 € werden weggelassen. Reine Funktion (Formatierung im View). */
-function nkSollTeile(grundmiete, nkMonat, stellAnzahl, stellPreis) {
+function nkSollTeile(grundmiete, nkMonat, stell) {
   const teile = [];
-  const g = +grundmiete || 0, nk = +nkMonat || 0, st = (+stellAnzahl || 0) * (+stellPreis || 0);
+  const g = +grundmiete || 0, nk = +nkMonat || 0, st = (stell && +stell.betrag) || 0;
   if (g) teile.push({ label: "Nettokaltmiete", betrag: g });
   if (nk) teile.push({ label: "NK-Vorauszahlung", betrag: nk });
-  if (st) teile.push({ label: "Stellplatz", betrag: st });
+  if (st) teile.push({ label: nkStellText(stell.anzahl), betrag: st });
   return teile;
 }
 /* Soll eines Monats: eingefrorener Wert, sonst die im Monat gültige Miete. Gezahlt: Betrag, sonst alter Haken = voll. */
 function nkSollAm(m, monat) {
   const snap = m.sollSnap || {};
-  return monat in snap ? +snap[monat] : nkSollMonat(nkMieteAm(m, monat + "-01"), nkMonatNK(m, monat), m.stellAnzahl, m.stellPreis);
+  return monat in snap ? +snap[monat] : nkSollLive(m, monat);
 }
 function nkErhaltenAm(m, monat) {
   const erh = m.erhalten || {};
@@ -774,13 +800,15 @@ function nkVorausListe(m) {
 function nkVorausAm(m, monat) {
   return nkVorausListe(m).reduce((v, a) => a.ab <= monat ? (+a.betrag || 0) : v, +(m && m.vmonat) || 0);
 }
-function nkVorausStand(m) {
-  const l = nkVorausListe(m); return l.length ? (+l[l.length - 1].betrag || 0) : (+(m && m.vmonat) || 0);
+/* US-201: Änderungen bis zum Ende des Abrechnungszeitraums. Spätere zählen nur für „Zahlungen (Ist)“ und das Folgejahr. */
+function nkVorausBis(m, bis) { const k = String(bis || "").slice(0, 7); return nkVorausListe(m).filter(a => !k || a.ab <= k); }
+function nkVorausStand(m, bis) {
+  const l = nkVorausBis(m, bis); return l.length ? (+l[l.length - 1].betrag || 0) : (+(m && m.vmonat) || 0);
 }
 /* Vorauszahlung im Abrechnungszeitraum. Ohne Änderung gilt wie bisher der gespeicherte Wert. */
 function nkVorausSumme(m, objekt) {
   const o = objekt || {}, gespeichert = +(m && m.voraus) || 0;
-  if (!nkVorausListe(m).length) return gespeichert;
+  if (!nkVorausBis(m, o.bis).length) return gespeichert;
   const monate = nkAktiveMonate(m.von, nkMvEnde(m, o.bis), o.von, o.bis);
   return monate.length ? nkCentRund(monate.reduce((s, k) => s + nkVorausAm(m, k), 0) + (+m.einmal || 0)) : gespeichert;
 }
@@ -792,12 +820,14 @@ function nkVorausAendern(m, liste, objekt) {
   const diff = k => nkVorausAm(m, k) - nkVorausAm(alt, k);
   Object.keys(m.bezahlt || {}).forEach(k => { /* alte Haken ohne Betrag: Der damals gezahlte Betrag bleibt */
     if (!m.bezahlt[k] || (m.erhalten && k in m.erhalten) || !diff(k)) return;
-    const soll = (m.sollSnap && k in m.sollSnap) ? +m.sollSnap[k] : nkSollMonat(nkMieteAm(m, k + "-01"), nkVorausAm(alt, k), m.stellAnzahl, m.stellPreis);
+    const soll = (m.sollSnap && k in m.sollSnap) ? +m.sollSnap[k] : nkSollMonat(nkMieteAm(m, k + "-01"), nkVorausAm(alt, k), nkStellAm(m, k).betrag);
     m.erhalten = Object.assign({}, m.erhalten, { [k]: soll });
   });
   Object.keys(m.sollSnap || {}).forEach(k => { if (diff(k)) m.sollSnap[k] = nkCentRund(+m.sollSnap[k] + diff(k)); });
+  const bis = (objekt || {}).bis, imZeitraum = nkVorausBis(m, bis).length;
+  if (!imZeitraum && !nkVorausBis(alt, bis).length) return m; /* US-201: nur spätere Monate betroffen, die Abrechnung bleibt */
   const n = nkMvMonate(m, objekt); if (n != null) m.vmonate = n;
-  if (neu.length) m.voraus = nkVorausSumme(m, objekt); else m.voraus = nkVorauszahlungGesamt(m.vmonat, m.vmonate, m.einmal);
+  if (imZeitraum) m.voraus = nkVorausSumme(m, objekt); else m.voraus = nkVorauszahlungGesamt(m.vmonat, m.vmonate, m.einmal);
   m.vjahr = m.voraus - (+m.einmal || 0);
   return m;
 }
@@ -1109,11 +1139,19 @@ function nkMieteHeute(m, objekt, heute) {
 function nkMieteAendern(m, liste) {
   const alt = Object.assign({}, m, { sollSnap: Object.assign({}, m.sollSnap) }), neu = nkVorausListe({ vorausAb: liste });
   if (neu.length) m.mieteAb = neu; else delete m.mieteAb;
-  const live = (x, k) => nkSollMonat(nkMieteAm(x, k + "-01"), nkMonatNK(x, k), x.stellAnzahl, x.stellPreis);
+  return nkSollNachziehen(alt, m);
+}
+/* US-202: dasselbe für die Stellplätze. */
+function nkStellAendern(m, liste) {
+  const alt = Object.assign({}, m, { sollSnap: Object.assign({}, m.sollSnap) }), neu = nkStellListe({ stellAb: liste });
+  if (neu.length) m.stellAb = neu; else delete m.stellAb;
+  return nkSollNachziehen(alt, m);
+}
+function nkSollNachziehen(alt, m) {
   [...new Set(Object.keys(m.bezahlt || {}).filter(k => m.bezahlt[k]).concat(Object.keys(alt.sollSnap)))].forEach(k => {
-    if (nkMieteAm(m, k + "-01") === nkMieteAm(alt, k + "-01")) return;
+    if (nkSollLive(m, k) === nkSollLive(alt, k)) return;
     if ((m.bezahlt || {})[k] && !(m.erhalten && k in m.erhalten)) m.erhalten = Object.assign({}, m.erhalten, { [k]: nkSollAm(alt, k) });
-    if (k in alt.sollSnap && Math.abs(+alt.sollSnap[k] - live(alt, k)) < 0.005) m.sollSnap[k] = nkCentRund(live(m, k));
+    if (k in alt.sollSnap && Math.abs(+alt.sollSnap[k] - nkSollLive(alt, k)) < 0.005) m.sollSnap[k] = nkSollLive(m, k);
   });
   return m;
 }
@@ -1709,6 +1747,8 @@ function nkVorjahrUebernehmen(src) {
       delete neu.vorausAb;
       const miete = nkMieteListe(m); /* US-185: mit der zuletzt gültigen Miete beginnen */
       if (miete.length) { neu.grundmiete = nkMieteAm(m, start + "-01"); neu.mieteAb = miete.filter(a => a.ab > start); if (!neu.mieteAb.length) delete neu.mieteAb; }
+      const st = nkStellAm(m, start), stAb = nkStellListe(m).filter(a => a.ab > start); /* US-202 */
+      neu.stellAnzahl = st.anzahl; neu.stellGesamt = st.betrag; delete neu.stellPreis; if (stAb.length) neu.stellAb = stAb; else delete neu.stellAb;
       if (ab.length) { neu.vorausAb = ab; neu.voraus = nkVorausSumme(Object.assign({}, neu, { einmal: 0 }), objekt); neu.vjahr = neu.voraus; }
       return neu;
     });
@@ -2309,7 +2349,12 @@ function nkVorjahrVmonat(snap, einheitName, mieterName) {
   if (!e || !e.mv || !e.mv.length) return null;
   const mk = nkNormName(mieterName);
   const m = (mk && e.mv.find(x => nkNormName(x && x.mieter) === mk)) || e.mv[0];
-  return (m && m.vmonat != null) ? nkVorausStand(m) : null;
+  return (m && m.vmonat != null) ? nkVorausStand(m, ((snap || {}).objekt || {}).bis) : null;
+}
+/* US-201: dasselbe Mietverhältnis in einem anderen Jahr, nur bei gleicher Einheit und gleichem Mieter. */
+function nkMvInJahr(snap, einheitName, mieterName) {
+  const e = nkVorjahrEinheit(snap, einheitName), k = nkNormName(mieterName);
+  return (e && k && (e.mv || []).find(x => nkNormName(x && x.mieter) === k)) || null;
 }
 
 /* US-59: Mietverhältnis im Vorjahr über Einheit-Name und Position (Index). null, wenn nichts passt.
@@ -4185,6 +4230,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkMieterBetrag,
     nkSollMonat,
     nkSollTeile,
+    nkStellStart, nkStellListe, nkStellAm, nkStellSetzen, nkStellText, nkStellAendern, nkSollLive, nkVerlauf, nkVorausBis, nkMvInJahr,
     nkMietrueckstand,
     nkMonatNK, nkVorausListe, nkVorausAm, nkVorausStand, nkVorausSumme, nkVorausAendern,
     nkAktiveMonate,

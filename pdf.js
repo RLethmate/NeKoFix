@@ -100,7 +100,7 @@ function buildBriefkopfPreviewDoc(dokTyp){
       empfZeile2:'Einheit 1 · Musterstr. 10, 12345 Musterstadt',
       vermieter:v.empfaenger, vermieterAnschrift:v.anschrift,
       stichtag:'2026-09-01', stichtag1:'2025-09-01', alteMiete:800, neueMiete:840, prozent:5,
-      monatVon:'2025-01', monatBis:'2025-06', betrag:40, stellAnzahl:0, stellPreis:0, nk:150,
+      monatVon:'2025-01', monatBis:'2025-06', betrag:40, stellAnzahl:0, stellGesamt:0, nk:150,
       iban:v.iban, bic:v.bic, objektAddr:'Musterstr. 10, 12345 Musterstadt', einheitName:'Einheit 1'
     });
     doc.setProperties({ title:'Musterdokument – Mieterhöhung '+(dokTyp==='mh_index'?'Index':'Staffel') });
@@ -113,7 +113,7 @@ function buildBriefkopfPreviewDoc(dokTyp){
   const backup={ objekt:state.objekt, kosten:state.kosten, einheiten:state.einheiten };
   try{
     const bezahlt={}; for(let mo=1; mo<=11; mo++) bezahlt['2025-'+String(mo).padStart(2,'0')]=true; /* Dezember offen -> 1 Monat Mietrückstand für die Vorschau */
-    const musterMieter={ mieter:'Max Mustermann', anrede:'Herr', von:'2025-01-01', bis:'2025-12-31', vmonat:150, vmonate:12, vjahr:1800, einmal:0, voraus:1800, grundmiete:800, stellAnzahl:0, stellPreis:0, bezahlt:bezahlt };
+    const musterMieter={ mieter:'Max Mustermann', anrede:'Herr', von:'2025-01-01', bis:'2025-12-31', vmonat:150, vmonate:12, vjahr:1800, einmal:0, voraus:1800, grundmiete:800, stellAnzahl:0, stellGesamt:0, bezahlt:bezahlt };
     const musterEinheit={ id:'muster', name:'Einheit 1', flaeche:75, personen:2, mv:[musterMieter] };
     state.objekt={ addr:'Musterstr. 10, 12345 Musterstadt', von:'2025-01-01', bis:'2025-12-31', co2Denkmal:false, co2ProzentOverride:'', freigeschaltet:true };
     state.kosten=[
@@ -327,7 +327,7 @@ function buildMieterhoehungPdf(a){
   const nl=(t)=>{ if(y>780){doc.addPage(); y=64;} doc.text(t,L,y); y+=14; };
   const par=(t)=>{ doc.splitTextToSize(t,W).forEach(l=>nl(l)); };
   const idx = a.typ==='index';
-  const stell=(+a.stellAnzahl||0)*(+a.stellPreis||0); const nk=+a.nk||0;
+  const stell=nkStellStart(a).betrag; const nk=+a.nk||0;
   // Briefkopf (alle Werte aus a – self-contained, auch für eingefrorene Schnappschüsse)
   pdfLogo(doc, R); /* US-136: Logo oben rechts im Kopfbereich, falls hinterlegt */
   doc.setFontSize(8); doc.setTextColor(110);
@@ -367,7 +367,7 @@ function buildMieterhoehungPdf(a){
   doc.setFontSize(10); doc.setTextColor(0); y+=4; doc.line(L,y,R,y); y+=14;
   const zeile=(label,bis,neu)=>{ doc.text(String(label),L,y); doc.text(eur(bis),cBis,y,{align:'right'}); doc.text(eur(neu),cNeu,y,{align:'right'}); y+=14; };
   zeile('Nettokaltmiete', a.alteMiete, a.neueMiete);
-  if(stell>0) zeile('Stellplatz ('+(+a.stellAnzahl||0)+' × '+nkFmtBetrag(a.stellPreis)+' EUR)', stell, stell);
+  if(stell>0) zeile(nkStellText(a.stellAnzahl), stell, stell);
   if(nk>0) zeile('Nebenkosten-Vorauszahlung', nk, nk);
   y+=2; doc.line(L,y,R,y); y+=14;
   const gesamtNeu=a.neueMiete+stell+nk;
