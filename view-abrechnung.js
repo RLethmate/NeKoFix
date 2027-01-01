@@ -97,7 +97,7 @@ function jahresverlaufHtml(){
 /* US-14: Plausibilitätsprüfung + Rechenweg */
 function renderPlausi(){
   const box=document.getElementById('plausi_box'); if(!box) return;
-  const r=nkPlausibilitaet(state);
+  const r=nkPlausibilitaet(state, nkFindVorjahr(objekte, aktivIdx));
   const sym={ok:'✓',warn:'!',fehler:'✗'};
   const head = r.bereit ? '<div class="plausi-head ok">✓ Bereit zum Versand</div>' : '<div class="plausi-head warn">Bitte vor dem Versand prüfen</div>';
   box.innerHTML = head + r.punkte.map(p=>'<div class="plausi-item '+p.level+'">'+sym[p.level]+' '+esc(p.text)+'</div>').join('');

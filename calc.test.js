@@ -3738,3 +3738,26 @@ test("nkPunkteNachziehen: Ziffern löschen und einfügen hält Tausenderpunkte r
   assert.deepEqual(f("20.000", "20.", 3), ["20", 2]);
   for (const [alt, neu] of [["20.", "20.5"], ["20.5", "20."], ["20.000", "5"], ["1.600,00", "1.600,0"], ["20.000", ""], ["", "2"], [null, "2.5"]]) assert.equal(f(alt, neu, neu.length), null, alt + " -> " + neu);
 });
+
+test("US-195: anzeigen und wieder einlesen ergibt denselben Wert, für alle Einheiten", () => {
+  const W = [0]; let z = 7; for (let i = 0; i < 4000; i++) { z = (z * 48271) % 2147483647; W.push(Math.round((z % 10 ** (1 + i % 10)) * (i % 3 ? 1 : 10)) / 10 ** (i % 5)); }
+  for (const e of ["", " kWh", " m²", " m³", " kg", " %", " €", " EUR", " Liter", " €/kWh", " kg CO"]) for (const w of W) for (const v of [w, -w]) {
+    const f = calc.nkFmtFeld(v) + e, b = calc.nkFmtBetrag(v) + e, c = Math.round(v * 100) / 100;
+    if (Math.abs(calc.nkParseBetrag(f) - v) > 1e-6 || !calc.nkZahlLesen(f).ok || Math.abs(calc.nkZahlLesen(f).wert - v) > 1e-6) assert.fail(v + " -> " + f);
+    if (Math.abs(calc.nkParseBetrag(b) - c) > 0.0101 || !calc.nkZahlLesen(b).ok) assert.fail(v + " -> " + b);
+  }
+});
+test("US-195 nkZahlLesen: Unklares ablehnen, übliche Schreibweisen annehmen, leer erkennen", () => {
+  for (const t of ["ca. 2.000", "1'234,50", "2.000 kWh 2025", "1.234.56", "12.34.5", "1234.567", "1,2,3", "12-13", "1/2", "1e3", "20 5", "--5", "abc", "-", ",", ".", "1.2345,6", "kWh 5x5"]) assert.equal(calc.nkZahlLesen(t, "kWh").ok, false, t);
+  for (const [t, w] of [["2.000 kWh", 2000], ["20.5", 20.5], ["1234,5", 1234.5], ["12,", 12], [",5", 0.5], ["0.125", 0.125], ["1.234", 1234], ["1 234,50 €", 1234.5], ["20 000 kWh", 20000], ["1,234.56", 1234.56], ["1,234,567", 1234567], ["600,00-", -600], ["2.000,- €", 2000], ["−5,00 EUR", -5], ["+7", 7], ["0500", 500], ["33,333 %", 33.333]]) assert.deepEqual(calc.nkZahlLesen(t), { ok: true, leer: false, wert: w }, t);
+  for (const t of ["", "  ", null, "kWh", " kWh", "€"]) assert.deepEqual(calc.nkZahlLesen(t, "kWh"), { ok: true, leer: true, wert: 0 });
+  assert.equal(calc.nkParseBetrag(12.345), 12.345); assert.equal(calc.nkParseBetrag(NaN), 0);
+});
+test("US-195: Tausendersprung, Vergleich mit dem Vorjahr, CO₂-Anteil begrenzt", () => {
+  const j = calc.nkTausenderSprung; assert.deepEqual([j(20000, 20), j(20, 20000), j(20000, 2000), j(0, 5000), j(5, 5), j(-3, 3000)], [true, true, false, false, false, true]);
+  const s = (menge, v, fl) => ({ einheiten: [{ id: v ? 9 : 1, name: "EG", flaeche: fl }], kosten: [{ bez: "Heizung", betrag: 3000, menge, verbrauch: { [v ? 9 : 1]: 800 } }] });
+  const l = calc.nkTausenderVerdacht(s(20, false, 70), s(20000, true, 70)); assert.equal(l.length, 1); assert.match(l[0], /„Heizung“: Verbrauch 20, im Vorjahr 20\.000/);
+  assert.equal(calc.nkTausenderVerdacht(s(20, false, 0.07), s(20, true, 70)).length, 1); assert.deepEqual(calc.nkTausenderVerdacht(s(20, false, 70), null), []);
+  assert.equal(calc.nkPlausibilitaet(s(20, false, 70), s(20000, true, 70)).punkte.filter(p => /Tausendfache/.test(p.text)).length, 1);
+  assert.equal(calc.nkCo2Vermieterprozent(20, { override: 33333 }), 100); assert.equal(calc.nkCo2Vermieterprozent(20, { override: 33.333 }), 33.333);
+});

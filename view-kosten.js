@@ -103,7 +103,7 @@ function renderKosten(){
         /* Ralf-Vorgabe 2026-07-13: Gesamtmenge der Liegenschaft (aus Techem-Import bereits auf dem
            ersten importierten Mieter-PDF enthalten) statt der bis zum letzten Import zwangsläufig
            unvollständigen Live-Summe – s. nkVerbrauchGesamt. Blaues Eck bei abweichendem Folgeimport. */
-        ' <label class="teilnahme-item">Gesamtmenge <span class="feld-wrap'+((k.vorschlag&&k.vorschlag.gesamtmenge)?' unbestaetigt':'')+'" id="kv-gesamt-wrap-'+idx+'"><input class="short" type="text" inputmode="decimal" value="'+nkFmtZahl(k.gesamtmenge||0)+' '+esc(k.einheit||'')+'" onchange="updKostenGesamtmenge('+idx+',this.value)">'+((k.vorschlag&&k.vorschlag.gesamtmenge)?'<button type="button" class="vorschlag-tri" title="Gesamtmenge aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="kostenGesamtmengeVorschlagUebernehmen('+idx+')"></button>':'')+'</span></label>'+verbrauchHinweisHtml(k)+
+        ' <label class="teilnahme-item">Gesamtmenge <span class="feld-wrap'+((k.vorschlag&&k.vorschlag.gesamtmenge)?' unbestaetigt':'')+'" id="kv-gesamt-wrap-'+idx+'"><input class="short" type="text" inputmode="decimal" value="'+nkFmtFeld(k.gesamtmenge||0)+' '+esc(k.einheit||'')+'" onchange="updKostenGesamtmenge('+idx+',this.value)">'+((k.vorschlag&&k.vorschlag.gesamtmenge)?'<button type="button" class="vorschlag-tri" title="Gesamtmenge aus Techem-Import übernehmen – bitte prüfen, dann anklicken (oder den Wert anpassen)" onclick="kostenGesamtmengeVorschlagUebernehmen('+idx+')"></button>':'')+'</span></label>'+verbrauchHinweisHtml(k)+
        '</div>'
        : '')+
       '</td>';
