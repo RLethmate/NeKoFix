@@ -934,6 +934,52 @@ function nkIndexNaechsteAnpassung(einzug, frequenzJahre, anzahlFestgesetzt) {
   const k = Math.max(0, Math.floor(+anzahlFestgesetzt) || 0) + 1;
   return nkPlusJahre(einzug, n * k);
 }
+/* US-198: Ab wann die Anpassungsintervalle zählen. Ohne eigenes Startdatum gilt wie bisher der Referenzstichtag (idxEinzug), der
+   außerdem den Indexmonat der ersten Anpassung bestimmt. Reine Funktionen. */
+function nkIndexStart(m) { return (m && (m.idxStart || m.idxEinzug)) || ""; }
+function nkIndexStichtag(m, weitere) {
+  const l = m.idxAnpassungen || []; let i = l.length - 1; while (i >= 0 && !l[i].neuerRhythmus) i--; /* US-199: ab einer verspäteten Erhöhung neu zählen, wenn so bestätigt */
+  return nkIndexNaechsteAnpassung(i >= 0 ? l[i].datum : nkIndexStart(m), m.idxFrequenz, l.length - 1 - i + (weitere || 0));
+}
+/* US-199: Frühester Beginn nach § 557b Abs. 3 BGB: Beginn des übernächsten Monats nach Zugang, nie vor dem Stichtag. */
+function nkIndexWirkungsdatum(stichtag, zugang) {
+  const d = nkDatum(zugang); if (!d) return stichtag || "";
+  const w = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 1)).toISOString().slice(0, 10);
+  return w > (stichtag || "") ? w : stichtag;
+}
+/* Bestätigter Beginn der offenen Erhöhung; gilt nur, solange der Stichtag derselbe ist. */
+function nkIndexBeginn(m) { const st = nkIndexStichtag(m), b = m.idxBeginn; return b && b.stichtag === st && b.datum ? b.datum : st; }
+/* Chronik-Eintrag, der eine Mietanpassung festhält: {alt, neu, grund, ab} für einmalige Änderungen (auch aus älteren Ständen), sonst null. */
+function nkChronikMiete(c) {
+  if (c && c.miete) return c.miete;
+  const t = String((c && c.text) || "").match(/^Adhoc (-?[\d.,]+)\s€ → (-?[\d.,]+)\s€ \(([\s\S]*)\)$/);
+  return t ? { alt: nkParseBetrag(t[1]), neu: nkParseBetrag(t[2]), grund: t[3] === "ohne Angabe" ? "" : t[3], ab: String(c.datum || "").slice(0, 7), altbestand: true } : null;
+}
+/* Steht der Eintrag schon in der Mietentwicklung? Dann nicht auch unter „Notizen & Dokumente“, außer es hängen Dateien daran oder der Text wurde geändert. */
+function nkChronikInMietentwicklung(c, m) {
+  if (!c || (c.dateien || []).length) return false;
+  return !!nkChronikMiete(c) || (m.mhTyp === "index" && /^Indexmiete \+[\d.,]+ % \([^()]*\)$/.test(c.text || "") && (m.idxAnpassungen || []).some(a => a.datum === c.datum));
+}
+/* US-199: Mietentwicklung, älteste Zeile zuerst: {art:"start"|"index"|"staffel"|"einmalig"|"stand"|"naechste", datum, alt, neu, grund, idx?|ci?}. Reine Funktion. */
+function nkMietentwicklung(m, objekt) {
+  const o = objekt || {}, out = [], typ = m.mhTyp || "";
+  (m.chronik || []).forEach((c, ci) => { const x = nkChronikMiete(c); if (x) out.push({ art: "einmalig", datum: c.datum || "", alt: x.alt, neu: x.neu, grund: x.grund || "", ab: x.ab, ci, altbestand: !!x.altbestand }); });
+  let start;
+  if (typ === "index") {
+    start = { datum: m.idxEinzug || "", neu: +m.idxAusgangsmiete || 0, grund: "Miete an Referenzstichtag" };
+    (m.idxAnpassungen || []).forEach((a, idx) => out.push({ art: "index", datum: a.datum, alt: +a.alteMiete || 0, neu: +a.neueMiete || 0, prozent: +a.prozent || 0, von: a.basisMonat || "", bis: a.monat || "", idx }));
+  } else if (typ === "staffel") {
+    start = { datum: m.stafBeginn || "", neu: +m.stafAusgangsmiete || 0, grund: "Miete bei Beginn" };
+    nkStaffelPlan(m.stafBeginn, m.stafEnde, m.stafFrequenz, m.stafAusgangsmiete, m.stafBetrag).forEach(p => out.push({ art: "staffel", datum: p.datum, alt: p.alteMiete, neu: p.neueMiete, grund: "Staffel" }));
+  } else {
+    start = { datum: m.von || "", neu: +(m.vertragGrundmiete !== undefined ? m.vertragGrundmiete : m.grundmiete) || 0, grund: "Miete bei Einzug" };
+    nkMieteListe(m).forEach(a => { if (!out.some(x => x.art === "einmalig" && x.ab === a.ab && nkCent(x.neu) === nkCent(a.betrag))) out.push({ art: "stand", datum: a.ab + "-01", neu: +a.betrag || 0, grund: "Grundmiete geändert" }); });
+    const von = (m.von || "") > (o.von || "") ? m.von : o.von || "", davor = out.filter(x => x.datum <= von).sort((a, b) => a.datum < b.datum ? -1 : 1).pop() || start;
+    if (von && nkCent(davor.neu) !== nkCent(m.grundmiete)) out.push({ art: "stand", datum: von, neu: +m.grundmiete || 0, grund: "Stand zu Beginn des Zeitraums" });
+  }
+  out.sort((a, b) => a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0);
+  return [Object.assign({ art: "start" }, start)].concat(out);
+}
 function nkIndexFaellig(naechsteAnpassung, heute) {
   const ziel = nkDatum(naechsteAnpassung), h = nkDatum(heute);
   if (!ziel || !h) return false;
@@ -3332,9 +3378,8 @@ function nkMieterhoehungTermine(einheiten, heuteDatum) {
     if (m.mhTyp === "index") {
       typ = "Index"; freq = Math.max(1, Math.floor(+m.idxFrequenz) || 1);
       /* Nächster Index-Stichtag; bereits (vorab) angekündigte werden übersprungen -> Folgejahr rückt nach. */
-      const anz = (m.idxAnpassungen || []).length;
-      datum = nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, anz);
-      let k = 0; while (datum && nkIstAngekuendigt(ank, datum) && k < 60) { k++; datum = nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, anz + k); }
+      datum = nkIndexStichtag(m);
+      let k = 0; while (datum && nkIstAngekuendigt(ank, datum) && k < 60) { k++; datum = nkIndexStichtag(m, k); }
     } else if (m.mhTyp === "staffel" && m.stafBeginn) {
       /* Nächste noch nicht angekündigte Staffel-Stufe – unabhängig vom (optionalen) Enddatum
          rechnerisch bestimmt (nkStaffelPlan liefert ohne Ende keine Stichtage). */
@@ -3342,7 +3387,7 @@ function nkMieterhoehungTermine(einheiten, heuteDatum) {
       for (let k = 1; k <= 400; k++) {
         const d = nkPlusJahre(m.stafBeginn, freq * k);
         if (m.stafEnde && d > m.stafEnde) break;
-        if (!nkIstAngekuendigt(ank, d)) { datum = d; break; }
+        if (!nkIstAngekuendigt(ank, d) && !(m.stafEnde && heuteDatum && d < heuteDatum)) { datum = d; break; } /* US-199: Staffeln gelten ohne Schreiben, Vergangenes ist nicht überfällig. Ohne Enddatum hebt die App die Miete nicht an, dann bleibt es überfällig. */
       }
     }
     if (!datum) return;
@@ -3409,7 +3454,7 @@ function nkTageLabel(tage) {
    ergibt sich aus dem nächstgelegenen offenen (nicht erledigten, nicht angekündigten) Chronik-
    Eintrag mit Datum statt einem eigenen Feld – Datum in der Zukunft, sonst der jüngste überfällige. */
 function nkChronikNaechsteOffene(chronik, heuteDatum) {
-  const offen = (chronik || []).filter(c => c && c.datum && !c.erledigt && !c.angekuendigt);
+  const offen = (chronik || []).filter(c => c && c.datum && !c.erledigt && !c.angekuendigt && !nkChronikMiete(c));
   if (!offen.length) return null;
   const sortiert = offen.slice().sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
   const kuenftige = sortiert.filter(c => nkDatum(c.datum) >= nkDatum(heuteDatum));
@@ -4240,7 +4285,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkStaffelPlan,
     nkStaffelMieteAm,
     nkMitteilungsfrist,
-    nkMonatDE,
+    nkMonatDE, nkIndexStart, nkIndexStichtag, nkIndexWirkungsdatum, nkIndexBeginn, nkChronikMiete, nkChronikInMietentwicklung, nkMietentwicklung,
     nkIndexMieteAm,
     nkMieteAm,
     nkMieterAm, nkMieterStaffel,

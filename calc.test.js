@@ -3773,3 +3773,41 @@ test("US-197: Ausschüttung ist keine Ausgabe, kommt nicht in die Steuerliste un
   const v = calc.nkZielVorschlaege([b], [], { einheiten: [], kosten: [], objekt: {} }); assert.equal(v.length, 1); assert.equal(v[0].ziel.art, "ausschuettung");
   assert.equal(calc.nkZielVorschlaege([Object.assign({}, b, { betrag: 500 })], [], { einheiten: [], kosten: [], objekt: {} }).length, 0);
 });
+
+test("US-198: Start der Indexmiete bestimmt den Stichtag, ohne Angabe gilt der Referenzstichtag", () => {
+  const m = { id: 1, mieter: "M", mhTyp: "index", idxEinzug: "2022-09-15", idxFrequenz: 1, idxAnpassungen: [] };
+  assert.equal(calc.nkIndexStichtag(m), "2023-09-15"); m.idxStart = "2023-01-01";
+  assert.deepEqual([calc.nkIndexStart(m), calc.nkIndexStichtag(m), calc.nkIndexStichtag(m, 2)], ["2023-01-01", "2024-01-01", "2026-01-01"]);
+  assert.equal(calc.nkIndexBasisMonat(m.idxEinzug, []), "2022-09");
+  assert.equal(calc.nkMieterhoehungTermine([{ id: 1, name: "E", mv: [m] }], "2023-06-01")[0].datum, "2024-01-01");
+  m.idxAnpassungen = [{ datum: "2024-01-01", neueMiete: 820 }]; m.idxFrequenz = 2; assert.equal(calc.nkIndexStichtag(m), "2027-01-01");
+  m.idxStart = ""; assert.equal(calc.nkIndexStart(m), "2022-09-15"); assert.equal(calc.nkIndexStart(null), "");
+});
+
+test("US-199: Beginn nach Zugang, bestätigter Beginn und neuer Rhythmus", () => {
+  const w = calc.nkIndexWirkungsdatum;
+  assert.deepEqual([w("2025-01-01", "2024-10-20"), w("2025-06-01", "2025-05-10"), w("2025-01-01", "2024-11-30"), w("2025-01-01", "2024-12-01"), w("2025-01-01", "")], ["2025-01-01", "2025-07-01", "2025-01-01", "2025-02-01", "2025-01-01"]);
+  const m = { mhTyp: "index", idxEinzug: "2022-09-15", idxStart: "2023-01-01", idxFrequenz: 1, idxAusgangsmiete: 800, idxAnpassungen: [] };
+  m.idxBeginn = { stichtag: "2024-01-01", datum: "2024-04-01" }; assert.equal(calc.nkIndexBeginn(m), "2024-04-01");
+  m.idxStart = "2023-02-01"; assert.equal(calc.nkIndexBeginn(m), "2024-02-01"); m.idxStart = "2023-01-01";
+  m.idxAnpassungen = [{ datum: "2024-04-01", neueMiete: 836 }]; assert.equal(calc.nkIndexStichtag(m), "2025-01-01");
+  m.idxAnpassungen[0].neuerRhythmus = true; assert.deepEqual([calc.nkIndexStichtag(m), calc.nkIndexStichtag(m, 1)], ["2025-04-01", "2026-04-01"]);
+  m.idxAnpassungen.push({ datum: "2025-04-01", neueMiete: 850 }); assert.equal(calc.nkIndexStichtag(m), "2026-04-01");
+});
+test("US-199 nkMietentwicklung: feste Reihenfolge für Index, Staffel und einmalige Änderungen", () => {
+  const Z = l => l.map(x => [x.art, x.datum, x.neu].join(" "));
+  const ix = { mhTyp: "index", idxEinzug: "2022-09-15", idxAusgangsmiete: 800, idxAnpassungen: [{ datum: "2024-01-01", alteMiete: 800, neueMiete: 836, prozent: 4.5 }], chronik: [{ datum: "2024-01-01", text: "Indexmiete +4,50 % (800,00 € → 836 €, Index 2022-09→2023-11)" }, { datum: "2024-02-01", text: "Bad repariert" }] };
+  assert.deepEqual(Z(calc.nkMietentwicklung(ix, {})), ["start 2022-09-15 800", "index 2024-01-01 836"]);
+  assert.deepEqual(ix.chronik.map(c => calc.nkChronikInMietentwicklung(c, ix)), [true, false]);
+  assert.equal(calc.nkChronikInMietentwicklung(Object.assign({ dateien: ["a.pdf"] }, ix.chronik[0]), ix), false);
+  assert.equal(calc.nkChronikInMietentwicklung(Object.assign({}, ix.chronik[0], { text: ix.chronik[0].text + " mündlich besprochen" }), ix), false);
+  assert.deepEqual(Z(calc.nkMietentwicklung({ mhTyp: "staffel", stafBeginn: "2024-04-01", stafEnde: "2026-04-01", stafFrequenz: 1, stafAusgangsmiete: 700, stafBetrag: 50 }, {})), ["start 2024-04-01 700", "staffel 2025-04-01 750", "staffel 2026-04-01 800"]);
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, e = { von: "2020-01-01", vertragGrundmiete: 600, grundmiete: 650, mieteAb: [{ ab: "2025-07", betrag: 680 }, { ab: "2025-10", betrag: 700 }], chronik: [{ datum: "2022-05-01", text: "Adhoc 600,00 € → 650,00 € (ohne Angabe)" }, { datum: "2025-06-15", text: "x", miete: { alt: 650, neu: 680, grund: "Bad", ab: "2025-07" } }] };
+  assert.deepEqual(Z(calc.nkMietentwicklung(e, o)), ["start 2020-01-01 600", "einmalig 2022-05-01 650", "einmalig 2025-06-15 680", "stand 2025-10-01 700"]);
+  assert.deepEqual(Z(calc.nkMietentwicklung({ von: "2020-01-01", vertragGrundmiete: 600, grundmiete: 650 }, o)), ["start 2020-01-01 600", "stand 2025-01-01 650"]);
+  assert.equal(calc.nkChronikNaechsteOffene(e.chronik, "2025-08-01"), null);
+});
+test("US-199: vergangene Staffeln sind kein überfälliger Termin", () => {
+  const e = [{ id: 1, name: "E", mv: [{ id: 1, mieter: "M", mhTyp: "staffel", stafBeginn: "2020-04-01", stafEnde: "2030-04-01", stafFrequenz: 1, stafAusgangsmiete: 700, stafBetrag: 50 }] }];
+  assert.equal(calc.nkMieterhoehungTermine(e, "2025-06-01")[0].datum, "2026-04-01");
+});

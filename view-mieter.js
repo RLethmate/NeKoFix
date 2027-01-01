@@ -149,11 +149,7 @@ function mvZeilen(e, ei){
         '<div class="mv-vcenter" style="grid-column:c6">'+(e.mv.length>1?'<button class="row-del mv-fh" title="Mietverhältnis entfernen" onclick="delMV('+ei+','+mi+')">×</button>':'')+'</div>'+ /* US: × erst ab 2 Mietverhältnissen (delMV wirkt erst dann) */
         '</div>';
       {
-        const chronik=m.chronik||[];
-        /* US-102-Schliff: Index-Anpassungen erzeugen bereits einen Chronik-Eintrag (gleiches Datum).
-           Statt eines doppelten Textblocks blenden wir NUR die Aktionen (PDF + „verschickt") unter dem
-           passenden Chronik-Eintrag ein; das × löscht dann Anpassung UND Chronik-Eintrag zusammen. */
-        const idxByDatum={}; if(m.mhTyp==='index') (m.idxAnpassungen||[]).forEach((a,ii)=>{ if(a&&a.datum!=null) idxByDatum[a.datum]=ii; });
+        const chronik=m.chronik||[], notizen=chronik.map((c,ci)=>({c,ci})).filter(x=>!nkChronikInMietentwicklung(x.c,m)); /* US-199: Mietanpassungen stehen in der Mietentwicklung */
         /* US-109-Schliff: umgekehrte Reihenfolge – zuletzt hinzugefügter Eintrag oben (unabhängig vom
            Datum, damit ein neuer Eintrag immer ganz oben erscheint); ci bleibt der Original-Index. */
         /* Ralf-Vorgabe 2026-07-07: nicht nur "ähnlich" der Termine-Seite, sondern die dortige Zeile
@@ -163,18 +159,13 @@ function mvZeilen(e, ei){
            .chronik-notiz statt der einzeiligen .termin-bez-in, weil Chronik-Text oft länger ist als
            eine Termin-Bezeichnung (z. B. der auto-generierte Indexmiete-Text). Kein "Vertrag öffnen"-
            Link wie in der Termine-Übersicht – wir befinden uns hier ja bereits im Vertrag. */
-        const chronikRows=chronik.map((c,ci)=>({c,ci})).reverse().map(({c,ci})=>{
-          const idxI=(m.mhTyp==='index' && c.datum!=null && idxByDatum[c.datum]!=null)?idxByDatum[c.datum]:null;
-          const delCall=(idxI!=null)?'indexEintragLoeschen('+ei+','+mi+','+ci+','+idxI+')':'delChronik('+ei+','+mi+','+ci+')';
+        const chronikRows=notizen.reverse().map(({c,ci})=>{
+          const delCall='delChronik('+ei+','+mi+','+ci+')';
           const cTage=c.datum?nkTageBis(c.datum, heute()):null;
           let l2='<input type="date" class="termin-datum-in" value="'+(c.datum||'')+'" onchange="updChronik('+ei+','+mi+','+ci+',\'datum\',this.value)" onblur="renderEinheiten()">'+
             '<input type="time" class="termin-zeit-in" value="'+(c.zeit||'')+'" title="Uhrzeit (optional)" onchange="updChronik('+ei+','+mi+','+ci+',\'zeit\',this.value)">'+
             chronikArtSelect(ei,mi,ci,c.art||'sonstiges')+chronikIntervallSelect(ei,mi,ci,c.intervallMonate)+
             '<label class="termin-verschickt" title="Termin/Ankündigung bereits verschickt bzw. erledigt mitgeteilt"><input type="checkbox" '+(c.angekuendigt?'checked':'')+' onchange="setChronikAngekuendigt('+ei+','+mi+','+ci+',this.checked)"> angekündigt</label>';
-          if(idxI!=null){ const a=m.idxAnpassungen[idxI]; const ankM=m.ankuendigungen||{};
-            const ang=nkIstAngekuendigt(ankM,a.datum); const va=nkAnkVerschicktAm(ankM,a.datum);
-            l2+='<button type="button" class="linklike" onclick="indexAnschreibenPdfRow('+ei+','+mi+','+idxI+')">Erklärung erzeugen</button>'+
-              '<label class="termin-verschickt"'+(ang&&va?' title="verschickt am '+fmtDatum(va)+'"':'')+'><input type="checkbox" '+(ang?'checked':'')+' onchange="indexAnkuendigung('+ei+','+mi+','+idxI+',this.checked)"> angekündigt (Index)</label>'; }
           /* Ralf-Vorgabe: "Datei anhängen" rechts der "angekündigt"-Checkbox – liegt hier bereits
              danach (termin-akt schiebt sich per margin-left:auto ohnehin ans Zeilenende). */
           l2+='<span class="termin-akt">';
@@ -188,7 +179,7 @@ function mvZeilen(e, ei){
           '</span>';
           return '<div class="termin-row'+(c.erledigt?' erledigt':'')+'">'+
             '<div class="termin-l1">'+terminTageBadge({erledigt:c.erledigt, tage:cTage, tageFarbe:nkTageFarbe(cTage)})+
-              '<textarea rows="1" class="chronik-notiz" title="Was wurde angepasst?" oninput="updChronik('+ei+','+mi+','+ci+',\'text\',this.value); autoGrow(this)" placeholder="Was wurde angepasst?">'+esc(c.text)+'</textarea>'+
+              '<textarea rows="1" class="chronik-notiz" title="Notiz" oninput="updChronik('+ei+','+mi+','+ci+',\'text\',this.value); autoGrow(this)" placeholder="Notiz, zum Beispiel Absprachen oder Reparaturen">'+esc(c.text)+'</textarea>'+
             '</div>'+
             '<div class="termin-l2">'+l2+'</div>'+
           '</div>';
@@ -252,9 +243,9 @@ function mvZeilen(e, ei){
           mhAutomatikSection(m,ei,mi)+ /* US-68/US-121: Index-/Staffelmiete hinter der "Mieterhöhungen"-Leiste (Dummy5, 2026-07-07) */
           /* US-109-Schliff (angepasst 2026-07-07): "+ Chronik-Eintrag" nur sichtbar, wenn die
              "Chronik"-Leiste aufgeklappt ist; Einträge neueste zuerst. */
-          '<div class="mv-grid section-bar-wrap"><div style="grid-column:c0 / c5"><button type="button" class="status-toggle section-bar" onclick="toggleChronik('+m.id+')">Chronik <span class="summary">'+(chronik.length?chronik.length+(chronik.length===1?' Eintrag':' Einträge'):'')+'</span><span class="chev">'+(chronikOpen?'▴':'▾')+'</span></button></div></div>'+
+          '<div class="mv-grid section-bar-wrap"><div style="grid-column:c0 / c5"><button type="button" class="status-toggle section-bar" onclick="toggleChronik('+m.id+')">Notizen &amp; Dokumente <span class="summary">'+(notizen.length?notizen.length+(notizen.length===1?' Eintrag':' Einträge'):'')+'</span><span class="chev">'+(chronikOpen?'▴':'▾')+'</span></button></div></div>'+
           (chronikOpen
-            ? '<div class="chronik-titel">Anpassungs-Chronik <button type="button" class="chronik-add" onclick="addChronik('+ei+','+mi+')">+ Chronik-Eintrag</button></div>'+'<div class="chronik-liste">'+chronikRows+'</div>'
+            ? '<div class="chronik-titel"><button type="button" class="chronik-add" style="margin-left:0" onclick="addChronik('+ei+','+mi+')">+ Notiz</button></div>'+'<div class="chronik-liste">'+chronikRows+'</div>'
             : '');
       }
       return row;
@@ -409,7 +400,7 @@ function toggleChronik(id){
   if(ui.expandedChronik.has(id)){ ui.expandedChronik.delete(id); renderEinheiten(); return; }
   ui.expandedChronik.add(id);
   const treffer=alleMV().find(x=>x.m.id===id);
-  if(treffer && !(treffer.m.chronik||[]).length){ addChronik(treffer.ei,treffer.mi); return; } /* addChronik rendert bereits neu */
+  if(treffer && !(treffer.m.chronik||[]).some(c=>!nkChronikInMietentwicklung(c,treffer.m))){ addChronik(treffer.ei,treffer.mi); return; } /* addChronik rendert bereits neu */
   renderEinheiten();
 }
 function updVertrag(ei,mi,field,val,num){
@@ -452,7 +443,7 @@ function mieteAbZeilen(m,ei,mi,stufen){
   return zeilen+(!fest&&m.mhTyp!=='adhoc'&&monate.length-1>l.length?'<button type="button" class="linklike miete-ab-neu" onclick="mieteAbNeu('+arg+')">'+(l.length?'Weitere Änderung …':'Grundmiete ändert sich ab …')+'</button>':'');
 }
 /* US-68/US-70 (Redesign): Mieterhöhung als Stichtag-Modell. */
-const NK_MONATSNAMEN=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const NK_MONATSNAMEN=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']; /* für das Anschreiben (pdf.js) */
 function updMhTyp(ei,mi,val){
   const m=store.mv(ei,mi);
   /* US-185: Index/Staffel abgewählt: den Verlauf als einfache Beträge behalten, sonst gälte die letzte Miete rückwirkend */
@@ -510,7 +501,8 @@ function adhocUebernehmen(ei,mi){
   store.addChronik(ei,mi);
   const ci=store.mv(ei,mi).chronik.length-1;
   store.setChronikFeld(ei,mi,ci,'datum',datum);
-  store.setChronikFeld(ei,mi,ci,'text','Adhoc '+eur(basis)+' → '+eur(neue)+' ('+(m.adhocNotiz?esc(m.adhocNotiz):'ohne Angabe')+')');
+  store.setChronikFeld(ei,mi,ci,'text','Adhoc '+eur(basis)+' → '+eur(neue)+' ('+(m.adhocNotiz||'ohne Angabe')+')');
+  store.setChronikFeld(ei,mi,ci,'miete',{alt:basis, neu:neue, grund:m.adhocNotiz||'', ab}); /* US-199: Zeile der Mietentwicklung */
   adhocFelderLeeren(ei,mi);
   store.setMvFeld(ei,mi,'mhTyp','');
   renderEinheiten();
@@ -520,46 +512,63 @@ function updIdxNum(ei,mi,field,val){ store.setMvNum(ei,mi,field, nkParseBetrag(v
 /* Indexstand-Monat in Monat/Jahr getrennt pflegen (behebt das „Jahr fest"-Problem von type=month). */
 function updIdxMonatTeil(ei,mi,which,teil,val){
   const m=store.mv(ei,mi);
-  const anz=(m.idxAnpassungen||[]).length;
   const field = which==='vor' ? 'idxVorMonat' : 'idxIndexMonat';
   const def = which==='vor'
     ? nkIndexBasisMonat(m.idxEinzug, m.idxAnpassungen)
-    : nkIndexVerwendeterMonat(nkIndexNaechsteAnpassung(m.idxEinzug,m.idxFrequenz,anz));
+    : nkIndexVerwendeterMonat(nkIndexStichtag(m));
   const cur=(m[field]||def||'').split('-'); let yy=cur[0]||'', mm=cur[1]||'';
   if(teil==='m') mm=String(val).padStart(2,'0'); else yy=String(val);
   store.setMvFeld(ei,mi,field, yy+'-'+mm);
   renderEinheiten();
 }
-/* US-68: nächste Index-Anpassung übernehmen – die Liste rückt eins weiter. */
-function indexUebernehmen(ei,mi){
-  const m=store.mv(ei,mi);
-  const proz=+m.idxProzent||0;
-  if(!proz){ alert('Bitte zuerst die Indexveränderung in % eintragen.'); return; }
-  const anz=(m.idxAnpassungen||[]).length;
-  const datum=nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, anz);
-  const basis=nkIndexAktuelleMiete(m.idxAusgangsmiete, m.idxAnpassungen);
-  const neue=nkIndexNeueMiete(basis, proz);
-  const monat=m.idxIndexMonat||nkIndexVerwendeterMonat(datum);
-  const basisMonat=m.idxVorMonat||nkIndexBasisMonat(m.idxEinzug, m.idxAnpassungen);
-  const liste=(m.idxAnpassungen||[]).concat([{datum, prozent:proz, alteMiete:basis, neueMiete:neue, monat, basisMonat}]);
-  store.setMvFeld(ei,mi,'idxAnpassungen', liste);
-  store.setMvNum(ei,mi,'grundmiete', neue);
-  store.setMvFeld(ei,mi,'idxProzent','');
-  store.setMvFeld(ei,mi,'idxIndexMonat','');
-  store.setMvFeld(ei,mi,'idxVorMonat','');
-  store.addChronik(ei,mi);
-  const ci=store.mv(ei,mi).chronik.length-1;
-  store.setChronikFeld(ei,mi,ci,'datum',datum);
-  store.setChronikFeld(ei,mi,ci,'text','Indexmiete +'+nkFmtBetrag(proz)+' % ('+nkFmtBetrag(basis)+' € → '+neue+' €, Index '+(basisMonat?basisMonat+'→':'')+(monat||'')+')');
+/* US-199: Eine Index-Erhöhung wird in ihrer Zeile erledigt: Prozent eintragen, Schreiben erstellen, Versanddatum eintragen. Erst das
+   Versanddatum macht sie gültig. Käme das Schreiben für den Stichtag zu spät (§ 557b Abs. 3 BGB), entscheidet der Vermieter über Beginn
+   und Rhythmus; nichts verschiebt sich von selbst. Rückgabe false = abgebrochen. */
+async function indexBeginnKlaeren(ei,mi,tag,verschickt){
+  const m=store.mv(ei,mi), stichtag=nkIndexStichtag(m), beginn=nkIndexBeginn(m), frueh=nkIndexWirkungsdatum(stichtag,tag);
+  if(frueh<=beginn || (m.idxBeginn&&m.idxBeginn.stichtag===stichtag&&m.idxBeginn.trotzdem)) return true;
+  const w=await frageAuswahl('Zu spät für den '+fmtDatum(beginn), (verschickt?'Das Schreiben wurde am '+fmtDatum(tag)+' verschickt.':'Heute ist der '+fmtDatum(tag)+'.')+
+    ' Eine Indexerhöhung gilt erst ab dem übernächsten Monat, nachdem der Mieter das Schreiben bekommen hat, hier also frühestens ab '+fmtDatum(frueh)+'. Kommt es erst im Folgemonat an, einen Monat später.\n\n'+
+    'Vor jeder Indexerhöhung muss die Miete mindestens ein Jahr unverändert sein. Deshalb ist es sicherer, auch die folgenden Erhöhungen zu verschieben.'+(verschickt?'\n\nSteht im Schreiben ein anderes Datum, schicke es mit dem neuen Datum noch einmal.':''),
+    [{wert:'alle',text:'Ab '+fmtDatum(frueh)+', folgende Erhöhungen mitverschieben',haupt:true},{wert:'eine',text:'Ab '+fmtDatum(frueh)+', folgende Erhöhungen nicht verschieben'},{wert:'bleibt',text:'Beim '+fmtDatum(beginn)+' bleiben'},{wert:'abbruch',text:'Abbrechen'}],'abbruch');
+  if(w==='abbruch') return false;
+  store.setMvFeld(ei,mi,'idxBeginn', w==='bleibt'?{stichtag, datum:beginn, trotzdem:true, folge:!!(m.idxBeginn&&m.idxBeginn.stichtag===stichtag&&m.idxBeginn.folge)}:{stichtag, datum:frueh, folge:w==='alle'});
+  return true;
+}
+function _versandTag(id){ const v=(document.getElementById(id)||{}).value||''; if(!nkDatum(v)||v<'1990'){ alert('Bitte ein vollständiges Versanddatum eintragen.'); return ''; } if(v>heute()){ alert('Das Versanddatum liegt in der Zukunft. Trage es ein, wenn das Schreiben verschickt ist.'); return ''; } return v; }
+async function indexVerschickt(ei,mi){
+  const m=store.mv(ei,mi), id=m.id, proz=+m.idxProzent||0, tag=_versandTag('mh_versand_'+id); if(!tag) return;
+  if(!proz){ alert('Bitte zuerst die Veränderung in % eintragen.'); return; }
+  if(!(await indexBeginnKlaeren(ei,mi,tag,true))) return;
+  const d=mhDatenIndex(ei,mi,null), stichtag=nkIndexStichtag(m), b=m.idxBeginn, a={datum:d.stichtag, prozent:proz, alteMiete:d.alteMiete, neueMiete:d.neueMiete, monat:d.monatBis, basisMonat:d.monatVon};
+  if(b&&b.stichtag===stichtag&&b.folge) a.neuerRhythmus=true;
+  if(nkIstAngekuendigt(m.ankuendigungen,stichtag)) store.setAnk(ei,mi,stichtag,null); /* früherer Haken ohne Datum */
+  store.setMvFeld(ei,mi,'idxAnpassungen',(m.idxAnpassungen||[]).concat([a])); store.setMvNum(ei,mi,'grundmiete',a.neueMiete);
+  store.setAnk(ei,mi,a.datum,{verschicktAm:tag, snapshot:d, typ:'Index'});
+  ['idxProzent','idxIndexMonat','idxVorMonat','idxBeginn','idxSchreibenAm'].forEach(f=>store.setMvFeld(ei,mi,f,''));
   renderEinheiten();
 }
-function indexAnpassungLoeschen(ei,mi,idx){
-  if(!confirm('Diese Anpassung wirklich löschen?')) return;
-  const m=store.mv(ei,mi);
-  const liste=nkIndexAnpassungLoeschen(m.idxAnpassungen, idx);
-  store.setMvFeld(ei,mi,'idxAnpassungen', liste);
-  store.setMvNum(ei,mi,'grundmiete', nkIndexAktuelleMiete(m.idxAusgangsmiete, liste));
-  renderEinheiten();
+/* Ältere Erhöhung ohne Versanddatum: nur das Datum nachtragen, der Beginn bleibt. */
+function indexVersandNachtragen(ei,mi,idx){
+  const m=store.mv(ei,mi), a=(m.idxAnpassungen||[])[idx], tag=_versandTag('mh_versand_'+m.id+'_'+idx); if(!a||!tag) return;
+  store.setAnk(ei,mi,a.datum,{verschicktAm:tag, snapshot:nkAnkSnapshot(m.ankuendigungen,a.datum)||mhDatenIndex(ei,mi,idx), typ:'Index'}); renderEinheiten();
+}
+/* Letzte Erhöhung wieder öffnen: Die Eingaben stehen danach wieder in der offenen Zeile. */
+function indexRueckgaengig(ei,mi){
+  const m=store.mv(ei,mi), l=m.idxAnpassungen||[], a=l[l.length-1]; if(!a) return; const snap=nkAnkSnapshot(m.ankuendigungen,a.datum), va=nkAnkVerschicktAm(m.ankuendigungen,a.datum);
+  if(!confirm('Erhöhung zum '+fmtDatum(a.datum)+' wieder öffnen?\n\nDanach gilt wieder die Miete von '+eur(a.alteMiete)+'. Deine Eingaben bleiben in der Zeile stehen.'+(va||snap?'\n\nDas Versanddatum'+(va?' ('+fmtDatum(va)+')':'')+' und der festgehaltene Stand des Schreibens werden verworfen.':''))) return;
+  const ci=(m.chronik||[]).findIndex(c=>c.datum===a.datum&&!nkChronikMiete(c)&&nkChronikInMietentwicklung(c,m)); if(ci>=0) store.removeChronik(ei,mi,ci);
+  store.setAnk(ei,mi,a.datum,null); store.setMvFeld(ei,mi,'idxAnpassungen',l.slice(0,-1)); store.setMvNum(ei,mi,'grundmiete',nkIndexAktuelleMiete(m.idxAusgangsmiete,l.slice(0,-1)));
+  store.setMvNum(ei,mi,'idxProzent',+a.prozent||0); store.setMvFeld(ei,mi,'idxIndexMonat',a.monat||''); store.setMvFeld(ei,mi,'idxVorMonat',a.basisMonat||'');
+  const st=nkIndexStichtag(m); store.setMvFeld(ei,mi,'idxBeginn',a.datum!==st?{stichtag:st, datum:a.datum, folge:!!a.neuerRhythmus}:''); renderEinheiten();
+}
+/* Einmalige Änderung zurücknehmen; bei älteren Einträgen ist der Bezug zur Miete unbekannt, dort wird nur die Zeile gelöscht. */
+function adhocRueckgaengig(ei,mi,ci){
+  const m=store.mv(ei,mi), c=(m.chronik||[])[ci], x=c&&nkChronikMiete(c); if(!x) return; const gleich=(a,b)=>Math.abs(a-b)<0.005;
+  const inListe=!x.altbestand&&nkMieteListe(m).some(a=>a.ab===x.ab&&gleich(a.betrag,x.neu)), fest=!x.altbestand&&!inListe&&gleich(+m.grundmiete||0,x.neu), wirkt=inListe||fest;
+  if(!confirm('Änderung vom '+fmtDatum(c.datum)+' löschen?\n\n'+(wirkt?'Danach gilt wieder die Miete von '+eur(x.alt)+'.':'Die eingetragene Grundmiete ändert sich dadurch nicht.')+((c.dateien||[]).length?'\n\nAngehängte Dateien bleiben im Ordner des Mieters.':''))) return;
+  if(inListe) store.setMieteAb(ei,mi,nkMieteListe(m).filter(a=>a.ab!==x.ab)); if(fest) store.setMvNum(ei,mi,'grundmiete',x.alt);
+  store.removeChronik(ei,mi,ci); renderEinheiten();
 }
 /* US-72: offene Mieterhöhung? (fälliger/bald fälliger Stichtag ohne verschickte Ankündigung)
    – steuert das Warn-Dreieck hinter dem Mieternamen, auch bei zugeklapptem Vertrag. */
@@ -567,48 +576,20 @@ function mhWarnung(m){
   if(!m || !m.mhTyp) return false;
   const h=heute(); const ank=m.ankuendigungen||{};
   if(m.mhTyp==='index'){
-    const st=nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, (m.idxAnpassungen||[]).length);
+    const st=nkIndexBeginn(m);
     return (nkIndexFaellig(st,h) || nkBaldFaellig(st,h,3)) && !nkIstAngekuendigt(ank,st); /* AC-2a: angekündigte Anpassung warnt nicht mehr */
-  }
-  if(m.mhTyp==='staffel'){
-    const plan=nkStaffelPlan(m.stafBeginn, m.stafEnde, m.stafFrequenz, m.stafAusgangsmiete, m.stafBetrag);
-    return plan.some(s=> (nkIndexFaellig(s.datum,h)||nkBaldFaellig(s.datum,h,3)) && !nkIstAngekuendigt(ank,s.datum));
   }
   return false;
 }
-/* US-121 Phase 4 Teil 2 (Dummy-Feinschliff): kompakte "Nächste Erhöhung"-Zeile, sichtbar auch bei
-   eingeklappten Automatik-Details – liefert Stichtag/Frequenz-Text/Ankündigen-Checkbox unabhängig
-   vom Typ (Index/Staffel), ohne die bestehende indexBlock()-Logik anzufassen. */
-function mhNaechsteInfo(m,ei,mi){
-  if(!m || !m.mhTyp) return null;
-  const h=heute(); const ank=m.ankuendigungen||{};
-  const freqLabel=(f)=> (+f===1?'jährlich':'alle '+(+f||1)+' Jahre');
-  /* Ralf-Vorgabe 2026-07-10: dieselbe Fällig/bald-fällig-Einfärbung wie im aufgeklappten Index-Block
-     (siehe "Nächste Erhöhung zum ..." dort) – einmal berechnet, für Index UND Staffel gleich genutzt.
-     Bereits angekündigte Stichtage werten (wie bei mhWarnung) nicht mehr als fällig/bald fällig. */
-  const mitFaelligkeit=(datum, freqLabelText, checked, onToggle)=>{
-    const faellig=nkIndexFaellig(datum,h) && !checked;
-    const bald=!faellig && nkBaldFaellig(datum,h,3) && !checked;
-    return { datum, freqLabel:freqLabelText, checked, onToggle, faellig, bald };
-  };
-  if(m.mhTyp==='index'){
-    const anz=(m.idxAnpassungen||[]).length;
-    const datum=nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, anz);
-    if(!datum) return null;
-    return mitFaelligkeit(datum, freqLabel(m.idxFrequenz||1), nkIstAngekuendigt(ank,datum),
-      'idxVorabAnkuendigung('+ei+','+mi+',\''+jsArg(datum)+'\',this.checked)');
-  }
-  if(m.mhTyp==='staffel'){
-    const plan=nkStaffelPlan(m.stafBeginn, m.stafEnde, m.stafFrequenz, m.stafAusgangsmiete, m.stafBetrag);
-    if(!plan.length) return null;
-    const next = plan.find(s=> (nkIndexFaellig(s.datum,h)||nkBaldFaellig(s.datum,h,3)) && !nkIstAngekuendigt(ank,s.datum))
-              || plan.find(s=> nkDatum(s.datum) > nkDatum(h))
-              || plan[plan.length-1];
-    return mitFaelligkeit(next.datum, freqLabel(m.stafFrequenz||1), nkIstAngekuendigt(ank,next.datum),
-      'staffelAnkuendigung('+ei+','+mi+',\''+jsArg(next.datum)+'\',this.checked)');
-  }
+/* Nächste Erhöhung für die zugeklappte Leiste: {datum, faellig, bald} oder null. Staffeln gelten ohne Schreiben und werden nicht fällig. */
+function mhNaechsteInfo(m){
+  const h=heute();
+  if(m.mhTyp==='index'){ const datum=nkIndexBeginn(m); if(!datum) return null; const offen=!nkIstAngekuendigt(m.ankuendigungen,datum), faellig=offen&&nkIndexFaellig(datum,h); return { datum, faellig, bald:offen&&!faellig&&nkBaldFaellig(datum,h,3) }; }
+  if(m.mhTyp==='staffel'){ const n=nkStaffelPlan(m.stafBeginn,m.stafEnde,m.stafFrequenz,m.stafAusgangsmiete,m.stafBetrag).find(s=>s.datum>h); return n?{ datum:n.datum, faellig:false, bald:false }:null; }
   return null;
 }
+/* Aus „Termine & Wartung“: Mietentwicklung dieses Mieters aufgeklappt zeigen. */
+function mhOeffnen(id){ ui.expandedAutomatik.add(id); go(7); setTimeout(()=>{ const el=document.getElementById('mh_'+id); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); },60); }
 /* Automatik-Details hinter einer Leiste verstecken (Dummy5/Ralf-Konzept 2026-07-07, ersetzt die
    bisherige "▸ Automatik-Details"-Lasche durch die "┃ Mieterhöhungen"-Leiste): die bestehende
    indexBlock()-Ausgabe bleibt inhaltlich unverändert (Konzept dafür folgt in einer eigenen
@@ -616,22 +597,19 @@ function mhNaechsteInfo(m,ei,mi){
    eingeklappt sichtbar. */
 function toggleAutomatik(id){ if(ui.expandedAutomatik.has(id)) ui.expandedAutomatik.delete(id); else ui.expandedAutomatik.add(id); renderEinheiten(); }
 function mhAutomatikSection(m,ei,mi){
-  const info=mhNaechsteInfo(m,ei,mi);
+  const info=mhNaechsteInfo(m);
   const open=ui.expandedAutomatik.has(m.id);
   /* Ralf-Feedback 2026-07-07: "┃"-Marker raus (half ohnehin nicht als Zustandssignal) – Formsprache
      wie der bestehende Kosten-Aufklapper (.status-toggle, Chevron-Drehung); aufgeklappter Inhalt
      bekommt zusätzlich ein weisses Panel (.index-block) als sichtbaren Kontrast zur getönten Karte. */
-  let out='<div class="mv-grid section-bar-wrap"><div style="grid-column:c0 / c5"><button type="button" class="status-toggle section-bar" onclick="toggleAutomatik('+m.id+')">Mieterhöhungen <span class="chev">'+(open?'▴':'▾')+'</span></button></div></div>';
+  let out='<div class="mv-grid section-bar-wrap" id="mh_'+m.id+'"><div style="grid-column:c0 / c5"><button type="button" class="status-toggle section-bar" onclick="toggleAutomatik('+m.id+')">Mietentwicklung <span class="chev">'+(open?'▴':'▾')+'</span></button></div></div>';
   if(open){
     out+=indexBlock(m,ei,mi); /* Details bereits vollständig sichtbar (inkl. eigener "Nächste Erhöhung"-Zeile) – keine doppelte Zusammenfassung. */
   } else if(info){
-    /* Zusammenfassungszeile: Checkbox jetzt in c5 (dieselbe Spalte wie "läuft"/"gewerblich" oben –
-       kein eigenes c6 mehr seit Wegfall der Vertrag-Spalte). */
     out+='<div class="mv-grid" style="align-items:center;">'+
       '<div class="mh-titel" style="grid-column:c0 / c5;color:'+(info.faellig?'var(--nachzahlung)':'inherit')+';">Nächste Erhöhung zum <b>'+fmtDatum(info.datum)+'</b>'+
       (info.faellig?' <span style="color:var(--nachzahlung);">'+WARN_ICON+' fällig</span>':(info.bald?' <span>'+WARN_ICON+' bald fällig</span>':''))+
       '</div>'+
-      '<div class="mv-vcenter" style="grid-column:c5"><label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-s);color:var(--muted);"><input type="checkbox" '+(info.checked?'checked':'')+' onchange="'+info.onToggle+'"> angekündigt</label></div>'+
     '</div>';
   }
   return out;
@@ -653,12 +631,12 @@ function mhDatenIndex(ei,mi,idx){ /* idx==null => offene (pending) Anpassung */
   let datum,stichtag1,alteMiete,prozent,monatVon,monatBis,neueMiete;
   if(idx==null){
     const anz=(m.idxAnpassungen||[]).length;
-    datum=nkIndexNaechsteAnpassung(m.idxEinzug,m.idxFrequenz,anz);
+    datum=nkIndexBeginn(m);
     stichtag1=anz?m.idxAnpassungen[anz-1].datum:(m.idxEinzug||'');
     alteMiete=nkIndexAktuelleMiete(m.idxAusgangsmiete,m.idxAnpassungen);
     prozent=+m.idxProzent||0;
     monatVon=m.idxVorMonat||nkIndexBasisMonat(m.idxEinzug,m.idxAnpassungen);
-    monatBis=m.idxIndexMonat||nkIndexVerwendeterMonat(datum);
+    monatBis=m.idxIndexMonat||nkIndexVerwendeterMonat(nkIndexStichtag(m)); /* nie neuer als zum vereinbarten Stichtag */
     neueMiete=nkIndexNeueMiete(alteMiete,prozent);
   } else {
     const a=m.idxAnpassungen[idx];
@@ -692,21 +670,6 @@ function mhEntfernenBestaetigt(datumVerschickt, snap, live){
     'Wenn du den Haken entfernst, wird der eingefrorene Stand verworfen; ein neu erzeugtes PDF entspricht dann nicht mehr dem versendeten Schreiben. Fortfahren?';
   return confirm(txt);
 }
-function indexAnkuendigung(ei,mi,idx,checked){
-  const m=store.mv(ei,mi); const a=(m.idxAnpassungen||[])[idx]; if(!a) return;
-  const datum=a.datum; const ankM=m.ankuendigungen||{};
-  if(checked){
-    store.setAnk(ei,mi,datum,{verschicktAm:heute(), snapshot:mhDatenIndex(ei,mi,idx), typ:'Index'});
-  } else {
-    const snap=nkAnkSnapshot(ankM,datum);
-    if(snap && !mhEntfernenBestaetigt(nkAnkVerschicktAm(ankM,datum), snap, mhDatenIndex(ei,mi,idx))){ renderEinheiten(); return; }
-    store.setAnk(ei,mi,datum,null);
-  }
-  renderEinheiten();
-}
-/* AC-2a (US-118): Ankündigung der kommenden (noch nicht übernommenen) Index-Anpassung.
-   Nutzt dieselbe mhAngekuendigt-Map wie der Termine-Reiter (Stichtag-keyed) -> beidseitig verknüpft. */
-function idxVorabAnkuendigung(ei,mi,stichtag,checked){ store.setMhAngekuendigt(ei,mi,stichtag,checked); renderEinheiten(); }
 /* US-70: Staffel – gültige Miete automatisch aus dem Plan ableiten und als Soll setzen.
    Code-Review-Fund 2026-07-10: ohne Enddatum liefert nkStaffelPlan() eine leere Liste, wodurch
    nkStaffelMieteAm() unbemerkt für immer die reine Ausgangsmiete zurückgibt (die tatsächlich
@@ -769,11 +732,13 @@ function staffelAnkuendigung(ei,mi,datum,checked){
   renderEinheiten();
 }
 /* US-69: Mieterhöhungs-Anschreiben als PDF (eingefrorener Schnappschuss, sonst Live-Daten). */
-function indexAnschreibenPdf(ei,mi){
+async function indexAnschreibenPdf(ei,mi){
   if(typeof ensurePdfLib==='function' && !ensurePdfLib()) return;
   const m=store.mv(ei,mi);
-  if(!(+m.idxProzent||0)){ alert('Bitte zuerst die Indexveränderung in % eintragen.'); return; }
+  if(!(+m.idxProzent||0)){ alert('Bitte zuerst die Veränderung in % eintragen.'); return; }
+  if(!(await indexBeginnKlaeren(ei,mi,heute(),false))) return;
   buildMieterhoehungPdf(mhDatenIndex(ei,mi,null)).save('Mieterhoehung-'+pdfSafeName(m.mieter)+'.pdf');
+  store.setMvFeld(ei,mi,'idxSchreibenAm',heute()); renderEinheiten();
 }
 function indexAnschreibenPdfRow(ei,mi,idx){
   if(typeof ensurePdfLib==='function' && !ensurePdfLib()) return;
@@ -787,28 +752,45 @@ function staffelAnschreibenPdf(ei,mi,datum,alteMiete,neueMiete,betrag){
   const daten=snap || mhDatenStaffel(ei,mi,datum,alteMiete,neueMiete,betrag);
   buildMieterhoehungPdf(daten).save('Mieterhoehung-'+pdfSafeName(m.mieter)+'.pdf');
 }
-/* US-102-Schliff: Index-Anpassung samt zugehörigem Chronik-Eintrag löschen (gleiches Datum) und die
-   Miete neu berechnen – aufgerufen vom × der Chronik-Zeile, wenn sie zu einer Index-Anpassung gehört. */
-function indexEintragLoeschen(ei,mi,ci,idxAnp){
-  if(!confirm('Diese Index-Anpassung und den zugehörigen Chronik-Eintrag wirklich löschen?')) return;
-  const m=store.mv(ei,mi);
-  const liste=nkIndexAnpassungLoeschen(m.idxAnpassungen, idxAnp);
-  store.setMvFeld(ei,mi,'idxAnpassungen', liste);
-  store.setMvNum(ei,mi,'grundmiete', nkIndexAktuelleMiete(m.idxAusgangsmiete, liste));
-  store.removeChronik(ei,mi,ci);
-  renderEinheiten();
+/* US-199: Mietentwicklung als feste Liste. Zeilen wandern nie, die offene Erhöhung steht immer unten. */
+function mietentwicklungHtml(m,ei,mi){
+  const l=nkMietentwicklung(m,state.objekt), h=heute(), ank=m.ankuendigungen||{}, letzteI=(m.idxAnpassungen||[]).length-1, letzteE=l.filter(z=>z.art==='einmalig').pop();
+  const jetzt=l.filter(z=>z.datum&&z.datum<=h).pop(), knopf=(t,f)=>'<button type="button" class="linklike" onclick="'+f+'">'+t+'</button>', wert=(a,n)=>a==null?'<b>'+eur(n)+'</b>':eur(a)+' → <b>'+eur(n)+'</b>';
+  const versand=(id,f)=>'<label>verschickt am <input type="date" id="'+id+'" max="'+h+'"></label> <button type="button" class="btn-ghost" onclick="'+f+'">Eintragen</button>';
+  const zeile=(z)=>{ let grund=esc(z.grund||''), rechts='';
+    if(z.art==='index'){ const va=nkAnkVerschicktAm(ank,z.datum); grund='Index '+(z.von?nkMonatDE(z.von).replace('-','/')+' → ':'')+nkMonatDE(z.bis).replace('-','/')+', +'+nkFmtBetrag(z.prozent)+' %';
+      rechts=(va?'<span class="st-ok">✓ verschickt '+fmtDatum(va)+'</span> ':versand('mh_versand_'+m.id+'_'+z.idx,'indexVersandNachtragen('+ei+','+mi+','+z.idx+')')+' ')+knopf('Schreiben (PDF)','indexAnschreibenPdfRow('+ei+','+mi+','+z.idx+')')+(z.idx===letzteI?' '+knopf('Rückgängig','indexRueckgaengig('+ei+','+mi+')'):''); }
+    if(z.art==='staffel'){ const a=nkIstAngekuendigt(ank,z.datum), va=nkAnkVerschicktAm(ank,z.datum); grund='Staffel +'+eur(z.neu-z.alt);
+      rechts='<label class="staffel-ank"><input type="checkbox" '+(a?'checked':'')+' onchange="staffelAnkuendigung('+ei+','+mi+',\''+jsArg(z.datum)+'\',this.checked)"> Schreiben verschickt'+(va?' '+fmtDatum(va):'')+'</label> '+knopf('Schreiben (PDF)','staffelAnschreibenPdf('+ei+','+mi+',\''+jsArg(z.datum)+'\','+z.alt+','+z.neu+','+nkCentRund(z.neu-z.alt)+')'); }
+    if(z.art==='einmalig'){ grund='Einmalige Änderung'+(z.grund?': '+esc(z.grund):''); if(z===letzteE||z.altbestand) rechts=knopf(z.altbestand?'Löschen':'Rückgängig','adhocRueckgaengig('+ei+','+mi+','+z.ci+')'); }
+    return '<div class="me-zeile'+(z===jetzt?' jetzt':'')+'"><span>'+(z.datum?fmtDatum(z.datum):'–')+'</span><span>'+wert(z.alt,z.neu)+(z===jetzt?' <span class="pill">gilt jetzt</span>':'')+'</span><span>'+grund+'</span><span class="me-rechts">'+rechts+'</span></div>'; };
+  return '<div class="chronik-titel">Alle Mieten (Kaltmiete)</div><div class="me-liste">'+l.map(zeile).join('')+(m.mhTyp==='index'?indexOffeneZeile(m,ei,mi):'')+'</div>'+(m.mhTyp==='staffel'?'<div class="hint">Staffeln gelten automatisch ab ihrem Datum. Ein Schreiben ist freiwillig.</div>':'');
+}
+/* Die offene Erhöhung: drei Schritte, der jeweils nächste ist hervorgehoben. */
+function indexOffeneZeile(m,ei,mi){
+  const st=nkIndexStichtag(m), beginn=nkIndexBeginn(m), h=heute(); if(!beginn) return '';
+  const d=mhDatenIndex(ei,mi,null), proz=+m.idxProzent||0, schritt=!proz?1:(m.idxSchreibenAm?3:2), faellig=nkIndexFaellig(beginn,h), bald=!faellig&&nkBaldFaellig(beginn,h,3), frist=nkMitteilungsfrist(beginn);
+  const monat=(w,t,wert)=>{ const p=String(wert||'').split('-'); return '<label>'+t+' (MM / JJJJ)<span class="mh-monyear"><select class="mh-month" onchange="updIdxMonatTeil('+ei+','+mi+',\''+w+'\',\'m\',this.value)">'+Array.from({length:12},(_,i)=>{const v=String(i+1).padStart(2,'0');return '<option value="'+v+'"'+(p[1]===v?' selected':'')+'>'+v+'</option>';}).join('')+'</select>'+
+    '<input class="mh-year" type="number" min="2000" max="2100" value="'+(p[0]||'')+'" onchange="updIdxMonatTeil('+ei+','+mi+',\''+w+'\',\'y\',this.value)"></span></label>'; };
+  const S=(n,t,inhalt)=>'<div class="me-schritt'+(n===schritt?' dran':'')+(n>schritt&&!proz?' spaeter':'')+'"><b>'+n+'. '+t+'</b>'+inhalt+'</div>';
+  return '<div class="me-offen"><div class="me-zeile"><span><b>'+fmtDatum(beginn)+'</b></span><span>'+(proz?eur(d.alteMiete)+' → <b>'+eur(d.neueMiete)+'</b>':eur(d.alteMiete)+' → …')+'</span><span>Nächste Erhöhung'+(faellig?' <span class="st-offen">'+WARN_ICON+' fällig</span>':(bald?' '+WARN_ICON+' bald fällig':''))+(beginn!==st?' <span class="muted">(statt '+fmtDatum(st)+')</span>':'')+'</span>'+
+    '<span class="me-rechts muted">'+(frist&&frist>=h?'Schreiben muss bis '+fmtDatum(frist)+' beim Mieter sein':'')+'</span></div>'+
+    S(1,'Veränderung eintragen','<div class="mh-input-row">'+monat('vor','Vorheriger Index',d.monatVon)+monat('folge','Folge-Index vom',d.monatBis)+'<label>Veränderung %<input class="short" type="text" inputmode="decimal" value="'+(proz?nkFmtFeld(proz):'')+'" placeholder="z. B. 2,0" onchange="updIdxNum('+ei+','+mi+',\'idxProzent\',this.value)"></label></div>'+
+      (proz?'<div class="muted">'+eur(d.alteMiete)+' + '+nkFmtFeld(proz)+' % = '+eur(d.rohNeu)+', abgerundet auf volle Euro: '+eur(d.neueMiete)+'</div>':''))+
+    S(2,'Schreiben erstellen','<div><button type="button" class="'+(schritt===2?'btn-primary':'btn-ghost')+'"'+(proz?'':' disabled')+' onclick="indexAnschreibenPdf('+ei+','+mi+')">Schreiben (PDF)</button>'+(m.idxSchreibenAm?' <span class="muted">erstellt am '+fmtDatum(m.idxSchreibenAm)+'</span>':'')+'</div>')+
+    S(3,'Nach dem Versand das Datum eintragen','<div><label>verschickt am <input type="date" id="mh_versand_'+m.id+'" max="'+h+'" value="'+(proz?h:'')+'"'+(proz?'':' disabled')+'></label> <button type="button" class="'+(schritt===3?'btn-primary':'btn-ghost')+'"'+(proz?'':' disabled')+' onclick="indexVerschickt('+ei+','+mi+')">Eintragen</button> <span class="muted">Erst danach gilt die neue Miete.</span></div>')+'</div>';
 }
 function indexBlock(m,ei,mi){
   const typ=m.mhTyp||'';
   let h='<div class="index-block">'+
-    '<div class="hf-raster">'+hfFeld('Mieterhöhung',
+    '<div class="hf-raster">'+hfFeld('Art der Mieterhöhung',
       '<select onchange="updMhTyp('+ei+','+mi+',this.value)">'+
       '<option value=""'+(typ===''?' selected':'')+'>— keine —</option>'+
       '<option value="index"'+(typ==='index'?' selected':'')+'>Index (§ 557b)</option>'+
       '<option value="staffel"'+(typ==='staffel'?' selected':'')+'>Staffel (§ 557a)</option>'+
       /* Ralf-Vorgabe: Adhoc als vierter, gleichrangiger Wert derselben Combobox – Index/Staffel und
          Adhoc schließen sich gegenseitig aus, kein eigener Button daneben (siehe adhocUebernehmen). */
-      '<option value="adhoc"'+(typ==='adhoc'?' selected':'')+'>Adhoc</option>'+
+      '<option value="adhoc"'+(typ==='adhoc'?' selected':'')+'>Einmalige Änderung</option>'+
       '</select>','hf-2u')+'</div>';
   if(typ===''){
     /* Ralf-Vorgabe 2026-07-10: "Miete bei Einzug"/"Urspr. NK/Monat" waren zuvor immer sichtbar,
@@ -844,58 +826,16 @@ function indexBlock(m,ei,mi){
       '</div></div>';
   }
   if(typ==='index'){
-    const anz=(m.idxAnpassungen||[]).length;
-    const stichtag2=nkIndexNaechsteAnpassung(m.idxEinzug, m.idxFrequenz, anz);
-    const faellig=nkIndexFaellig(stichtag2, heute());
-    const bald=nkBaldFaellig(stichtag2, heute(), 3);
-    const frist=nkMitteilungsfrist(stichtag2);
-    const basis=nkIndexAktuelleMiete(m.idxAusgangsmiete, m.idxAnpassungen);
-    const proz=+m.idxProzent||0;
-    const erh=nkIndexErhoehungsbetrag(basis, proz);
-    const neue=nkIndexNeueMiete(basis, proz);
-    const monatGewaehlt=m.idxIndexMonat||nkIndexVerwendeterMonat(stichtag2);
-    const basisMonat=nkIndexBasisMonat(m.idxEinzug, m.idxAnpassungen);
-    const mg=monatGewaehlt.split('-'); const my=mg[0]||'', mm=mg[1]||'';
     h+='<div class="heiz-felder">'+
-      hfFeld('Beginn / Einzug','<input type="date" value="'+(m.idxEinzug||'')+'" onchange="store.setMvFeld('+ei+','+mi+',\'idxEinzug\',this.value)" onblur="renderEinheiten()">')+
-      hfFeld('Miete bei Einzug','<input type="text" inputmode="decimal" value="'+nkFmtBetrag(m.idxAusgangsmiete||0)+' €" onchange="updIdxNum('+ei+','+mi+',\'idxAusgangsmiete\',this.value)">')+
-      hfFeld('Anpassungsintervall','<input type="number" min="1" step="1" value="'+(m.idxFrequenz||1)+'" onchange="updIdxNum('+ei+','+mi+',\'idxFrequenz\',+this.value)">')+
+      hfFeld('Referenzstichtag','<input type="date" value="'+(m.idxEinzug||'')+'" onchange="store.setMvFeld('+ei+','+mi+',\'idxEinzug\',this.value)" onblur="renderEinheiten()">')+
+      hfFeld('Miete an Referenzstichtag','<input type="text" inputmode="decimal" value="'+nkFmtBetrag(m.idxAusgangsmiete||0)+' €" onchange="updIdxNum('+ei+','+mi+',\'idxAusgangsmiete\',this.value)">')+
+      hfFeld('Start der Indexmiete','<input type="date" title="Ab hier zählen die Anpassungsintervalle. Die erste Erhöhung ist ein Intervall später möglich." value="'+nkIndexStart(m)+'" onchange="store.setMvFeld('+ei+','+mi+',\'idxStart\',this.value)" onblur="renderEinheiten()">')+
+      hfFeld('Anpassungsintervall (Jahr/e)','<input type="number" min="1" step="1" value="'+(m.idxFrequenz||1)+'" onchange="updIdxNum('+ei+','+mi+',\'idxFrequenz\',+this.value)">')+
     '</div>';
     if(!nkIndexFrequenzGueltig(m.idxFrequenz||1)) h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Frequenz muss eine ganze Zahl ab 1 Jahr sein (§ 557b).</div>';
-    h+='<div class="mh-aktuell">Aktuell gültige Miete: <b>'+eur(basis)+'</b></div>';
-    /* US-102-Schliff: „Bisherige Anpassungen" wandern nach unten in die Anpassungs-Chronik (indexHistRows),
-       damit sie sich nicht zwischen die oberen Eingabefelder quetschen. */
-    /* Fälligkeits-Warnung – außerhalb der Box */
-    h+='<div class="mh-titel" style="color:'+(faellig?'var(--nachzahlung)':'inherit')+';">Nächste Erhöhung zum <b>'+fmtDatum(stichtag2)+'</b>'+
-      (faellig?' <span style="color:var(--nachzahlung);">'+WARN_ICON+' fällig</span>':(bald?' <span>'+WARN_ICON+' bald fällig</span>':''))+
-      ' <span class="info" title="Mitteilungsfrist in Textform (§ 557b): '+(frist?fmtDatum(frist):'—')+'">ⓘ</span></div>';
-    /* Box „Neue Anpassung": vorheriger Index → Folge-Index → % → Formel */
-    const vorMonat=m.idxVorMonat||basisMonat; const vp=vorMonat.split('-'); const vmy=vp[0]||'', vmm=vp[1]||'';
-    const rohNeu=basis+erh;
-    h+='<div class="index-naechste">'+
-      '<div class="chronik-titel">Neue Anpassung</div>'+
-      '<div class="mh-input-row">'+
-        '<label>Vorheriger Index<span class="mh-monyear">'+
-          '<select class="mh-month" onchange="updIdxMonatTeil('+ei+','+mi+',\'vor\',\'m\',this.value)">'+NK_MONATSNAMEN.map((nm,idx)=>{const v=String(idx+1).padStart(2,'0');return '<option value="'+v+'"'+(vmm===v?' selected':'')+'>'+nm+'</option>';}).join('')+'</select>'+
-          '<input class="mh-year" type="number" min="2000" max="2100" value="'+vmy+'" onchange="updIdxMonatTeil('+ei+','+mi+',\'vor\',\'y\',this.value)">'+
-        '</span></label>'+
-        '<label>Folge-Index vom<span class="mh-monyear">'+
-          '<select class="mh-month" onchange="updIdxMonatTeil('+ei+','+mi+',\'folge\',\'m\',this.value)">'+NK_MONATSNAMEN.map((nm,idx)=>{const v=String(idx+1).padStart(2,'0');return '<option value="'+v+'"'+(mm===v?' selected':'')+'>'+nm+'</option>';}).join('')+'</select>'+
-          '<input class="mh-year" type="number" min="2000" max="2100" value="'+my+'" onchange="updIdxMonatTeil('+ei+','+mi+',\'folge\',\'y\',this.value)">'+
-        '</span></label>'+
-        '<label>Veränderung %<input class="short" type="text" inputmode="decimal" value="'+(proz?nkFmtBetrag(proz):'')+'" placeholder="z. B. 2,0" onchange="updIdxNum('+ei+','+mi+',\'idxProzent\',this.value)"></label>'+
-      '</div>'+
-      '<div class="mh-formel">'+eur(basis)+' × (1 + '+nkFmtBetrag(proz)+' %) = '+eur(rohNeu)+' → <b title="abgerundet auf volle Euro">'+eur(neue)+'</b> <span class="hint">(abgerundet)</span>'+
-        ' <button class="addrow" onclick="indexUebernehmen('+ei+','+mi+')">Anpassung übernehmen</button>'+
-        ' <button class="addrow" onclick="indexAnschreibenPdf('+ei+','+mi+')">Ankündigung als PDF</button>'+
-        /* AC-2a (US-118): Ankündigung der KOMMENDEN Index-Anpassung – verbunden mit dem Termine-Reiter
-           (mhAngekuendigt, Stichtag-keyed). Setzen rückt dort den nächsten Termin nach. */
-        ' <label class="staffel-ank"><input type="checkbox" '+(nkIstAngekuendigt(m.ankuendigungen||{}, stichtag2)?'checked':'')+' onchange="idxVorabAnkuendigung('+ei+','+mi+',\''+jsArg(stichtag2)+'\',this.checked)"> angekündigt</label></div>'+
-    '</div>';
   }
   if(typ==='staffel'){
     const plan=nkStaffelPlan(m.stafBeginn, m.stafEnde, m.stafFrequenz, m.stafAusgangsmiete, m.stafBetrag);
-    const aktuell=nkStaffelMieteAm(plan, m.stafAusgangsmiete, heute());
     const ank=m.ankuendigungen||{};
     /* Beginn/Enddatum koppeln: Zeitraum max. 15 Jahre, sonst kein (riesiger) Plan + Hinweis. */
     const spanZuGross = (function(){ const e=nkDatum(m.stafEnde); return !!(e && nkDatum(m.stafBeginn) && e > nkDatum(nkPlusJahre(m.stafBeginn,15))); })();
@@ -908,25 +848,9 @@ function indexBlock(m,ei,mi){
     '</div>';
     if(!m.stafEnde) h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Bitte ein Enddatum der Staffelvereinbarung angeben – ohne Enddatum wird die Miete NICHT automatisch auf die fällige Stufe angehoben.</div>';
     if(!nkIndexFrequenzGueltig(m.stafFrequenz||1)) h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Frequenz muss eine ganze Zahl ab 1 Jahr sein (§ 557a).</div>';
-    /* Code-Review-Fund 2026-07-10: ohne Enddatum (leerer plan) waere "aktuell" nur die
-       Ausgangsmiete - keinen plausibel wirkenden, aber falschen Wert anzeigen. */
-    h+='<div class="mh-aktuell">Aktuell gültige Miete: <b>'+((spanZuGross||!m.stafEnde)?'—':eur(aktuell))+'</b></div>';
     if(spanZuGross){
       h+='<div class="leer-hint" style="color:var(--nachzahlung);">'+WARN_ICON+' Der Zeitraum zwischen Beginn und Enddatum darf höchstens 15 Jahre betragen. Bitte Beginn und Enddatum prüfen.</div>';
-    } else if(plan.length){
-      h+='<div class="chronik-titel">Staffelplan</div>';
-      h+=plan.map(s=>{
-        const erreicht=nkIndexFaellig(s.datum, heute());
-        const istAng=nkIstAngekuendigt(ank,s.datum); const angDatum=nkAnkVerschicktAm(ank,s.datum);
-        const warn=erreicht && !istAng;
-        return '<div class="index-hist'+(warn?' staffel-warn':'')+'">'+
-          '<div class="ih-text">'+fmtDatum(s.datum)+': '+eur(s.alteMiete)+' + '+eur(s.neueMiete-s.alteMiete)+' = <b>'+eur(s.neueMiete)+'</b>'+
-          (warn?' <span style="color:var(--nachzahlung);">'+WARN_ICON+' fällig</span>':'')+'</div>'+
-          '<div class="ih-actions"><label class="staffel-ank"'+(istAng&&angDatum?' title="verschickt am '+fmtDatum(angDatum)+'"':'')+'><input type="checkbox" '+(istAng?'checked':'')+' onchange="staffelAnkuendigung('+ei+','+mi+',\''+jsArg(s.datum)+'\',this.checked)"> angekündigt</label>'+
-          ' <button class="addrow" onclick="staffelAnschreibenPdf('+ei+','+mi+',\''+jsArg(s.datum)+'\','+s.alteMiete+','+s.neueMiete+','+(s.neueMiete-s.alteMiete)+')">Ankündigung als PDF</button></div>'+
-        '</div>';
-      }).join('');
-    } else if(m.stafEnde){
+    } else if(m.stafEnde && !plan.length){
       h+='<div class="hint">Keine Stichtage im Zeitraum.</div>';
     }
     /* Behaltene versendete Ankündigungen, deren Stichtag nicht (mehr) im Plan liegt. */
@@ -941,11 +865,12 @@ function indexBlock(m,ei,mi){
       '</div>'; }).join('');
     }
   }
+  if(!(typ==='staffel' && (!m.stafEnde || nkDatum(m.stafEnde)>nkDatum(nkPlusJahre(m.stafBeginn,15))))) h+=mietentwicklungHtml(m,ei,mi);
   h+='</div>';
   return h;
 }
 function addChronik(ei,mi){ store.addChronik(ei,mi); const m=store.mv(ei,mi); const ci=(m.chronik||[]).length-1; if(ci>=0) store.setChronikFeld(ei,mi,ci,'datum',heute()); renderEinheiten(); } /* US-109-Schliff: neuer Eintrag mit heutigem Datum -> steht bei „neueste zuerst" oben */
-function delChronik(ei,mi,ci){ if(!confirm('Diesen Chronik-Eintrag wirklich löschen?')) return; store.removeChronik(ei,mi,ci); renderEinheiten(); }
+function delChronik(ei,mi,ci){ if(!confirm('Diese Notiz wirklich löschen?')) return; store.removeChronik(ei,mi,ci); renderEinheiten(); }
 function updChronik(ei,mi,ci,field,val){ store.setChronikFeld(ei,mi,ci,field,val); /* Datum: Neu-Zeichnen via onblur */ }
 function updChronikNum(ei,mi,ci,field,val){ store.setChronikFeld(ei,mi,ci,field,+val||0); renderEinheiten(); }
 function setChronikErledigt(ei,mi,ci,checked){ store.setChronikFeld(ei,mi,ci,'erledigt',checked); renderEinheiten(); }

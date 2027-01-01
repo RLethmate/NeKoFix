@@ -97,7 +97,7 @@ function wxLeer(ei, an){ const w=state.einheiten[ei].wechsel; w.leer=an; if(an&&
 function wxBeenden(ei){ const e=state.einheiten[ei], d=nkWechselDaten(e,state.objekt), w=e.wechsel;
   const done=Object.keys(NK_WECHSEL_PHASEN).filter(k=>!(k==='auszug'&&w.leer)).flatMap(k=>w.L[k]).filter(p=>p.s).sort((a,b)=>a.s.localeCompare(b.s));
   const chronik=d.fertig&&done.length;
-  _wxAendere(e,'Checkliste für '+e.name+' entfernt, die Mietverhältnisse bleiben.'+(chronik?' Erledigtes steht in der Chronik von „'+d.neu.mieter+'“.':''),()=>{
+  _wxAendere(e,'Checkliste für '+e.name+' entfernt, die Mietverhältnisse bleiben.'+(chronik?' Erledigtes steht unter „Notizen & Dokumente“ bei „'+d.neu.mieter+'“.':''),()=>{
     if(chronik){ store.addChronik(ei,e.mv.indexOf(d.neu)); const c=d.neu.chronik[d.neu.chronik.length-1]; c.datum=heute(); c.text='Mieterwechsel erledigt:\n'+done.map(p=>_wxDatum(p.s)+' '+p.x).join('\n'); }
     if(!d.fertig) wpZuordnen(e,0); delete e.wechsel; wx.auf=0; }); }
 /* ---------- Checkliste ---------- */

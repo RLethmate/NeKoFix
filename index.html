@@ -638,6 +638,19 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   .mh-formel{font-size:var(--fs-s);margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
   .index-naechste{display:block;border:1px solid var(--border,#d4d4d4);border-radius:6px;padding:10px;margin:8px 0;}
   .index-naechste.warn{border-color:var(--nachzahlung);}
+  /* US-199: Mietentwicklung, feste Liste */
+  .me-liste{border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:var(--fs-s);}
+  .me-zeile{display:grid;grid-template-columns:84px 250px minmax(170px,1fr) auto;gap:12px;align-items:center;padding:7px 10px;border-top:1px solid var(--line);}
+  .me-zeile:first-child{border-top:none;}
+  .me-zeile.jetzt{background:var(--soft);}
+  .me-rechts{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;}
+  .me-rechts label{white-space:nowrap;} .me-rechts input[type=checkbox]{width:auto;}
+  .me-rechts input[type=date],.me-schritt input[type=date]{width:150px;}
+  .me-offen{border-top:2px solid var(--primary);padding-bottom:8px;}
+  .me-schritt{margin:0 10px;padding:7px 10px;border-left:3px solid var(--line);}
+  .me-schritt.dran{border-left-color:var(--primary);background:var(--soft);}
+  .me-schritt.spaeter{opacity:.6;}
+  .me-schritt>div{margin-top:5px;}
   .mh-aktuell{font-size:var(--fs-s);color:var(--muted);margin:6px 0;}
   .mh-titel{margin-bottom:2px;}
   .mh-sub{font-size:var(--fs-s);color:var(--muted);margin:3px 0;}
@@ -645,7 +658,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   .mh-input-row label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-s);color:var(--muted);}
   .mh-input-row .addrow{align-self:flex-end;}
   .mh-monyear{display:flex;gap:6px;}
-  .mh-month{min-width:120px;}
+  .mh-month{min-width:64px;}
   .mh-year{width:84px;text-align:right;}
   .info{cursor:help;color:var(--accent,#0a7);font-weight:700;}
   .staffel-ank{font-size:var(--fs-xs);color:var(--muted);}

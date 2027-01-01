@@ -64,9 +64,6 @@ const store = {
   /* US-118 AC-2b: einheitlicher Ankündigungs-Speicher (Stichtag-keyed). entry=null -> löschen. */
   setAnk(ei,mi,stichtag,entry){ const m=state.einheiten[ei].mv[mi]; if(!m.ankuendigungen)m.ankuendigungen={};
     if(entry) m.ankuendigungen[stichtag]=entry; else delete m.ankuendigungen[stichtag]; commit(); },
-  /* US-111: Ankündigung einer KOMMENDEN Index-Mieterhöhung (Vorab, ohne Snapshot) aus Termine-Reiter
-     bzw. Vertragsteil merken; der nächste Stichtag rückt dadurch nach. Schreibt in die vereinte Map. */
-  setMhAngekuendigt(ei,mi,datum,checked){ this.setAnk(ei,mi,datum, checked?{verschicktAm:"", typ:"Index"}:null); },
   setZahlungFeld(field,val){ if(!state.zahlung) state.zahlung={}; state.zahlung[field]=val; commit(); }, /* US-51 */
   /* Techem-Import 2026-07-11: Vermieter-Felder, die aus einer Techem-Abrechnung vorgeschlagen
      wurden, aber noch nicht bestätigt sind (WISO-Stil blaues Eck, s. .vorschlag-tri). */
