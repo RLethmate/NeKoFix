@@ -163,6 +163,8 @@ async function _nurFuerDieListe(regeln){
     [{wert:'liste',text:'Nein, nur in die Liste aufnehmen',haupt:true},{wert:'kosten',text:'Ja, zu den Kosten dieser Abrechnung zählen'},{wert:'abbruch',text:'Import abbrechen'}], 'abbruch');
   return wahl==='abbruch' ? null : new Set(wahl==='liste'?ausserhalb:[]);
 }
+/* US-193: Zeitraum und Tag des Imports merken, damit die Monatserinnerung weiß, welche Monate vollständig sind. */
+function auszugMerken(){ const t=ui.csvImport.buchungen.map(b=>b.datum).filter(Boolean).sort(); if(t.length) store.setObjektFeld('auszuege', (state.objekt.auszuege||[]).concat({ von:t[0], bis:t[t.length-1], am:heute() })); }
 async function uebernehmeUmsaetze(){
   const konto=kontoPruefung();
   if(konto.art==='fremd' && !confirm('Das Konto '+kontoKurz()+' gehört bisher zu „'+konto.andere.join('“, „')+'“.\n\nWirklich in „'+konto.name+'“ importieren?')) return;
@@ -272,8 +274,8 @@ async function uebernehmeUmsaetze(){
   const vorab=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b), offeneMerken);
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !plan.anMieter.length && !vorab.neu && !vorab.entfernt && !um.liste.length && !aehnlich.length){
     if(um.umbenannt.length || nVorschlag) store.setObjektFeld('importRegeln', regeln);
-    const abgelegt=plan.offen ? '' : await kontoauszugAblegen(); if(abgelegt) closeUmsatzReview(); /* US-193 */
-    alert('Nichts zu übernehmen.'+(info.length?' '+info.join(' '):'')+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')+abgelegt); return;
+    if(!plan.offen) auszugMerken(); const abgelegt=plan.offen ? '' : await kontoauszugAblegen(); if(abgelegt) closeUmsatzReview(); /* US-193 */
+    alert('Nichts zu übernehmen.'+(info.length?' '+info.join(' '):'')+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')+abgelegt); eingangNaechsterAuszug(); return;
   }
 
   /* ---- ab hier wird geschrieben ---- */
@@ -334,7 +336,7 @@ async function uebernehmeUmsaetze(){
   store.setObjektFeld('importGesehen', gesehen.concat(plan.fingerprints)); store.setObjektFeld('gebucht', gebucht);
   if(statt.length && typeof finalizeVorjahrWennFertig==='function'){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
   if(ui.csvAutoProtokoll) exportUmsatzProtokoll(); /* US-108: Prüfprotokoll auf Wunsch direkt öffnen (vor dem Schließen, solange die Daten noch da sind) */
-  const abgelegt=await kontoauszugAblegen(); /* US-193: erst buchen, dann die Datei aus dem Eingang nehmen */
+  auszugMerken(); const abgelegt=await kontoauszugAblegen(); /* US-193: erst buchen, dann die Datei aus dem Eingang nehmen */
   closeUmsatzReview(); renderAll();
   go(ui.current); /* US-157: im aktuellen Reiter bleiben; die Meldung nennt, was übernommen wurde */
   alert((teile.length?('Übernommen: '+teile.join(' und ')+'.'):'')
@@ -353,6 +355,7 @@ async function uebernehmeUmsaetze(){
     +(inTechem.length?('\n\nBei '+inTechem.join(', ')+' bleibt der Betrag aus der Techem-Abrechnung. Die Zahlungen wurden zugeordnet, aber nicht addiert.'):'')
     +(abweichend.length?('\n\nBei '+abweichend.join(', ')+' weicht die Summe der Zahlungen von der Summe der Belege ab. Übernommen wurden die Zahlungen, markiert mit ▲.'):'')
     +(plan.kosten.length?'\n\nWoraus sich ein Betrag zusammensetzt, zeigt im Reiter „Kosten“ der Link „Woher kommt der Betrag?“ in den Details einer Kostenart.':'')+abgelegt);
+  eingangNaechsterAuszug();
 }
 /* US-171: Woraus setzt sich der Betrag einer Kostenart zusammen? */
 async function betragHerkunftZeigen(id){
@@ -439,7 +442,7 @@ function renderUmsatzReview(){
     '</div>' : '';
   const wrap0=box.querySelector('.csv-tablewrap'); const scroll0=wrap0?wrap0.scrollTop:0; /* Scroll-Position über das Re-Rendern erhalten */
   const kontoP=kontoPruefung(), importJahr=objektJahr(snapshot());
-  box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung</h2>'+
+  box.innerHTML='<h2>Kontoumsätze importieren – Zuordnung'+(ui.csvImport.quelle&&ui.csvImport.quelle.gesamt>1?' ('+ui.csvImport.quelle.nr+' von '+ui.csvImport.quelle.gesamt+' Auszügen)':'')+'</h2>'+
     '<div class="csv-objekt"><span>Import in:</span> <b>'+esc(kontoP.name)+(importJahr?' · '+esc(importJahr):'')+'</b></div>'+kontoHinweisHtml(kontoP)+
     (ui.csvImport.unlesbar.length?'<div class="csv-konto warnung" role="alert"><b>Nicht lesbar:</b> In Zeile '+ui.csvImport.unlesbar.slice(0,10).join(', ')+(ui.csvImport.unlesbar.length>10?' …':'')+' der Datei fehlt ein gültiges Datum oder ein gültiger Betrag.'+csvBeispiel(ui.csvImport.beispiel)+' Diese Buchungen werden nicht übernommen, bitte trage sie von Hand ein.</div>':'')+
     csvMeta+zielAnleitungHtml()+

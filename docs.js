@@ -722,7 +722,7 @@ async function eingangEinlesen(){
   for(const e of klass){
     if(e.status!=='neu'){ eintraege.push(e); continue; }
     if(/\.csv$/i.test(e.name)){ /* US-193: Kontoauszüge bekommen eine eigene Zeile, andere CSV-Dateien bleiben Belege */
-      try{ e.konto=nkKontoauszugInfo(nkParseUmsatzCsv(nkCsvText(await (await (await eingangDir.getFileHandle(e.name)).getFile()).arrayBuffer())), state.objekt); }catch(err){ e.konto=null; }
+      try{ e.auszug=nkParseUmsatzCsv(nkCsvText(await (await (await eingangDir.getFileHandle(e.name)).getFile()).arrayBuffer())); e.konto=nkKontoauszugInfo(e.auszug, state.objekt); }catch(err){ e.konto=null; }
       if(e.konto){ eintraege.push(e); continue; }
       e.csvFremd=true;
     }
@@ -742,6 +742,7 @@ async function eingangEinlesen(){
       zeitraum: erkannt&&erkannt.zeitraumVon ? (fmtDatum(erkannt.zeitraumVon)+' – '+fmtDatum(erkannt.zeitraumBis)) : '',
       ziel: vZiel.zielKostenId!=null && jahrgaenge[jahr]!==undefined ? ('kosten:'+vZiel.zielKostenId) : '' }));
   }
+  eintraege.sort((a,b)=>(b.konto?1:0)-(a.konto?1:0) || (a.konto?a.konto.von.localeCompare(b.konto.von):0)); /* Kontoauszüge zuerst, ältester oben: Mieten decken den ältesten offenen Monat */
   _eingang={ root, objektId:state.objekt.id, eintraege, fertig:false };
   renderEingangDialog();
   const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=false;
@@ -779,7 +780,8 @@ function _eingangZielOptionen(e, jahrgaenge){
 function renderEingangDialog(){
   const box=document.getElementById('eingangdlg_liste'), info=document.getElementById('eingangdlg_info'), ok=document.getElementById('eingangdlg_ok');
   if(!box || !_eingang) return;
-  const E=_eingang.eintraege;
+  const E=_eingang.eintraege, nAuszug=E.filter(e=>e.konto && !e.ergebnis).length;
+  E.forEach(e=>{ if(e.konto && !e.ergebnis) e.konto=nkKontoauszugInfo(e.auszug, state.objekt); }); /* nach jedem Import neu: Auszüge können sich überschneiden */
   objekte[aktivIdx]=snapshot();
   const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
   const jahre=Object.keys(jahrgaenge).sort();
@@ -788,7 +790,7 @@ function renderEingangDialog(){
   if(_eingang.fertig){
     info.textContent='Ergebnis: '+zaehl('abgeheftet')+' abgeheftet, '+E.filter(e=>e.status==='neu' && e.ergebnis!=='abgeheftet' && e.ergebnis!=='importiert').length+' im Eingang verblieben, '+zaehl('doppelt')+' als Doppel nach „Eingang/Doppelt" verschoben, '+zaehl('nicht_lesbar')+' nicht lesbar.';
   } else {
-    info.textContent=(E.some(e=>e.konto)?'Kontoauszüge öffnest du mit „Prüfen und importieren“. ':'')+(E.some(e=>e.konto) && !E.some(e=>e.status==='neu' && !e.konto)?'':'Prüfe die Vorschläge und wähle je Beleg das Ziel. „Abheften" verschiebt die Datei nach „Belege/<Jahr>" und benennt sie nach Datum, Lieferant, Bezeichnung und Betrag. Ohne Ziel bleibt sie im Eingang.');
+    info.textContent=(nAuszug>1?nAuszug+' Kontoauszüge: Beginne mit dem ältesten, nach jedem Import öffnet sich der nächste. Überschneidungen zählen nicht doppelt. ':E.some(e=>e.konto)?'Kontoauszüge öffnest du mit „Prüfen und importieren“. ':'')+(E.some(e=>e.konto) && !E.some(e=>e.status==='neu' && !e.konto)?'':'Prüfe die Vorschläge und wähle je Beleg das Ziel. „Abheften" verschiebt die Datei nach „Belege/<Jahr>" und benennt sie nach Datum, Lieferant, Bezeichnung und Betrag. Ohne Ziel bleibt sie im Eingang.');
   }
   if(ok) ok.hidden=_eingang.fertig || !E.some(e=>e.status==='neu' && !e.konto);
   const alle=document.getElementById('eingangdlg_alle'); if(alle) alle.hidden=_eingang.fertig || !E.some(e=>e.status==='neu' && !e.ergebnis && _eingangOffeneVorschlaege(e).length);
@@ -838,7 +840,7 @@ function eingangFeld(i, feld, wert){
 async function eingangKontoauszug(i){
   if(!_eingang) return; const e=_eingang.eintraege[i], root=_eingang.root; if(!e) return;
   try{ const f=await (await (await _eingangDir(root,false)).getFileHandle(e.name)).getFile(), hash=await nkDateiHash(f), bytes=await f.arrayBuffer();
-    umsaetzeZeigen(bytes, e.name, { root, name:e.name, hash }); }
+    umsaetzeZeigen(bytes, e.name, { root, name:e.name, hash, nr:_eingang.eintraege.filter(x=>x.konto&&x.ergebnis).length+1, gesamt:_eingang.eintraege.filter(x=>x.konto).length }); }
   catch(err){ alert('Datei nicht gefunden oder nicht lesbar – wurde sie evtl. außerhalb verschoben/gelöscht?'); return; }
   const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=true;
 }
@@ -851,10 +853,13 @@ async function kontoauszugAblegen(){
   try{
     let ziel=q.root; for(const s of nkAblagePfad('kontoauszug')) ziel=await ziel.getDirectoryHandle(s,{create:true});
     const name=await _dokVerschieben(await _eingangDir(q.root,false), q.name, ziel, q.name, q.hash);
-    const e=_eingang&&_eingang.root===q.root&&_eingang.eintraege.find(x=>x.konto&&x.name===q.name); if(e){ e.ergebnis='importiert'; e.zielName=name; }
-    return '\n\nDie Datei liegt jetzt unter '+nkPfadText(q.root.name,'Kontoauszüge',name)+'.';
+    const e=_eingang&&_eingang.root===q.root&&_eingang.eintraege.find(x=>x.konto&&x.name===q.name); if(e){ e.ergebnis='importiert'; e.zielName=name; _eingang.weiter=true; }
+    const n=_naechsterAuszug(); return '\n\nDie Datei liegt jetzt unter '+nkPfadText(q.root.name,'Kontoauszüge',name)+'.'+(n>=0?'\n\nAls Nächstes folgt „'+_eingang.eintraege[n].name+'“.':'');
   }catch(err){ return '\n\nDie Datei konnte nicht verschoben werden und bleibt im Eingang: '+((err&&err.message)||err); }
 }
+/* Mehrere Kontoauszüge: nach einem gelungenen Import den nächsten öffnen. Auszüge eines anderen Zeitraums bleiben mit ihrem Hinweis in der Liste. */
+function _naechsterAuszug(){ return _eingang && state.objekt && state.objekt.id===_eingang.objektId ? _eingang.eintraege.findIndex(e=>e.konto && !e.ergebnis && !e.konto.ausserhalb) : -1; }
+function eingangNaechsterAuszug(){ if(!_eingang || !_eingang.weiter) return; _eingang.weiter=false; const i=_naechsterAuszug(); if(i>=0) eingangKontoauszug(i); }
 /* Prüfliste nach dem Kontoauszug wieder zeigen, solange dort noch etwas offen ist und dasselbe Objekt geöffnet ist. */
 function eingangWiederZeigen(){
   if(!_eingang) return;

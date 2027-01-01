@@ -2674,6 +2674,27 @@ test("US-193 nkKontoauszugInfo: Kontoauszug erkennen, Eckdaten, bekannte Buchung
   assert.deepEqual(calc.nkAblagePfad("kontoauszug"), ["Kontoauszüge"]);
 });
 
+test("US-193 nkAuszugFehlt: fehlende Monate, Lücken, unvollständiger Monat, Jahrgänge, Abhaken", () => {
+  const d = (jahr, x, status) => ({ abrechnungStatus: status || "inArbeit", objekt: Object.assign({ id: 1, von: jahr + "-01-01", bis: jahr + "-12-31" }, x) });
+  const f = (l, a, h) => calc.nkAuszugFehlt(l, a, h), az = (von, bis, am) => ({ von, bis, am });
+  let o = d(2026, {}); assert.deepEqual(f([o], o, "2027-01-01"), []); // nie importiert: keine Erinnerung
+  o = d(2026, { auszuege: [az("2026-09-02", "2026-09-30", "2026-10-02"), az("2026-11-01", "2026-11-28", "2026-12-01")] });
+  assert.deepEqual(f([o], o, "2026-12-31"), ["2026-10"]); // laufender Monat zählt noch nicht, Lücke schon
+  assert.deepEqual(f([o], o, "2027-01-01"), ["2026-10", "2026-12"]);
+  o.objekt.auszugBis = "2026-10"; assert.deepEqual(f([o], o, "2027-01-01"), ["2026-12"]);
+  o = d(2026, { auszuege: [az("2026-12-01", "2026-12-15", "2026-12-15")] });
+  assert.deepEqual(f([o], o, "2027-01-02"), ["2026-12"]); // mitten im Monat geladen
+  o.objekt.auszuege.push(az("2026-12-16", "2026-12-30", "2027-01-02")); assert.deepEqual(f([o], o, "2027-01-02"), []);
+  o = d(2026, { importGesehen: ["05.10.26|1||x", "28.11.2026|1||x"] }); assert.deepEqual(f([o], o, "2026-12-05"), []); // ältere Importe
+  o = d(2026, { importGesehen: ["05.11.2026|1||x"] }); assert.deepEqual(f([o], o, "2026-12-05"), ["2026-11"]);
+  const alt = d(2025, { auszuege: [az("2025-11-01", "2025-11-30", "2025-12-01")] }), neu = d(2026, {});
+  assert.deepEqual(f([alt, neu], alt, "2026-03-01"), ["2025-12"]); assert.deepEqual(f([alt, neu], neu, "2026-03-01"), ["2026-01", "2026-02"]);
+  assert.deepEqual(f([alt], alt, "2026-03-01"), ["2025-12", "2026-01", "2026-02"]); // kein Folgejahr angelegt
+  alt.abrechnungStatus = "abgeschlossen"; assert.deepEqual(f([alt, neu], alt, "2026-03-01"), []);
+  assert.equal(calc.nkMonateText(["2026-12"]), "Dez 2026"); assert.equal(calc.nkMonateText(["2026-05", "2026-10", "2026-11"]), "Mai 2026, Okt – Nov 2026");
+  assert.equal(calc.nkMonateText(["2025-12", "2026-01"]), "Dez 2025 – Jan 2026"); assert.equal(calc.nkMonateText([]), "");
+});
+
 test("US-138: Systemdateien im Eingang werden ignoriert, alle Belegarten zählen", () => {
   ["a.pdf", "foto.HEIC", "rechnung.xml", "tabelle.xlsx", "ohne-endung"].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), true, n));
   [".DS_Store", "._a.pdf", "Thumbs.db", "desktop.ini", "a.pdf.crswap", ""].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), false, n));
