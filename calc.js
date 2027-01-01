@@ -947,6 +947,12 @@ function nkIndexWirkungsdatum(stichtag, zugang) {
   const w = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 1)).toISOString().slice(0, 10);
   return w > (stichtag || "") ? w : stichtag;
 }
+/* US-200: Fristen einer Indexerhöhung: {frist: letzter Tag für den Zugang, spaeter: Beginn bei Zugang im Monat danach, erscheint: "YYYY-MM",
+   in dessen Mitte der Indexwert veröffentlicht wird}. Reine Funktion. */
+function nkIndexFristen(beginn, indexMonat) {
+  const frist = nkMitteilungsfrist(beginn); if (!frist) return null;
+  return { frist, spaeter: nkIndexWirkungsdatum(beginn, nkPlusTage(frist, 1)), erscheint: indexMonat ? nkPlusMonate(indexMonat + "-01", 1).slice(0, 7) : "" };
+}
 /* Bestätigter Beginn der offenen Erhöhung; gilt nur, solange der Stichtag derselbe ist. */
 function nkIndexBeginn(m) { const st = nkIndexStichtag(m), b = m.idxBeginn; return b && b.stichtag === st && b.datum ? b.datum : st; }
 /* Chronik-Eintrag, der eine Mietanpassung festhält: {alt, neu, grund, ab} für einmalige Änderungen (auch aus älteren Ständen), sonst null. */
@@ -985,13 +991,12 @@ function nkIndexFaellig(naechsteAnpassung, heute) {
   if (!ziel || !h) return false;
   return h >= ziel;
 }
-/* Aktuellster verfügbarer Indexmonat zum Fälligkeitstermin: der Monatswert wird erst Mitte
-   des Folgemonats veröffentlicht, daher zwei Monate zurück (z. B. Fälligkeit Mai → März).
-   Rückgabe als "YYYY-MM". */
+/* Vorgeschlagener Indexmonat: drei Monate vor dem Stichtag (US-200). Der Wert erscheint Mitte des Folgemonats und damit noch vor dem Ende
+   der Mitteilungsfrist (Stichtag April: Januarwert, erscheint Mitte Februar, Schreiben bis Ende Februar). Rückgabe "YYYY-MM". */
 function nkIndexVerwendeterMonat(faelligkeit) {
   const d = nkDatum(faelligkeit);
   if (!d) return "";
-  const dd = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 2, 1));
+  const dd = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 3, 1));
   return dd.getUTCFullYear() + "-" + String(dd.getUTCMonth() + 1).padStart(2, "0");
 }
 /* Eine festgesetzte Anpassung entfernen (z. B. Fehleingabe). Gibt eine NEUE Liste zurück. */
@@ -4285,7 +4290,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkStaffelPlan,
     nkStaffelMieteAm,
     nkMitteilungsfrist,
-    nkMonatDE, nkIndexStart, nkIndexStichtag, nkIndexWirkungsdatum, nkIndexBeginn, nkChronikMiete, nkChronikInMietentwicklung, nkMietentwicklung,
+    nkMonatDE, nkIndexStart, nkIndexStichtag, nkIndexWirkungsdatum, nkIndexFristen, nkIndexBeginn, nkChronikMiete, nkChronikInMietentwicklung, nkMietentwicklung,
     nkIndexMieteAm,
     nkMieteAm,
     nkMieterAm, nkMieterStaffel,
