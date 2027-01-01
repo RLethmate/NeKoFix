@@ -7,6 +7,7 @@
    Ordner für alle Objekte (v1) entfiel ersatzlos (noch keine Nutzer mit realen Daten). Aufbau:
      <Objektordner>/NeKoFix-<Objekt>-<Jahr>.json   Objektdatei je Jahrgang
      <Objektordner>/Eingang/                       Belege zum Einlesen (US-138), Doppel in Eingang/Doppelt
+     <Objektordner>/Kontoauszüge/                  importierte Kontoauszüge aus dem Eingang (US-193)
      <Objektordner>/Belege/<Jahr>/                 abgeheftete Belege (US-131/US-138)
      <Objektordner>/Papierkorb/                    gelöschte Dateien (US-139)
      <Objektordner>/<Einheit>/<Mieter>/<Jahr>/     Mieterdokumente (US-109)
@@ -152,7 +153,7 @@ async function dokObjektOrdnerVerknuepfen(){
   if(!(await _dokPerm(h))){ alert('Kein Schreibzugriff auf den Ordner „'+h.name+'".'); return false; }
   try{ await _dokStandardOrdner(h); }catch(e){ alert('Unterordner konnten nicht angelegt werden: '+((e&&e.message)||e)); return false; }
   _dokObjektRootCache[state.objekt.id]=h; await _dokObjektRootSetzen(state.objekt.id, h);
-  alert('Objektordner verknüpft: „'+h.name+'"\n\nBelege zum Einlesen legst du dort in den Unterordner „Eingang".');
+  alert('Objektordner verknüpft: „'+h.name+'"\n\nBelege und Kontoauszüge (.csv) zum Einlesen legst du dort in den Unterordner „Eingang".');
   if(typeof renderAll==='function') renderAll();
   eingangStatusAktualisieren();
   return true;
@@ -680,11 +681,11 @@ async function eingangStatusAktualisieren(){
   btn.hidden=false;
   if(!dokVerfuegbar()){ btn.textContent='Beleg-Eingang'; btn.title='In diesem Browser nicht möglich'; return; }
   const root=await _belegBasisVorhanden();
-  if(!root){ btn.textContent='Beleg-Eingang einrichten'; btn.title='Objektordner anlegen; danach Belege in dessen Unterordner „Eingang" legen'; return; }
+  if(!root){ btn.textContent='Beleg-Eingang einrichten'; btn.title='Objektordner anlegen; danach Belege und Kontoauszüge (.csv) in dessen Unterordner „Eingang" legen'; return; }
   if(!(await _dokPermStill(root))){ btn.textContent='Eingang prüfen'; btn.title='Zugriff auf den Objektordner „'+root.name+'" erteilen und den Eingang einlesen'; return; }
   const n=(await _eingangDateien(root)).length;
   btn.textContent = n ? 'Eingang einlesen ('+n+')' : 'Eingang leer';
-  btn.title = n ? (n+' Datei(en) im Ordner '+nkPfadText(root.name,'Eingang')+' – einlesen und abheften') : ('Lege Belege in den Ordner '+nkPfadText(root.name,'Eingang')+', dann hier einlesen');
+  btn.title = n ? (n+' Datei(en) im Ordner '+nkPfadText(root.name,'Eingang')+' – einlesen und abheften') : ('Lege Belege und Kontoauszüge (.csv) in den Ordner '+nkPfadText(root.name,'Eingang')+', dann hier einlesen');
 }
 async function eingangEinlesen(){
   if(ordnerFehlt('Der Beleg-Eingang ist hier nicht möglich.')) return;
@@ -720,6 +721,11 @@ async function eingangEinlesen(){
   const eintraege=[];
   for(const e of klass){
     if(e.status!=='neu'){ eintraege.push(e); continue; }
+    if(/\.csv$/i.test(e.name)){ /* US-193: Kontoauszüge bekommen eine eigene Zeile, andere CSV-Dateien bleiben Belege */
+      try{ e.konto=nkKontoauszugInfo(nkParseUmsatzCsv(nkCsvText(await (await (await eingangDir.getFileHandle(e.name)).getFile()).arrayBuffer())), state.objekt); }catch(err){ e.konto=null; }
+      if(e.konto){ eintraege.push(e); continue; }
+      e.csvFremd=true;
+    }
     /* US-140: Werte aus dem Inhalt (PDF-Text, XRechnung/ZUGFeRD-XML) als markierte Vorschläge;
        Dateiname-Datum nur als Rückfall. */
     let erkannt=null;
@@ -736,7 +742,7 @@ async function eingangEinlesen(){
       zeitraum: erkannt&&erkannt.zeitraumVon ? (fmtDatum(erkannt.zeitraumVon)+' – '+fmtDatum(erkannt.zeitraumBis)) : '',
       ziel: vZiel.zielKostenId!=null && jahrgaenge[jahr]!==undefined ? ('kosten:'+vZiel.zielKostenId) : '' }));
   }
-  _eingang={ root, eintraege, fertig:false };
+  _eingang={ root, objektId:state.objekt.id, eintraege, fertig:false };
   renderEingangDialog();
   const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=false;
   eingangStatusAktualisieren();
@@ -778,19 +784,24 @@ function renderEingangDialog(){
   const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
   const jahre=Object.keys(jahrgaenge).sort();
   const zaehl=st=>E.filter(e=>(e.ergebnis||e.status)===st).length;
-  if(!E.length){ info.textContent='Der Eingang ist leer. Lege Belege in den Ordner '+nkPfadText(_eingang.root.name,'Eingang')+' und lies ihn dann erneut ein.'; box.innerHTML=''; if(ok) ok.hidden=true; return; }
+  if(!E.length){ info.textContent='Der Eingang ist leer. Lege Belege und Kontoauszüge (.csv) in den Ordner '+nkPfadText(_eingang.root.name,'Eingang')+' und lies ihn dann erneut ein.'; box.innerHTML=''; if(ok) ok.hidden=true; return; }
   if(_eingang.fertig){
-    info.textContent='Ergebnis: '+zaehl('abgeheftet')+' abgeheftet, '+E.filter(e=>e.status==='neu' && e.ergebnis!=='abgeheftet').length+' im Eingang verblieben, '+zaehl('doppelt')+' als Doppel nach „Eingang/Doppelt" verschoben, '+zaehl('nicht_lesbar')+' nicht lesbar.';
+    info.textContent='Ergebnis: '+zaehl('abgeheftet')+' abgeheftet, '+E.filter(e=>e.status==='neu' && e.ergebnis!=='abgeheftet' && e.ergebnis!=='importiert').length+' im Eingang verblieben, '+zaehl('doppelt')+' als Doppel nach „Eingang/Doppelt" verschoben, '+zaehl('nicht_lesbar')+' nicht lesbar.';
   } else {
-    info.textContent='Prüfe die Vorschläge und wähle je Beleg das Ziel. „Abheften" verschiebt die Datei nach „Belege/<Jahr>" und benennt sie nach Datum, Lieferant, Bezeichnung und Betrag. Ohne Ziel bleibt sie im Eingang.';
+    info.textContent=(E.some(e=>e.konto)?'Kontoauszüge öffnest du mit „Prüfen und importieren“. ':'')+(E.some(e=>e.konto) && !E.some(e=>e.status==='neu' && !e.konto)?'':'Prüfe die Vorschläge und wähle je Beleg das Ziel. „Abheften" verschiebt die Datei nach „Belege/<Jahr>" und benennt sie nach Datum, Lieferant, Bezeichnung und Betrag. Ohne Ziel bleibt sie im Eingang.');
   }
-  if(ok) ok.hidden=_eingang.fertig || !E.some(e=>e.status==='neu');
+  if(ok) ok.hidden=_eingang.fertig || !E.some(e=>e.status==='neu' && !e.konto);
   const alle=document.getElementById('eingangdlg_alle'); if(alle) alle.hidden=_eingang.fertig || !E.some(e=>e.status==='neu' && !e.ergebnis && _eingangOffeneVorschlaege(e).length);
   box.innerHTML='<div class="eingang-kopf"><span>Datei</span><span>Datum</span><span>Lieferant</span><span>Betrag (€)</span><span>Jahr</span><span>Ziel</span></div>'+E.map((e,i)=>{
-    const datei='<span class="eingang-datei" title="'+esc(e.name)+'">'+esc(e.name)+(e.status==='neu' && !e.ergebnis ? ' <button type="button" class="linklike" onclick="eingangOeffnen('+i+')">öffnen</button>' : '')+'</span>';
+    const datei='<span class="eingang-datei" title="'+esc(e.name)+'">'+esc(e.name)+(e.status==='neu' && !e.ergebnis && !e.konto ? ' <button type="button" class="linklike" onclick="eingangOeffnen('+i+')">öffnen</button>' : '')+'</span>';
+    if(e.konto && !e.ergebnis){ const k=e.konto, o=state.objekt;
+      return '<div class="eingang-zeile eingang-info eingang-konto">'+datei+'<span class="eingang-text"><b>Kontoauszug</b> · '+k.anzahl+(k.anzahl===1?' Buchung':' Buchungen')+(k.von?', '+esc(fmtDatum(k.von)+' – '+fmtDatum(k.bis)):'')+(k.bekannt?' · '+k.bekannt+' schon übernommen':'')+
+        ' <button type="button" class="btn-ghost" onclick="eingangKontoauszug('+i+')">Prüfen und importieren</button>'+
+        (k.ausserhalb?'<br><span class="csv-orange">Keine Buchung liegt im geöffneten Zeitraum '+esc(fmtDatum(o.von)+' – '+fmtDatum(o.bis))+'. Wechsle vor dem Import eventuell das Jahr.</span>':'')+'</span></div>'; }
     if(e.status==='doppelt' || e.status==='nicht_lesbar' || e.ergebnis){
       let txt;
-      if(e.ergebnis==='abgeheftet') txt='abgeheftet als „'+e.zielName+'" ('+e.zielText+')';
+      if(e.ergebnis==='importiert') txt='importiert, liegt jetzt als „'+e.zielName+'" im Ordner „Kontoauszüge"';
+      else       if(e.ergebnis==='abgeheftet') txt='abgeheftet als „'+e.zielName+'" ('+e.zielText+')';
       else if(e.ergebnis==='doppelt' && e.fundstelle.papierkorb) txt='liegt bereits im Papierkorb ('+(e.fundstelle.jahr||'')+') als „'+(e.fundstelle.dateiname||'')+'" – dort wiederherstellen; Kopie nach „Eingang/Doppelt" verschoben';
       else if(e.ergebnis==='doppelt') txt='Doppel von „'+(e.fundstelle.dateiname||'')+'"'+(e.fundstelle.bez?' ('+e.fundstelle.bez+(e.fundstelle.jahr?', '+e.fundstelle.jahr:'')+')':'')+' – nach „Eingang/Doppelt" verschoben';
       else if(e.status==='nicht_lesbar') txt='nicht lesbar: '+e.grund+' – bleibt im Eingang';
@@ -806,12 +817,13 @@ function renderEingangDialog(){
       ? '<span class="feld-wrap unbestaetigt eingang-feld">'+html+'<button type="button" class="vorschlag-tri" title="Aus dem Beleg erkannt – bitte prüfen. Klick übernimmt den Wert." onclick="eingangVorschlagOk('+i+',\''+feld+'\')"></button></span>'
       : '<span class="eingang-feld">'+html+'</span>';
     const offen=_eingangOffeneVorschlaege(e).length ? '<span class="eingang-text">Aus dem Beleg erkannte Werte (blaue Ecke) bitte prüfen und bestätigen'+(e.zeitraum?' · Leistungszeitraum '+esc(e.zeitraum):'')+'</span>' : (e.zeitraum?'<span class="eingang-text">Leistungszeitraum '+esc(e.zeitraum)+'</span>':'');
+    const fremd=e.csvFremd ? '<span class="eingang-text">Nicht als Kontoauszug erkannt (erwartet wird der CSV-Export einer VR- oder Volksbank). Die Datei wird wie ein Beleg behandelt.</span>' : '';
     return '<div class="eingang-zeile">'+datei+
       wrap('datum','<input type="date" value="'+esc(e.datum||'')+'" onchange="eingangFeld('+i+',\'datum\',this.value)">')+
       wrap('lieferant','<input value="'+esc(e.lieferant||'')+'" placeholder="z. B. Stadtwerke" onchange="eingangFeld('+i+',\'lieferant\',this.value)">')+
       wrap('betrag','<input value="'+esc(e.betrag||'')+'" placeholder="0,00" inputmode="decimal" onchange="eingangFeld('+i+',\'betrag\',this.value)">')+
       wrap('jahr','<select onchange="eingangFeld('+i+',\'jahr\',this.value)">'+jahrOpts+'</select>')+
-      '<select onchange="eingangFeld('+i+',\'ziel\',this.value)">'+_eingangZielOptionen(e, jahrgaenge)+'</select>'+warn+offen+
+      '<select onchange="eingangFeld('+i+',\'ziel\',this.value)">'+_eingangZielOptionen(e, jahrgaenge)+'</select>'+warn+offen+fremd+
     '</div>';
   }).join('');
 }
@@ -821,6 +833,33 @@ function eingangFeld(i, feld, wert){
   if(e.vorschlag && e.vorschlag[feld]){ delete e.vorschlag[feld]; if(feld!=='datum' && feld!=='jahr') renderEingangDialog(); } /* geändert = geprüft */
   if(feld==='datum' && /^\d{4}/.test(wert||'')){ e.jahr=String(wert).slice(0,4); }
   if(feld==='datum' || feld==='jahr'){ e.ziel = String(e.ziel||'').indexOf('kosten:')===0 ? '' : e.ziel; renderEingangDialog(); }
+}
+/* US-193: Kontoauszug aus dem Eingang im vorhandenen Prüfdialog zeigen. Die Prüfliste bleibt im Hintergrund erhalten. */
+async function eingangKontoauszug(i){
+  if(!_eingang) return; const e=_eingang.eintraege[i], root=_eingang.root; if(!e) return;
+  try{ const f=await (await (await _eingangDir(root,false)).getFileHandle(e.name)).getFile(), hash=await nkDateiHash(f), bytes=await f.arrayBuffer();
+    umsaetzeZeigen(bytes, e.name, { root, name:e.name, hash }); }
+  catch(err){ alert('Datei nicht gefunden oder nicht lesbar – wurde sie evtl. außerhalb verschoben/gelöscht?'); return; }
+  const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=true;
+}
+/* Nach dem Import: Datei nach „Kontoauszüge“ verschieben, damit der Eingang leer wird. Liefert den Satz für die Meldung.
+   Scheitert das, bleibt sie im Eingang; die Buchungen zählen beim nächsten Mal trotzdem nicht doppelt. */
+async function kontoauszugAblegen(){
+  const q=ui.csvImport&&ui.csvImport.quelle; if(!q || q.fertig) return '';
+  q.fertig=true;
+  const ov=document.getElementById('csv_overlay'); if(ov) ov.style.display='none';
+  try{
+    let ziel=q.root; for(const s of nkAblagePfad('kontoauszug')) ziel=await ziel.getDirectoryHandle(s,{create:true});
+    const name=await _dokVerschieben(await _eingangDir(q.root,false), q.name, ziel, q.name, q.hash);
+    const e=_eingang&&_eingang.root===q.root&&_eingang.eintraege.find(x=>x.konto&&x.name===q.name); if(e){ e.ergebnis='importiert'; e.zielName=name; }
+    return '\n\nDie Datei liegt jetzt unter '+nkPfadText(q.root.name,'Kontoauszüge',name)+'.';
+  }catch(err){ return '\n\nDie Datei konnte nicht verschoben werden und bleibt im Eingang: '+((err&&err.message)||err); }
+}
+/* Prüfliste nach dem Kontoauszug wieder zeigen, solange dort noch etwas offen ist und dasselbe Objekt geöffnet ist. */
+function eingangWiederZeigen(){
+  if(!_eingang) return;
+  if(!state.objekt || state.objekt.id!==_eingang.objektId || !_eingang.eintraege.some(e=>e.status==='neu' && !e.ergebnis)){ closeEingangDialog(); return; }
+  renderEingangDialog(); const ov=document.getElementById('eingangdlg_overlay'); if(ov) ov.hidden=false; eingangStatusAktualisieren();
 }
 async function eingangOeffnen(i){
   if(!_eingang) return; const e=_eingang.eintraege[i]; if(!e) return;
@@ -848,7 +887,7 @@ async function eingangAbheften(){
   objekte[aktivIdx]=snapshot();
   const jahrgaenge=nkObjektJahrgaenge(objekte, state.objekt.id);
   for(const e of _eingang.eintraege){
-    if(e.status!=='neu' || e.ergebnis) continue;
+    if(e.status!=='neu' || e.ergebnis || e.konto) continue;
     if(!e.ziel){ e.grund='kein Ziel gewählt – bleibt im Eingang'; continue; }
     if(_eingangOffeneVorschlaege(e).length){ e.grund='erkannte Werte noch nicht bestätigt – bleibt im Eingang'; continue; } /* US-140: nichts ungeprüft übernehmen */
     const j=jahrgaenge[e.jahr];

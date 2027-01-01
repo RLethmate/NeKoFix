@@ -6,9 +6,14 @@
 function setCsvAutoProtokoll(v){ ui.csvAutoProtokoll=!!v; }
 function importUmsaetze(ev){ const f=ev.target.files&&ev.target.files[0]; if(!f){ return; }
   const dateiname=f.name; const r=new FileReader();
-  r.onload=function(){ try{ const res=nkParseUmsatzCsv(nkCsvText(r.result)); /* US-171/188: Zeichensatz erkennen */ ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, unlesbar:res.unlesbar||[], beispiel:res.beispiel, header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx) }; renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */ }
-    catch(e){ alert('CSV konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
+  r.onload=function(){ try{ umsaetzeZeigen(r.result, dateiname); } catch(e){ alert('CSV konnte nicht gelesen werden.'); } finally{ ev.target.value=''; } };
   r.readAsArrayBuffer(f); }
+/* Prüfdialog für einen Kontoauszug öffnen. quelle (US-193): {root, name, hash} einer Datei aus dem Eingang, sonst leer. */
+function umsaetzeZeigen(bytes, dateiname, quelle){
+  const res=nkParseUmsatzCsv(nkCsvText(bytes)); /* US-171/188: Zeichensatz erkennen */
+  ui.csvImport={ buchungen:res.buchungen||[], dateiname:dateiname, fehler:res.fehler, unlesbar:res.unlesbar||[], beispiel:res.beispiel, header:res.header||[], konto:res.konto||{}, betragIdx:(res.betragIdx==null?-1:res.betragIdx), quelle:quelle||null };
+  renderUmsatzReview(); nkLadeXlsx().catch(()=>{}); /* Excel-Bibliothek fürs Prüfprotokoll schon im Hintergrund holen */
+}
 /* US-85: Anzeige-Mapping der reinen Vorsortierung (calc.js: nkVorsortierung) auf Badge + Label. */
 function umsatzKategorie(b){
   const key=nkVorsortierung(b);
@@ -18,7 +23,7 @@ function umsatzKategorie(b){
 }
 /* US-188: zeigt, was in der Datei steht, damit die Ursache erkennbar ist */
 function csvBeispiel(x){ return x?' In Zeile '+x.zeile+' steht als '+(x.datumOk?'Betrag „'+esc(x.betrag):'Datum „'+esc(x.datum))+'“, erwartet wird z. B. '+(x.datumOk?'„-123,45“':'„31.12.2025“')+'.':''; }
-function closeUmsatzReview(){ const o=document.getElementById('csv_overlay'); if(o) o.style.display='none'; }
+function closeUmsatzReview(){ const o=document.getElementById('csv_overlay'); if(o) o.style.display='none'; if(ui.csvImport&&ui.csvImport.quelle) eingangWiederZeigen(); }
 /* US-86/130: Ziel einer Buchung kodieren/dekodieren für das <select> (Wert <-> Regel-Ziel). */
 function umsatzZielWert(ziel){ if(!ziel) return ''; if(ziel.art==='ignorieren'||ziel.art==='privat') return ziel.art;
   if(ziel.art==='mieter') return 'mieter:'+ziel.einheitId+':'+ziel.mvId; if(ziel.art==='kosten') return 'kosten:'+ziel.bez;
@@ -267,7 +272,8 @@ async function uebernehmeUmsaetze(){
   const vorab=nkUmsaetzeErgaenzen(umsaetze, buchungen, regeln, state.kosten, state.ausgaben, b=>nurListe.has(b), offeneMerken);
   if(!plan.kosten.length && !plan.zahlungen.length && !plan.ausgaben.length && !plan.erstattungen.length && !plan.anMieter.length && !vorab.neu && !vorab.entfernt && !um.liste.length && !aehnlich.length){
     if(um.umbenannt.length || nVorschlag) store.setObjektFeld('importRegeln', regeln);
-    alert('Nichts zu übernehmen.'+(info.length?' '+info.join(' '):'')+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')); return;
+    const abgelegt=plan.offen ? '' : await kontoauszugAblegen(); if(abgelegt) closeUmsatzReview(); /* US-193 */
+    alert('Nichts zu übernehmen.'+(info.length?' '+info.join(' '):'')+(plan.bekannt?(' '+plan.bekannt+' Buchung(en) wurden schon früher übernommen.'):'')+(plan.offen?(' '+plan.offen+' Buchung(en) sind noch nicht zugeordnet.'):'')+abgelegt); return;
   }
 
   /* ---- ab hier wird geschrieben ---- */
@@ -328,6 +334,7 @@ async function uebernehmeUmsaetze(){
   store.setObjektFeld('importGesehen', gesehen.concat(plan.fingerprints)); store.setObjektFeld('gebucht', gebucht);
   if(statt.length && typeof finalizeVorjahrWennFertig==='function'){ finalizeVorjahrWennFertig(); renderVorjahrBanner(); }
   if(ui.csvAutoProtokoll) exportUmsatzProtokoll(); /* US-108: Prüfprotokoll auf Wunsch direkt öffnen (vor dem Schließen, solange die Daten noch da sind) */
+  const abgelegt=await kontoauszugAblegen(); /* US-193: erst buchen, dann die Datei aus dem Eingang nehmen */
   closeUmsatzReview(); renderAll();
   go(ui.current); /* US-157: im aktuellen Reiter bleiben; die Meldung nennt, was übernommen wurde */
   alert((teile.length?('Übernommen: '+teile.join(' und ')+'.'):'')
@@ -345,7 +352,7 @@ async function uebernehmeUmsaetze(){
     +(markiert?('\n\n'+markiert+' Feld(er) hatten bereits einen Wert – dort wurde aufaddiert und mit einem blauen Dreieck ▲ markiert: bitte prüfen, dann ▲ anklicken (oder den Wert anpassen).'):'')
     +(inTechem.length?('\n\nBei '+inTechem.join(', ')+' bleibt der Betrag aus der Techem-Abrechnung. Die Zahlungen wurden zugeordnet, aber nicht addiert.'):'')
     +(abweichend.length?('\n\nBei '+abweichend.join(', ')+' weicht die Summe der Zahlungen von der Summe der Belege ab. Übernommen wurden die Zahlungen, markiert mit ▲.'):'')
-    +(plan.kosten.length?'\n\nWoraus sich ein Betrag zusammensetzt, zeigt im Reiter „Kosten“ der Link „Woher kommt der Betrag?“ in den Details einer Kostenart.':''));
+    +(plan.kosten.length?'\n\nWoraus sich ein Betrag zusammensetzt, zeigt im Reiter „Kosten“ der Link „Woher kommt der Betrag?“ in den Details einer Kostenart.':'')+abgelegt);
 }
 /* US-171: Woraus setzt sich der Betrag einer Kostenart zusammen? */
 async function betragHerkunftZeigen(id){

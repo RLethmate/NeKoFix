@@ -1859,7 +1859,7 @@ function nkDateiVorschlagAusName(originalName, objektJahrFallback) {
 
 /* US-141: feste Unterordner des Objektordners (ein Ordner je Objekt, s. docs.js). Belege selbst
    liegen in nkBelegPfad(<Jahr>). Reine Daten/Funktion. */
-const NK_ABLAGE = { eingang: ["Eingang"], doppelt: ["Eingang", "Doppelt"], papierkorb: ["Papierkorb"] };
+const NK_ABLAGE = { eingang: ["Eingang"], doppelt: ["Eingang", "Doppelt"], papierkorb: ["Papierkorb"], kontoauszug: ["Kontoauszüge"] };
 function nkAblagePfad(art) {
   return (NK_ABLAGE[art] || []).slice();
 }
@@ -2361,6 +2361,15 @@ function nkParseUmsatzCsv(text) {
     if (!res.konto.iban) { res.konto = { iban: get(cells, idx.kiban), bic: get(cells, idx.kbic), bez: get(cells, idx.bez) }; }
   }
   return res;
+}
+
+/* US-193: Ist eine Datei aus dem Eingang ein Kontoauszug? res = Ergebnis von nkParseUmsatzCsv. null = nein, sonst Eckdaten für die
+   Prüfliste. ausserhalb: keine Buchung liegt im geöffneten Abrechnungszeitraum. Reine Funktion. */
+function nkKontoauszugInfo(res, objekt) {
+  if (!res || res.fehler) return null;
+  const o = objekt || {}, bs = res.buchungen || [], tage = bs.map(b => b.datum).filter(Boolean).sort();
+  return { anzahl: bs.length, von: tage[0] || "", bis: tage[tage.length - 1] || "", bekannt: nkSchonUebernommen(bs, o.importGesehen).filter(Boolean).length,
+    ausserhalb: !!(tage.length && o.von && o.bis && !tage.some(t => t >= o.von && t <= o.bis)) };
 }
 
 /* US-86: IBAN normalisieren (ohne Leerzeichen, Großschreibung) – Matching-Schlüssel. */
@@ -3981,6 +3990,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkBelegDateinameNeu,
     nkFreierDateiname,
     nkEingangDateiRelevant,
+    nkKontoauszugInfo,
     nkObjektBelegHashes,
     nkEingangKlassifizieren,
     nkObjektJahrgaenge,

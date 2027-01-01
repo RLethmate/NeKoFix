@@ -2661,6 +2661,19 @@ test("US-138: Namenskollision mit Zähler auflösen, nie überschreiben", () => 
   assert.equal(calc.nkFreierDateiname("2025-03-12 Müller 480,00.pdf", ["2025-03-12 Müller 480,00.pdf"]), "2025-03-12 Müller 480,00 (2).pdf");
 });
 
+test("US-193 nkKontoauszugInfo: Kontoauszug erkennen, Eckdaten, bekannte Buchungen, falscher Zeitraum", () => {
+  const kopf = "Buchungstag;Name Zahlungsbeteiligter;Verwendungszweck;Betrag";
+  const res = calc.nkParseUmsatzCsv([kopf, "03.02.2025;Muster GmbH;Rechnung 1;-10,00", "01.02.2025;Erika Muster;Miete;500,00"].join("\n"));
+  const o = { von: "2025-01-01", bis: "2025-12-31", importGesehen: [calc.nkUmsatzFingerprint(res.buchungen[0])] };
+  assert.deepEqual(calc.nkKontoauszugInfo(res, o), { anzahl: 2, von: "2025-02-01", bis: "2025-02-03", bekannt: 1, ausserhalb: false });
+  assert.equal(calc.nkKontoauszugInfo(res, { von: "2024-01-01", bis: "2024-12-31" }).ausserhalb, true);
+  assert.equal(calc.nkKontoauszugInfo(res, { von: "2024-02-02", bis: "2025-02-01" }).ausserhalb, false);
+  assert.equal(calc.nkKontoauszugInfo(calc.nkParseUmsatzCsv("Artikel;Menge\nSalz;2"), o), null);
+  assert.deepEqual(calc.nkKontoauszugInfo(calc.nkParseUmsatzCsv(kopf), {}), { anzahl: 0, von: "", bis: "", bekannt: 0, ausserhalb: false });
+  assert.equal(calc.nkKontoauszugInfo(null, null), null);
+  assert.deepEqual(calc.nkAblagePfad("kontoauszug"), ["Kontoauszüge"]);
+});
+
 test("US-138: Systemdateien im Eingang werden ignoriert, alle Belegarten zählen", () => {
   ["a.pdf", "foto.HEIC", "rechnung.xml", "tabelle.xlsx", "ohne-endung"].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), true, n));
   [".DS_Store", "._a.pdf", "Thumbs.db", "desktop.ini", "a.pdf.crswap", ""].forEach(n => assert.equal(calc.nkEingangDateiRelevant(n), false, n));
