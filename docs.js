@@ -219,7 +219,7 @@ async function dokLoeschen(ei,mi,encName){ const name=decodeURIComponent(encName
 }
 /* US-109: Datei an einen Chronik-Eintrag anhängen (in den Mieter-Ordner schreiben + Namen merken). */
 async function dokChronikAnhang(ei,mi,ci){
-  if(ordnerFehlt('Dateien können hier nicht an die Chronik angehängt werden.')) return;
+  if(ordnerFehlt('Dateien können hier nicht an eine Notiz angehängt werden.')) return;
   const basis=await _dokBasisAktuell(true); if(!basis) return;
   const inp=document.createElement('input'); inp.type='file';
   inp.onchange=async function(){ const f=inp.files[0]; if(!f) return; const ctx=_dokCtx(ei,mi);

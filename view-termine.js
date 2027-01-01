@@ -15,7 +15,7 @@ function terminTageBadge(t){
 function terminZeile(t){
   if(t.quelle==='mieterhoehung'){
     /* Zeile 1: Bezeichnung (editierbar) + Typ; Zeile 2 wie die anderen Einträge, aber read-only:
-       Datum, Rubrik, Fälligkeit; „angekündigt"-Haken (mit dem Vertragsteil verbunden) + Vertrag öffnen. */
+       Datum, Rubrik, Fälligkeit. Erledigt wird die Erhöhung nur an einer Stelle, in der Mietentwicklung (US-199). */
     const faellig=terminIntervallText(t.intervallMonate);
     return '<div class="termin-row mh">'+
       '<div class="termin-l1">'+terminTageBadge(t)+
@@ -25,8 +25,7 @@ function terminZeile(t){
         '<input type="date" class="termin-datum-in" value="'+(t.datum||'')+'" disabled title="Stichtag – im Vertrag ändern">'+
         '<input type="text" class="termin-sel" value="Mieterhöhung" disabled title="Rubrik">'+
         '<input type="text" class="termin-sel" value="'+esc(faellig)+'" disabled title="Fälligkeit">'+
-        '<label class="termin-verschickt" title="Ankündigung verschickt – verbunden mit dem Vertragsteil"><input type="checkbox" onchange="setMhAngekuendigtUi('+t.einheitId+','+t.mvId+',\''+jsArg(t.datum)+'\',\''+jsArg(t.typ)+'\',this.checked)"> angekündigt</label>'+
-        '<span class="termin-akt"><button type="button" class="linklike" onclick="go(7)">Vertrag öffnen</button></span></div>'+
+        '<span class="termin-akt"><button type="button" class="linklike" onclick="mhOeffnen('+t.mvId+')">Im Vertrag erledigen</button></span></div>'+
     '</div>';
   }
   if(t.quelle==='rwm'){
@@ -42,7 +41,7 @@ function terminZeile(t){
       '<div class="termin-l2">'+
         '<input type="date" class="termin-datum-in" value="'+(t.datum||'')+'" disabled title="Fälligkeit – aus letzter Wartung/letztem Austausch berechnet">'+
         '<input type="text" class="termin-sel" value="Vor Ort" disabled title="Rubrik">'+
-        '<span class="termin-akt"><button type="button" class="linklike" onclick="rwmErledigtUi('+t.einheitId+',\''+jsArg(t.typ)+'\')" title="Heute durchgeführt: Termin rückt ums Intervall vor, Chronik-Eintrag wird angelegt">heute erledigt</button></span></div>'+
+        '<span class="termin-akt"><button type="button" class="linklike" onclick="rwmErledigtUi('+t.einheitId+',\''+jsArg(t.typ)+'\')" title="Heute durchgeführt: Termin rückt ums Intervall vor, eine Notiz beim Mieter wird angelegt">heute erledigt</button></span></div>'+
     '</div>';
   }
   /* Zeile 1: Tage + Bezeichnung (breit); Zeile 2: Datum, Uhrzeit, Rubrik, Fälligkeit, angekündigt, erledigt, .ics, ×. */
@@ -90,14 +89,6 @@ function rwmErledigtUi(einheitId, typ){
       store.setChronikFeld(ei,mi,ci,'art','vorort');
     }
   }
-  renderTermine();
-}
-/* „angekündigt" im Reiter setzen – Staffel über stafAngekuendigt (identisch zum Vertragsteil),
-   Index über die Vorab-Ankündigung; der nächste Stichtag rückt danach nach. */
-function setMhAngekuendigtUi(einheitId, mvId, datum, typ, checked){
-  const ei=state.einheiten.findIndex(e=>e.id===einheitId); if(ei<0) return;
-  const mi=state.einheiten[ei].mv.findIndex(m=>m.id===mvId); if(mi<0) return;
-  if(typ==='Staffel'){ staffelAnkuendigung(ei,mi,datum,checked); } else { store.setMhAngekuendigt(ei,mi,datum,checked); }
   renderTermine();
 }
 function renderTermine(){
