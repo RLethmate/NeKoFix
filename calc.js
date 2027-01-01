@@ -15,7 +15,8 @@ function nkParseBetrag(s) {
   /* US-171: Komma ist Dezimalzeichen. Ein einzelner Punkt ist nur dann eines, wenn dahinter nicht genau drei
      Ziffern stehen ("1234.56"); "12.345" bleibt zwölftausend (so schreibt es nkFmtZahl). Stehen Punkt und Komma
      im Text, trennt das letzte Zeichen die Nachkommastellen. Minus auch nachgestellt ("600,00-"). */
-  let t = String(s == null ? "" : s).replace(/[\s\u00a0\u202f€]|EUR/gi, "").replace(/[\u2212\u2013]/g, "-");
+  let t = String(s == null ? "" : s).replace(/[\s\u00a0\u202f€]|EUR/gi, "").replace(/[\u2212\u2013]/g, "-").replace(/(\d[.,]?)[^\d.,-][^\d]*$/, "$1"); /* Einheit am Ende ("2.000 kWh") weg, sonst greift die Tausenderregel nicht */
+  t = t.replace(/,-+$/, ""); /* "2.000,-" heißt glatte 2.000, nicht minus */
   if (/^[^-].*-$/.test(t)) t = "-" + t.slice(0, -1);
   const p = t.lastIndexOf("."), k = t.lastIndexOf(",");
   if (p >= 0 && k >= 0) t = k > p ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
@@ -29,6 +30,19 @@ function nkParseBetrag(s) {
    auch diese Werte korrekt (generischer de-DE-Zahlenparser, kein Geld-spezifisches Verhalten). */
 function nkFmtZahl(n) {
   return (Number(n) || 0).toLocaleString("de-DE", { maximumFractionDigits: 2 });
+}
+/* Tausenderpunkte beim Tippen nachziehen: Wird in "20.000 kWh" eine Ziffer gelöscht, entstünde "20.00", gelesen als 20 statt 2.000.
+   alt/neu = Feldinhalt vor und nach dem Tastendruck, pos = Schreibmarke danach. Greift nur, wenn alt richtig gesetzte Tausenderpunkte
+   hatte; frisch getippte Punkte ("20.5") bleiben, wie sie sind. Rückgabe {text, pos} oder null (nichts zu tun). Reine Funktion. */
+function nkPunkteNachziehen(alt, neu, pos) {
+  const teile = s => String(s == null ? "" : s).match(/^([^\d.,]*)([\d.]*)([\s\S]*)$/) || ["", "", "", ""], ziffern = s => s.replace(/\./g, "");
+  const a = teile(alt)[2], [, vor, n, rest] = teile(neu);
+  if (!/^\d{1,3}(\.\d{3})+$/.test(a) || n === a || !n.includes(".")) return null;
+  const z = ziffern(n), ohne = z === ziffern(a) || /^0\d/.test(z); /* nur ein Punkt gelöscht oder führende Null: ohne Punkte weiterschreiben */
+  const t = ohne ? z : z.replace(/\B(?=(\d{3})+$)/g, "."); if (t === n) return null;
+  let p = pos + t.length - n.length;
+  if (pos <= vor.length + n.length) { let links = ziffern(n.slice(0, Math.max(0, pos - vor.length))).length; p = vor.length; for (let i = 0; links > 0; i++) { if (t[i] !== ".") links--; p++; } if (pos < vor.length) p = pos; }
+  return { text: vor + t + rest, pos: p };
 }
 /* IBAN in 4er-Gruppen (Standard-Lesart), unabhängig von Groß-/Kleinschreibung oder vorhandenen
    Leerzeichen der Eingabe. nkIbanGueltig/nkGiroCode entfernen Leerzeichen ohnehin vor der Prüfung
@@ -4144,7 +4158,7 @@ if (typeof module !== "undefined" && module.exports) {
     NK_LEERSTAND_EPS,
     nkFmtBetrag,
     nkParseBetrag,
-    nkFmtZahl,
+    nkFmtZahl, nkPunkteNachziehen,
     nkFmtIban,
     nkSplitAdresse,
     nkJoinAdresse,

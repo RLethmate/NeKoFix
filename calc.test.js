@@ -3718,3 +3718,23 @@ test("US-192: Folgejahr beginnt in Arbeit", () => {
   const n = calc.nkVorjahrUebernehmen({ objekt: { von: "2025-01-01", bis: "2025-12-31", abgeschlossenAm: "2026-03-12" }, abrechnungStatus: "abgeschlossen", einheiten: [], kosten: [] });
   assert.equal(n.abrechnungStatus, "inArbeit"); assert.equal("abgeschlossenAm" in n.objekt, false);
 });
+
+test("nkParseBetrag: angehängte Einheit ändert den Wert nicht", () => {
+  for (const e of ["", " kWh", "kWh", " m²", " m³", " kg", " %", " €", " EUR", " Liter", " €/kWh"]) for (const [t, w] of [["2.000", 2000], ["20.000", 20000], ["1.234.567", 1234567], ["1.234,5", 1234.5], ["12,5", 12.5], ["12.5", 12.5], ["-2.000", -2000], ["0", 0], ["7", 7]])
+    assert.equal(calc.nkParseBetrag(t + e), w, t + e);
+  assert.equal(calc.nkParseBetrag("600,00- €"), -600); assert.equal(calc.nkParseBetrag("2.000,- €"), 2000); assert.equal(calc.nkParseBetrag("kWh"), 0);
+});
+test("nkPunkteNachziehen: Ziffern löschen und einfügen hält Tausenderpunkte richtig", () => {
+  const f = (alt, neu, pos) => { const r = calc.nkPunkteNachziehen(alt, neu, pos); return r && [r.text, r.pos]; };
+  assert.deepEqual(f("20.000 kWh", "20.00 kWh", 5), ["2.000 kWh", 5]); // gemeldeter Fall
+  assert.deepEqual(f("2.000 kWh", "2.00 kWh", 4), ["200 kWh", 3]);
+  assert.deepEqual(f("20.000 kWh", "20.0005 kWh", 7), ["200.005 kWh", 7]);
+  assert.deepEqual(f("1.600,00 €", "1.60,00 €", 4), ["160,00 €", 3]);
+  assert.deepEqual(f("1.600,00 €", "1.60 €", 4), ["160 €", 3]);
+  assert.deepEqual(f("1.234.567", "134.567", 1), null); // steht schon richtig
+  assert.deepEqual(f("-1.234", "-1.23", 5), ["-123", 4]);
+  assert.deepEqual(f("10.500", "0.500", 0), ["0500", 0]); assert.equal(calc.nkParseBetrag("0500"), 500); // nicht 0,5
+  assert.deepEqual(f("1.234.567", "1234.567", 1), ["1234567", 1]); // nur ein Punkt gelöscht
+  assert.deepEqual(f("20.000", "20.", 3), ["20", 2]);
+  for (const [alt, neu] of [["20.", "20.5"], ["20.5", "20."], ["20.000", "5"], ["1.600,00", "1.600,0"], ["20.000", ""], ["", "2"], [null, "2.5"]]) assert.equal(f(alt, neu, neu.length), null, alt + " -> " + neu);
+});
