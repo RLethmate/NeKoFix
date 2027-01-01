@@ -202,9 +202,12 @@ function applyDokAnker(){ document.body.classList.toggle('dok-zu', dokZu()); }
 function toggleDokAnker(){ const v=!dokZu(); try{ localStorage.setItem(DOK_KEY, v?"1":"0"); }catch(e){} applyDokAnker(); }
 /* US-54: dauerhaft sichtbare Versand-/Plausi-Ampel; bereit = keine blockierenden Fehler. */
 /* US-149: Aufgabenliste über der Plausibilitätsprüfung – hält fest, was nach einem Import noch zu tun ist. */
+/* US-193: fehlende Kontoauszüge als eine Aufgabe. Nur in der Seitenleiste, nicht in der Versand-Prüfung. */
+function auszugFehlt(){ const id=state.objekt&&state.objekt.id; return nkAuszugFehlt(objekte.map((d,i)=>i===aktivIdx?state:d).filter(d=>d&&d.objekt&&d.objekt.id===id), state, heute()); }
+function aufgabenAlle(){ const l=nkAufgaben(state), f=auszugFehlt(); return f.length ? l.concat({ id:'auszug', text:(f.length===1?'Kontoauszug für ':'Kontoauszüge für ')+nkMonateText(f)+' in den Ordner „Eingang“ legen und einlesen', step:3, ziel:null, auto:false, erledigt:false }) : l; }
 function renderNavAufgaben(){
   const box=document.getElementById('nav_aufgaben'); if(!box) return;
-  const alle=nkAufgaben(state); if(!alle.length){ box.innerHTML=''; return; }
+  const alle=aufgabenAlle(); if(!alle.length){ box.innerHTML=''; return; }
   const offen=alle.filter(a=>!a.erledigt), fertig=alle.filter(a=>a.erledigt), auf=ui.navAufgabenOpen;
   const zeile=a=>'<div class="aufgabe'+(a.erledigt?' erledigt':'')+'">'+
     (a.auto ? '<span class="aufgabe-auto" title="Erledigt sich von selbst, sobald der Wert erfasst oder bestätigt ist">'+(a.erledigt?'✓':'•')+'</span>'
@@ -219,11 +222,12 @@ function toggleNavAufgaben(){
   if(s && s.classList.contains('collapsed')){ s.classList.remove('collapsed'); try{ localStorage.setItem(NAV_KEY,'0'); }catch(e){} ui.navAufgabenOpen=false; }
   ui.navAufgabenOpen=!ui.navAufgabenOpen; renderNavAufgaben();
 }
-function aufgabeHaken(id,val){ store.setAufgabeErledigt(id,val); renderNavPlausi(); }
+function aufgabeHaken(id,val){ if(id==='auszug'){ const f=auszugFehlt(); if(f.length) store.setObjektFeld('auszugBis', f[f.length-1]); renderNavPlausi(); return; } /* US-193 */
+  store.setAufgabeErledigt(id,val); renderNavPlausi(); }
 function aufgabenAufraeumen(){ store.removeErledigteAufgaben(nkAufgaben(state).filter(a=>a.erledigt).map(a=>a.id)); renderNavPlausi(); }
 /* Zum betroffenen Reiter springen und die Stelle kurz hervorheben. */
 function aufgabeOeffnen(id){
-  const a=nkAufgaben(state).find(x=>x.id===id); if(!a) return; if(a.ziel&&a.ziel.art==='mieter') mvAufklappen(a.ziel.id); go(a.step);
+  const a=aufgabenAlle().find(x=>x.id===id); if(!a) return; if(a.ziel&&a.ziel.art==='mieter') mvAufklappen(a.ziel.id); go(a.step);
   if(id.startsWith('t-betrag-')) betragHerkunftZeigen(a.ziel.id); /* US-171 */
   if(id.startsWith('t-doppelt-')) techemDoppeltFragen(a.ziel.id); /* US-170 */
   const z=a.ziel||{}; let el=null;
@@ -521,8 +525,8 @@ function setVjTitel(id){ const el=document.getElementById(id); if(el) el.textCon
 /* Versionsanzeige im Header. Seit dem Abschalten von GitHub Pages (2026-12-25) stempelt kein Deploy
    mehr automatisch: Coolify liefert die Dateien unverändert aus. Vor jedem PR version-setzen.sh ausführen. */
 const APP_MAJOR="0";
-const APP_VERSION="v-0.228.0";
-const BUILD_DATE="2026-12-31";
+const APP_VERSION="v-0.229.0";
+const BUILD_DATE="2027-01-01";
 function toggleDateiMenu(forceClose){ const m=document.getElementById('datei_menu'); if(!m) return; m.hidden = forceClose ? true : !m.hidden; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; /* US-91: Submenü „Zuletzt verwendet" beim Öffnen/Schließen zurücksetzen */ }
 document.addEventListener('click', e=>{ const m=document.getElementById('datei_menu'); if(m && !m.hidden && !e.target.closest('.menu')){ m.hidden=true; const s=document.getElementById('mru_sub'); if(s) s.hidden=true; } });
 

@@ -1859,7 +1859,7 @@ function nkDateiVorschlagAusName(originalName, objektJahrFallback) {
 
 /* US-141: feste Unterordner des Objektordners (ein Ordner je Objekt, s. docs.js). Belege selbst
    liegen in nkBelegPfad(<Jahr>). Reine Daten/Funktion. */
-const NK_ABLAGE = { eingang: ["Eingang"], doppelt: ["Eingang", "Doppelt"], papierkorb: ["Papierkorb"] };
+const NK_ABLAGE = { eingang: ["Eingang"], doppelt: ["Eingang", "Doppelt"], papierkorb: ["Papierkorb"], kontoauszug: ["Kontoauszüge"] };
 function nkAblagePfad(art) {
   return (NK_ABLAGE[art] || []).slice();
 }
@@ -2361,6 +2361,45 @@ function nkParseUmsatzCsv(text) {
     if (!res.konto.iban) { res.konto = { iban: get(cells, idx.kiban), bic: get(cells, idx.kbic), bez: get(cells, idx.bez) }; }
   }
   return res;
+}
+
+/* US-193: Ist eine Datei aus dem Eingang ein Kontoauszug? res = Ergebnis von nkParseUmsatzCsv. null = nein, sonst Eckdaten für die
+   Prüfliste. ausserhalb: keine Buchung liegt im geöffneten Abrechnungszeitraum. Reine Funktion. */
+function nkKontoauszugInfo(res, objekt) {
+  if (!res || res.fehler) return null;
+  const o = objekt || {}, bs = res.buchungen || [], tage = bs.map(b => b.datum).filter(Boolean).sort();
+  return { anzahl: bs.length, von: tage[0] || "", bis: tage[tage.length - 1] || "", bekannt: nkSchonUebernommen(bs, o.importGesehen).filter(Boolean).length,
+    ausserhalb: !!(tage.length && o.von && o.bis && !tage.some(t => t >= o.von && t <= o.bis)) };
+}
+/* US-193: Für welche abgelaufenen Monate fehlt der Kontoauszug? jahrgaenge = alle Jahrgänge eines Objekts, aktiv = der geöffnete.
+   Gezählt wird ab dem ersten je eingelesenen Monat, ohne Import also nie. objekt.auszuege = [{von,bis,am}] je Import: ein Monat ist erst
+   vollständig, wenn der Auszug nach seinem Ende geladen wurde. Ältere Importe ohne diesen Nachweis gelten über ihre Buchungstage, ihr
+   letzter Monat nur, wenn die letzte Buchung am 25. oder später liegt. objekt.auszugBis = bis hierhin von Hand abgehakt.
+   Ein Monat gehört zum Jahrgang, in dem er liegt; Monate ohne Jahrgang zum neuesten. Rückgabe ["JJJJ-MM"]. Reine Funktion. */
+function nkAuszugFehlt(jahrgaenge, aktiv, heute) {
+  const J = (jahrgaenge || []).filter(d => d && d.objekt), O = (aktiv && aktiv.objekt) || {}, alle = f => J.reduce((l, d) => l.concat(d.objekt[f] || []), []);
+  const A = alle("auszuege").filter(a => a.von && a.bis), bisHand = alle("auszugBis").sort().pop() || "";
+  const tage = alle("importGesehen").map(f => nkParseDatumDE(nkFpLang(f).split("|")[0])).concat(alle("umsaetze").map(u => u.datum), alle("gebucht").map(g => g.datum)).filter(Boolean).sort();
+  if (!A.length && !tage.length) return [];
+  const letzter = tage[tage.length - 1] || "", monate = new Set(tage.map(t => t.slice(0, 7)));
+  const fertig = k => { const l = A.filter(a => a.von <= k + "-31" && a.bis >= k + "-01");
+    return l.length ? l.some(a => a.am > k + "-31") : monate.has(k) && (letzter.slice(0, 7) !== k || letzter.slice(8) >= "25"); };
+  const liegt = (o, k) => String(o.von || "").slice(0, 7) <= k && String(o.bis || "").slice(0, 7) >= k;
+  const neuester = !J.some(d => String(d.objekt.bis || "") > String(O.bis || "")), out = [];
+  let [j, m] = A.map(a => a.von).concat(tage).sort()[0].split("-").map(Number);
+  for (let n = 0; n < 600; n++) {
+    const k = j + "-" + String(m).padStart(2, "0"); if (k >= String(heute).slice(0, 7)) break;
+    const hier = liegt(O, k) ? aktiv.abrechnungStatus !== "abgeschlossen" : neuester && k > String(O.bis || "").slice(0, 7) && !J.some(d => liegt(d.objekt, k));
+    if (hier && k > bisHand && !fertig(k)) out.push(k);
+    if (++m > 12) { m = 1; j++; }
+  }
+  return out;
+}
+/* US-193: Monate lesbar zusammenfassen: "Okt – Dez 2026", "Mai 2026, Jul 2026". Reine Funktion. */
+function nkMonateText(monate) {
+  const nr = k => +k.slice(0, 4) * 12 + +k.slice(5), R = [];
+  (monate || []).forEach(k => { const l = R[R.length - 1]; if (l && nr(k) === nr(l[1]) + 1) l[1] = k; else R.push([k, k]); });
+  return R.map(l => l[0] === l[1] ? nkZeitraumMonate(l[0] + "-01", l[0] + "-28").split(" – ").pop() : nkZeitraumMonate(l[0] + "-01", l[1] + "-28")).join(", ");
 }
 
 /* US-86: IBAN normalisieren (ohne Leerzeichen, Großschreibung) – Matching-Schlüssel. */
@@ -3981,6 +4020,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkBelegDateinameNeu,
     nkFreierDateiname,
     nkEingangDateiRelevant,
+    nkKontoauszugInfo, nkAuszugFehlt, nkMonateText,
     nkObjektBelegHashes,
     nkEingangKlassifizieren,
     nkObjektJahrgaenge,
