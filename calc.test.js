@@ -1017,9 +1017,9 @@ test("nkIndexFaellig: heute >= nächster Anpassungstermin", () => {
   assert.equal(calc.nkIndexFaellig("2026-01-01", "2026-01-01"), true);
   assert.equal(calc.nkIndexFaellig("2026-01-01", "2025-12-31"), false);
 });
-test("nkIndexVerwendeterMonat: aktuellster verfügbarer (Fälligkeit minus 2 Monate)", () => {
-  assert.equal(calc.nkIndexVerwendeterMonat("2026-05-01"), "2026-03");
-  assert.equal(calc.nkIndexVerwendeterMonat("2026-01-15"), "2025-11");
+test("nkIndexVerwendeterMonat: drei Monate vor dem Stichtag (US-200, vorher zwei)", () => {
+  assert.equal(calc.nkIndexVerwendeterMonat("2026-05-01"), "2026-02");
+  assert.equal(calc.nkIndexVerwendeterMonat("2026-01-15"), "2025-10");
   assert.equal(calc.nkIndexVerwendeterMonat(""), "");
 });
 test("nkIndexFrequenzGueltig: ganze Jahre >= 1", () => {
@@ -3810,4 +3810,11 @@ test("US-199 nkMietentwicklung: feste Reihenfolge für Index, Staffel und einmal
 test("US-199: vergangene Staffeln sind kein überfälliger Termin", () => {
   const e = [{ id: 1, name: "E", mv: [{ id: 1, mieter: "M", mhTyp: "staffel", stafBeginn: "2020-04-01", stafEnde: "2030-04-01", stafFrequenz: 1, stafAusgangsmiete: 700, stafBetrag: 50 }] }];
   assert.equal(calc.nkMieterhoehungTermine(e, "2025-06-01")[0].datum, "2026-04-01");
+});
+
+test("US-200: Indexmonat drei Monate vor dem Stichtag, Fristen passen zusammen", () => {
+  assert.deepEqual(["2026-04-01", "2024-01-01", "2023-09-15"].map(calc.nkIndexVerwendeterMonat), ["2026-01", "2023-10", "2023-06"]);
+  assert.deepEqual(calc.nkIndexFristen("2026-04-01", "2026-01"), { frist: "2026-02-28", spaeter: "2026-05-01", erscheint: "2026-02" });
+  assert.deepEqual(calc.nkIndexFristen("2024-01-01", "2023-10"), { frist: "2023-11-30", spaeter: "2024-02-01", erscheint: "2023-11" }); assert.equal(calc.nkIndexFristen("", ""), null);
+  for (let i = 0; i < 48; i++) { const d = calc.nkPlusMonate("2024-01-01", i), f = calc.nkIndexFristen(d, calc.nkIndexVerwendeterMonat(d)); assert.equal(f.erscheint, f.frist.slice(0, 7)); assert.equal(calc.nkIndexWirkungsdatum(d, f.frist), d); assert.equal(f.spaeter, calc.nkPlusMonate(d, 1)); }
 });

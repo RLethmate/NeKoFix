@@ -766,6 +766,16 @@ function mietentwicklungHtml(m,ei,mi){
     return '<div class="me-zeile'+(z===jetzt?' jetzt':'')+'"><span>'+(z.datum?fmtDatum(z.datum):'–')+'</span><span>'+wert(z.alt,z.neu)+(z===jetzt?' <span class="pill">gilt jetzt</span>':'')+'</span><span>'+grund+'</span><span class="me-rechts">'+rechts+'</span></div>'; };
   return '<div class="chronik-titel">Alle Mieten (Kaltmiete)</div><div class="me-liste">'+l.map(zeile).join('')+(m.mhTyp==='index'?indexOffeneZeile(m,ei,mi):'')+'</div>'+(m.mhTyp==='staffel'?'<div class="hint">Staffeln gelten automatisch ab ihrem Datum. Ein Schreiben ist freiwillig.</div>':'');
 }
+/* US-200: Erklärung am Info-Symbol, mit den Daten dieser Erhöhung. */
+function indexFristText(beginn, monat){
+  const f=nkIndexFristen(beginn,monat), h=heute(), m=x=>nkMonatDE(x).replace('-','/'); if(!f) return '';
+  return 'Damit die Erhöhung zum '+fmtDatum(beginn)+' greift:\n\n'+
+    (f.erscheint?'1. Ab Mitte '+m(f.erscheint)+': Der Index für '+m(monat)+' ist veröffentlicht. Veränderung eintragen und Schreiben erstellen.\n':'')+
+    '2. Bis spätestens '+fmtDatum(f.frist)+': Das Schreiben muss beim Mieter angekommen sein, als Brief oder E-Mail. Es zählt der Tag, an dem es ankommt, nicht der Versandtag. Schicke es deshalb einige Tage früher ab.\n'+
+    '3. Ab '+fmtDatum(beginn)+': Der Mieter zahlt die neue Miete.\n\n'+
+    (f.frist<h?'Diese Frist ist vorbei. Kommt das Schreiben noch in diesem Monat an, gilt die Erhöhung ab '+fmtDatum(nkIndexWirkungsdatum(beginn,h))+'.':'Kommt es erst im Monat danach an, gilt die Erhöhung ab '+fmtDatum(f.spaeter)+'.')+
+    '\n\nRegel (§ 557b Abs. 3 BGB): Die neue Miete gilt ab dem übernächsten Monat nach dem Eintreffen des Schreibens.';
+}
 /* Die offene Erhöhung: drei Schritte, der jeweils nächste ist hervorgehoben. */
 function indexOffeneZeile(m,ei,mi){
   const st=nkIndexStichtag(m), beginn=nkIndexBeginn(m), h=heute(); if(!beginn) return '';
@@ -774,7 +784,7 @@ function indexOffeneZeile(m,ei,mi){
     '<input class="mh-year" type="number" min="2000" max="2100" value="'+(p[0]||'')+'" onchange="updIdxMonatTeil('+ei+','+mi+',\''+w+'\',\'y\',this.value)"></span></label>'; };
   const S=(n,t,inhalt)=>'<div class="me-schritt'+(n===schritt?' dran':'')+(n>schritt&&!proz?' spaeter':'')+'"><b>'+n+'. '+t+'</b>'+inhalt+'</div>';
   return '<div class="me-offen"><div class="me-zeile"><span><b>'+fmtDatum(beginn)+'</b></span><span>'+(proz?eur(d.alteMiete)+' → <b>'+eur(d.neueMiete)+'</b>':eur(d.alteMiete)+' → …')+'</span><span>Nächste Erhöhung'+(faellig?' <span class="st-offen">'+WARN_ICON+' fällig</span>':(bald?' '+WARN_ICON+' bald fällig':''))+(beginn!==st?' <span class="muted">(statt '+fmtDatum(st)+')</span>':'')+'</span>'+
-    '<span class="me-rechts muted">'+(frist&&frist>=h?'Schreiben muss bis '+fmtDatum(frist)+' beim Mieter sein':'')+'</span></div>'+
+    '<span class="me-rechts muted">'+(frist?(frist>=h?'Schreiben muss bis '+fmtDatum(frist)+' beim Mieter sein':'Frist war am '+fmtDatum(frist)):'')+' <span class="info" tabindex="0" role="img" title="'+esc(indexFristText(beginn,d.monatBis))+'" aria-label="'+esc(indexFristText(beginn,d.monatBis))+'">ⓘ</span></span></div>'+
     S(1,'Veränderung eintragen','<div class="mh-input-row">'+monat('vor','Vorheriger Index',d.monatVon)+monat('folge','Folge-Index vom',d.monatBis)+'<label>Veränderung %<input class="short" type="text" inputmode="decimal" value="'+(proz?nkFmtFeld(proz):'')+'" placeholder="z. B. 2,0" onchange="updIdxNum('+ei+','+mi+',\'idxProzent\',this.value)"></label></div>'+
       (proz?'<div class="muted">'+eur(d.alteMiete)+' + '+nkFmtFeld(proz)+' % = '+eur(d.rohNeu)+', abgerundet auf volle Euro: '+eur(d.neueMiete)+'</div>':''))+
     S(2,'Schreiben erstellen','<div><button type="button" class="'+(schritt===2?'btn-primary':'btn-ghost')+'"'+(proz?'':' disabled')+' onclick="indexAnschreibenPdf('+ei+','+mi+')">Schreiben (PDF)</button>'+(m.idxSchreibenAm?' <span class="muted">erstellt am '+fmtDatum(m.idxSchreibenAm)+'</span>':'')+'</div>')+
