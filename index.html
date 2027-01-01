@@ -1005,7 +1005,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
       <button onclick="objektLoeschen();toggleDateiMenu(true)">Objekt löschen…</button>
       <div class="menu-sep"></div>
       <button onclick="neuesJahrAusVorjahr();toggleDateiMenu(true)">Neues Jahr aus Objekt…</button>
-      <button onclick="document.getElementById('csv_import').click();toggleDateiMenu(true)">Kontoauszug (.csv) importieren</button>
+      <button onclick="kontoauszugWaehlen();toggleDateiMenu(true)">Kontoauszug (.csv) importieren</button>
       <!-- Ralf-Vorgabe 2026-07-10: Techem-Abrechnung (Heiz-/Warmwasser-/Kaltwasserkosten + die
            durchgereichten Betriebskosten) als Kostenarten importieren – rein client-seitig
            (pdf.js), keine PDF-Inhalte verlassen den Browser. Reine Text-/Zahlen-Verarbeitung in
@@ -1226,7 +1226,7 @@ window._blockiert=[]; document.addEventListener('securitypolicyviolation',functi
   <div id="beleg_aktionsstreifen" class="beleg-aktionsstreifen" hidden>
     <!-- US-138: Beleg-Eingang – Text/Zähler setzt eingangStatusAktualisieren() (docs.js). -->
     <button id="eingang_btn" class="btn-ghost" hidden onclick="eingangEinlesen()">Eingang einlesen</button>
-    <button class="btn-ghost csv-import-btn" onclick="document.getElementById('csv_import').click()" title="Kosten, Zahlungseingänge und Sonstige Ausgaben aus dem Bank-CSV übernehmen">Kontoauszug (.csv) importieren</button>
+    <button class="btn-ghost csv-import-btn" onclick="kontoauszugWaehlen()" title="Kosten, Zahlungseingänge und Sonstige Ausgaben aus dem Bank-CSV übernehmen">Kontoauszug (.csv) importieren</button>
   </div>
 
   <!-- Step 1: Objekt & Einheiten -->

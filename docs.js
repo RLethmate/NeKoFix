@@ -7,7 +7,7 @@
    Ordner für alle Objekte (v1) entfiel ersatzlos (noch keine Nutzer mit realen Daten). Aufbau:
      <Objektordner>/NeKoFix-<Objekt>-<Jahr>.json   Objektdatei je Jahrgang
      <Objektordner>/Eingang/                       Belege zum Einlesen (US-138), Doppel in Eingang/Doppelt
-     <Objektordner>/Kontoauszüge/                  importierte Kontoauszüge aus dem Eingang (US-193)
+     <Objektordner>/Kontoauszüge/                  importierte Kontoauszüge (US-193/196)
      <Objektordner>/Belege/<Jahr>/                 abgeheftete Belege (US-131/US-138)
      <Objektordner>/Papierkorb/                    gelöschte Dateien (US-139)
      <Objektordner>/<Einheit>/<Mieter>/<Jahr>/     Mieterdokumente (US-109)
@@ -256,12 +256,15 @@ async function _dokSchreibeFrei(dir, wunschName, inhalt){
    Prüfung fehl, wird die Kopie entfernt und das Original bleibt unangetastet. Liefert den
    Zielnamen. erwarteterHash optional (spart ein erneutes Lesen des Originals). */
 async function _dokVerschieben(quellDir, name, zielDir, zielWunschName, erwarteterHash){
-  const datei=await (await quellDir.getFileHandle(name)).getFile();
+  const zielName=await _dokKopieren(await (await quellDir.getFileHandle(name)).getFile(), name, zielDir, zielWunschName, erwarteterHash);
+  await quellDir.removeEntry(name);
+  return zielName;
+}
+async function _dokKopieren(datei, name, zielDir, zielWunschName, erwarteterHash){
   const hash=erwarteterHash || await nkDateiHash(datei);
   const zielName=await _dokSchreibeFrei(zielDir, zielWunschName, datei);
   const kopie=await (await zielDir.getFileHandle(zielName)).getFile();
   if((await nkDateiHash(kopie))!==hash){ await zielDir.removeEntry(zielName).catch(()=>{}); throw new Error('Kopie von „'+name+'" stimmt nicht mit dem Original überein – Original bleibt liegen.'); }
-  await quellDir.removeEntry(name);
   return zielName;
 }
 /* US-138: Wunsch-Dateiname eines Belegs. Neue Belege (schema 2) heißen
@@ -414,7 +417,7 @@ function openBelegZielDialog(files, umsatz, jahrgang){
   _belegZielUmsatz = umsatz||null;
   _belegZielPendingFiles = files;
   const opt=(v,t)=>'<option value="'+esc(v)+'">'+esc(t)+'</option>';
-  let h = (umsatz ? opt('', '– bitte wählen –') : '')+opt('ausgabe', 'Sonstige Ausgabe (neu anlegen)');
+  let h = (umsatz ? opt('', '– bitte wählen –') : '')+opt('ausgabe', 'Sonstige Ausgabe (steuerrelevant, neu anlegen)');
   const kostenOptionen = kostenListe.filter(k=>umsatz||k.typ!=='heizung').map(k=>opt('kosten:'+k.id, k.bez)).join('');
   h += '<optgroup label="Kostenart">'+(_belegZielJahrgang===null?opt('kosten_neu','+ neue Kostenart …'):'')+kostenOptionen+'</optgroup>';
   const sel=document.getElementById('belegzieldlg_select'); if(sel){ sel.innerHTML=h; sel.value=umsatz?'':'ausgabe'; }
@@ -772,7 +775,7 @@ function _eingangZielOptionen(e, jahrgaenge){
   let h=opt('', '— im Eingang lassen —');
   const j=jahrgaenge[e.jahr]; if(j===undefined) return h;
   const d = j===aktivIdx ? snapshot() : objekte[j];
-  h+=opt('ausgabe', 'Sonstige Ausgabe (neu anlegen)');
+  h+=opt('ausgabe', 'Sonstige Ausgabe (steuerrelevant, neu anlegen)');
   const ks=(d.kosten||[]).filter(k=>k.id!=null);
   if(ks.length) h+='<optgroup label="Kostenart">'+ks.map(k=>opt('kosten:'+k.id, k.bez||'(ohne Bezeichnung)')).join('')+'</optgroup>';
   return h;
@@ -847,7 +850,8 @@ async function eingangKontoauszug(i){
 /* Nach dem Import: Datei nach „Kontoauszüge“ verschieben, damit der Eingang leer wird. Liefert den Satz für die Meldung.
    Scheitert das, bleibt sie im Eingang; die Buchungen zählen beim nächsten Mal trotzdem nicht doppelt. */
 async function kontoauszugAblegen(){
-  const q=ui.csvImport&&ui.csvImport.quelle; if(!q || q.fertig) return '';
+  const q=ui.csvImport&&ui.csvImport.quelle; if(!q) return dokVerfuegbar()?'':'\n\nDie Datei bleibt an ihrem Ort: Dieser Browser kann sie nicht in den Objektordner verschieben.'; if(q.fertig) return '';
+  if(q.handle){ q.fertig=true; return '\n\n'+await _auszugVerschieben(q); }
   q.fertig=true;
   const ov=document.getElementById('csv_overlay'); if(ov) ov.style.display='none';
   try{
@@ -856,6 +860,35 @@ async function kontoauszugAblegen(){
     const e=_eingang&&_eingang.root===q.root&&_eingang.eintraege.find(x=>x.konto&&x.name===q.name); if(e){ e.ergebnis='importiert'; e.zielName=name; _eingang.weiter=true; }
     const n=_naechsterAuszug(); return '\n\nDie Datei liegt jetzt unter '+nkPfadText(q.root.name,'Kontoauszüge',name)+'.'+(n>=0?'\n\nAls Nächstes folgt „'+_eingang.eintraege[n].name+'“.':'');
   }catch(err){ return '\n\nDie Datei konnte nicht verschoben werden und bleibt im Eingang: '+((err&&err.message)||err); }
+}
+/* US-196: Rechte für eine ausgewählte Datei einholen, solange der Klick auf „Importieren“ noch gilt. Ohne Erlaubnis geht der Import weiter,
+   nur das Verschieben entfällt. false = nicht weitermachen (Doppelklick oder Dialog inzwischen geschlossen). */
+async function kontoauszugRechte(){
+  const c=ui.csvImport, q=c&&c.quelle; if(!q || !q.handle || q.fertig) return true;
+  if(q.wartet) return false; q.wartet=true;
+  try{ q.root=await _dokBasisAktuell(false); q.pfad=q.root?await q.root.resolve(q.handle).catch(()=>null):null;
+    q.liegtDort=!!q.pfad && q.pfad.length>1 && q.pfad[0].normalize('NFC')===nkAblagePfad('kontoauszug')[0];
+    q.darf=!!q.root && !q.liegtDort && await _dokPerm(q.root); q.darfWeg=q.darf && await _dokPerm(q.handle); }
+  finally{ q.wartet=false; }
+  return ui.csvImport===c;
+}
+/* Ausgewählte Datei nach „Kontoauszüge“ verschieben: kopieren, Kopie per Hash prüfen, erst dann das Original entfernen. Liefert den Hinweis. */
+async function _auszugVerschieben(q){
+  if(!q.root) return 'Die Datei bleibt an ihrem Ort, weil für dieses Objekt noch kein Objektordner eingerichtet ist.';
+  if(q.liegtDort) return 'Die Datei liegt bereits unter '+nkPfadText(q.root.name, ...q.pfad)+'.';
+  if(!q.darf) return 'Die Datei bleibt an ihrem Ort, weil der Zugriff auf den Objektordner nicht erlaubt wurde.';
+  let name='';
+  try{
+    let ziel=q.root; for(const s of nkAblagePfad('kontoauszug')) ziel=await ziel.getDirectoryHandle(s,{create:true});
+    const datei=await q.handle.getFile();
+    for await(const [n,h] of ziel.entries()){ if(h.kind!=='file') continue; const f=await h.getFile(); if(f.size===datei.size && await nkDateiHash(f)===q.hash) return 'Dieselbe Datei liegt bereits unter '+nkPfadText(q.root.name,'Kontoauszüge',n)+'. Die ausgewählte Datei wurde nicht verändert.'; }
+    name=await _dokKopieren(datei, q.name, ziel, q.name, q.hash);
+  }catch(err){ return 'Die Datei konnte nicht verschoben werden und bleibt an ihrem Ort: '+((err&&err.message)||err); }
+  const ort=nkPfadText(q.root.name,'Kontoauszüge',name);
+  try{ if(!q.darfWeg || typeof q.handle.remove!=='function') throw new Error(); await q.handle.remove(); }
+  catch(err){ return 'Die Datei wurde nach '+ort+' kopiert. Das Original konnte NeKoFix nicht entfernen, du kannst es selbst löschen.'; }
+  eingangStatusAktualisieren();
+  return 'Die Datei wurde verschoben und liegt jetzt unter '+ort+'.';
 }
 /* Mehrere Kontoauszüge: nach einem gelungenen Import den nächsten öffnen. Auszüge eines anderen Zeitraums bleiben mit ihrem Hinweis in der Liste. */
 function _naechsterAuszug(){ return _eingang && state.objekt && state.objekt.id===_eingang.objektId ? _eingang.eintraege.findIndex(e=>e.konto && !e.ergebnis && !e.konto.ausserhalb) : -1; }
