@@ -3761,3 +3761,15 @@ test("US-195: Tausendersprung, Vergleich mit dem Vorjahr, CO₂-Anteil begrenzt"
   assert.equal(calc.nkPlausibilitaet(s(20, false, 70), s(20000, true, 70)).punkte.filter(p => /Tausendfache/.test(p.text)).length, 1);
   assert.equal(calc.nkCo2Vermieterprozent(20, { override: 33333 }), 100); assert.equal(calc.nkCo2Vermieterprozent(20, { override: 33.333 }), 33.333);
 });
+
+test("US-197: Ausschüttung ist keine Ausgabe, kommt nicht in die Steuerliste und wird vorgeschlagen", () => {
+  const b = { datum: "2025-03-01", name: "Muster GbR", iban: "DE00000000000000000021", zweck: "Ausschüttung 2024", betrag: -500 };
+  const regeln = calc.nkRegelUpsert([], b, { art: "ausschuettung" });
+  assert.deepEqual(["privat", "ausschuettung", "ausgabe", "ignorieren"].map(art => calc.nkZielPrivat({ art })), [true, true, false, false]); assert.equal(calc.nkZielPrivat(null), false);
+  const l = calc.nkUmsaetzeErgaenzen([], [b], regeln, [], []); assert.deepEqual([l.liste.length, l.neu, l.offen], [0, 0, 0]);
+  const alt = calc.nkUmsaetzeErgaenzen([], [b], calc.nkRegelUpsert([], b, { art: "ignorieren" }), [], []); assert.equal(alt.liste.length, 1);
+  assert.equal(calc.nkUmsaetzeErgaenzen(alt.liste, [], regeln, [], []).entfernt, 1);
+  const p = calc.nkImportPlan([b], regeln, {}); assert.deepEqual([p.ausgaben.length, p.kosten.length, p.offen], [0, 0, 0]);
+  const v = calc.nkZielVorschlaege([b], [], { einheiten: [], kosten: [], objekt: {} }); assert.equal(v.length, 1); assert.equal(v[0].ziel.art, "ausschuettung");
+  assert.equal(calc.nkZielVorschlaege([Object.assign({}, b, { betrag: 500 })], [], { einheiten: [], kosten: [], objekt: {} }).length, 0);
+});

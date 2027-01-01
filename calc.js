@@ -2475,6 +2475,8 @@ function nkMatchRegel(tx, regeln) {
 }
 /* US-86: Regel für die Buchung setzen/ersetzen (gleicher Schlüssel überschreibt). ziel=null
    entfernt die Regel. Gibt eine NEUE Regelliste zurück (keine Mutation). Reine Funktion. */
+/* US-197: Ziele, die weder Kosten noch Ausgabe des Objekts sind und deshalb nicht in die Liste „Steuer & Belege“ kommen. Reine Funktion. */
+function nkZielPrivat(ziel) { return !!ziel && (ziel.art === "privat" || ziel.art === "ausschuettung"); }
 function nkRegelUpsert(regeln, tx, ziel, einzeln) {
   const k = einzeln ? { schluessel: nkUmsatzFingerprint(tx), typ: "buchung" } : nkRegelSchluessel(tx);
   const list = (Array.isArray(regeln) ? regeln : []).filter(r => !(r.typ === k.typ && r.schluessel === k.schluessel));
@@ -2524,6 +2526,7 @@ function nkTextVorschlag(b, kosten, objekt) {
   if (b.betrag > 0 && !/gutschrift|erstattung|guthaben|rueckzahlung/.test(zweck)) return null;
   const aus = grund => ({ ziel: { art: "ausgabe" }, grund });
   if (/\babschluss per\b|^abschluss\b|kontoabschluss|rechnungsabschluss|kontofuehrung|kontogebuehr|entgelt auslagen|mietkautionskont/.test(alles)) return b.betrag < 0 ? aus("Bankgebühr, nicht umlagefähig") : null;
+  if (/ausschuettung|gewinnentnahme|privatentnahme/.test(alles)) return b.betrag < 0 ? { ziel: { art: "ausschuettung" }, grund: "Ausschüttung an Eigentümer, keine Ausgabe des Objekts" } : null;
   if (/darlehen|kreditrate|tilgung|hypothek/.test(alles)) return b.betrag < 0 ? { ziel: { art: "ignorieren" }, grund: "Darlehen: nicht abrechnen, bleibt für die Steuer in der Liste" } : null;
   if (/hausverwaltung|verwaltergebuehr|verwalterverguetung|steuerberat|rechtsanwalt|\bnotar\b|haus und grund/.test(alles)) return aus("Verwaltungskosten, nicht umlagefähig");
   const wartung = /wartung|pruefung/.test(alles);
@@ -2541,7 +2544,7 @@ function nkTextVorschlag(b, kosten, objekt) {
    Regel, gemischte (Einbau und Wartung derselben Firma) je Buchung eine. Rückgabe: Regeln mit `grund`. Reine Funktion. */
 function nkZielVorschlaege(buchungen, regeln, ctx) {
   const c = ctx || {}, nein = c.abgelehnt || new Set(), bekannt = nkSchonUebernommen(buchungen, c.gesehen), G = new Map(), out = [];
-  const andere = (c.andere || []).filter(r => r.typ !== "buchung" && r.ziel && ["kosten", "ausgabe", "ignorieren"].includes(r.ziel.art));
+  const andere = (c.andere || []).filter(r => r.typ !== "buchung" && r.ziel && ["kosten", "ausgabe", "ignorieren", "ausschuettung"].includes(r.ziel.art));
   const einer = (b, i) => {
     if (b.unlesbar || bekannt[i] || !b.betrag || nein.has("buchung|" + nkUmsatzFingerprint(b))) return null;
     const v = nkMieterVorschlag(b, c.einheiten), z = nkNormName(b.zweck);
@@ -2795,7 +2798,7 @@ function nkBetragHerkunft(k, objekt, kosten) {
 function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nurListe, offenMerken) {
   const cent = v => Math.round((+v || 0) * 100), key = nkUmsatzKey;
   const alt = bestehend || [], ziel = u => nkMatchRegel(u, regeln) || {};
-  const liste = alt.filter(u => ziel(u).art !== "privat").map(u => Object.assign({}, u));
+  const liste = alt.filter(u => !nkZielPrivat(ziel(u))).map(u => Object.assign({}, u));
   const vorrat = {}, belegt = new Set(liste.filter(u => u.pos && u.pos.art === "ausgabe").map(u => u.pos.id));
   liste.forEach(u => { (vorrat[key(u)] = vorrat[key(u)] || []).push(u); });
   const position = u => {
@@ -2812,14 +2815,14 @@ function nkUmsaetzeErgaenzen(bestehend, buchungen, regeln, kosten, ausgaben, nur
     if (!(cent(b.betrag) < 0)) return;
     const z = ziel(b).art;
     if (!z) { offen++; if (!offenMerken) return; } /* US-189: auch ohne Ziel in die Liste, damit für die Steuer nichts fehlt */
-    if (z === "privat" || (z === "mieter" && nkIstRueckbuchung(b))) return; /* zurückgebuchte Miete ist keine Ausgabe */
+    if (nkZielPrivat(ziel(b)) || (z === "mieter" && nkIstRueckbuchung(b))) return; /* zurückgebuchte Miete ist keine Ausgabe */
     let u = (vorrat[key(b)] || []).shift();
     if (!u && b.datum) { u = (vorrat[key(Object.assign({}, b, { datum: "" }))] || []).shift(); if (u) { u.datum = b.datum; u.jahr = b.datum.slice(0, 4); } } /* US-188: früher ohne Datum übernommen */
     if (!u) { u = { id: ++id, datum: b.datum || "", name: b.name || "", iban: b.iban || "", zweck: b.zweck || "", betrag: +b.betrag, jahr: String(b.datum || "").slice(0, 4) }; if (!u.name && !u.iban && b.buchungstext) u.buchungstext = b.buchungstext; liste.push(u); neu++; }
     if (!gibtEs(u.pos)) { const p = position(u); if (p) u.pos = p; else delete u.pos; }
     if (nurListe) { if (nurListe(b)) u.nurListe = true; else delete u.nurListe; }
   });
-  return { liste, neu, entfernt: alt.filter(u => ziel(u).art === "privat").length, offen };
+  return { liste, neu, entfernt: alt.filter(u => nkZielPrivat(ziel(u))).length, offen };
 }
 /* US-150: Jahresliste auswerten. Je Buchung {u, status, beleg, manuell, pos, bez, jahr} mit status
    "beleg" | "pruefen" | "fehlt" | "ohne"; dazu Belege ohne Buchung und die vorkommenden Jahre.
@@ -3154,7 +3157,7 @@ function nkImportPlan(buchungen, regeln, opts) {
   (buchungen || []).forEach((b, i) => {
     const ziel = nkMatchRegel(b, regeln);
     if (!ziel) { offen++; return; }
-    if (ziel.art === "ignorieren" || ziel.art === "privat") { ignoriert++; return; }
+    if (ziel.art === "ignorieren" || nkZielPrivat(ziel)) { ignoriert++; return; }
     const fp = nkUmsatzFingerprint(b);
     const schon = bekannt[i];
     /* US-154: Eine Gutschrift ändert nie Kosten oder Ausgaben (der Kostenreiter ist maßgeblich), sie wird nur
@@ -4259,7 +4262,7 @@ if (typeof module !== "undefined" && module.exports) {
     nkTechemMengen,
     nkTechemVerbrauch,
     nkTechemImporteErgaenzen,
-    nkPfadText,
+    nkPfadText, nkZielPrivat,
     nkProzentDelta,
     nkNormName,
     nkParseDatumDE,

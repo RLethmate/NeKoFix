@@ -64,7 +64,7 @@ function _zeileMenue(z, l){
   if(z.extraGezahlt) h+=o('extra','Doch nicht mitzählen');
   if(z.datum && z.art!=='kosten') h+='<optgroup label="Steuerjahr">'+[z.steuer-1,z.steuer+1].map(n=>o('steuer:'+n,'zu '+sj(n)+' zählen')).join('')+'</optgroup>';
   if(z.art==='umsatz'){
-    h+='<optgroup label="Abrechnungsjahr (Leistung)">'+[z.abr-1,z.abr+1].map(n=>o('abr:'+n,'zu '+aj(n)+' zählen')).join('')+(z.abrGeaendert?o('abr:','nach Zahlungsdatum'):'')+'</optgroup>'+o('privat','Privat – aus der Liste entfernen');
+    h+='<optgroup label="Abrechnungsjahr (Leistung)">'+[z.abr-1,z.abr+1].map(n=>o('abr:'+n,'zu '+aj(n)+' zählen')).join('')+(z.abrGeaendert?o('abr:','nach Zahlungsdatum'):'')+'</optgroup>'+o('ausschuettung','Ausschüttung – aus der Liste entfernen')+o('privat','Privat – aus der Liste entfernen');
     const frei=l.belege.filter(b=>!z.belege.some(x=>x.key===b.key));
     if(frei.length) h+='<optgroup label="Vorhandenen Beleg zuordnen">'+frei.map(b=>o('beleg:'+b.key,b.dateiname)).join('')+'</optgroup>';
   }
@@ -152,7 +152,7 @@ async function steuerAktion(key, val){
   const u=fn=>steuerAendern(z.j, d=>{ const x=(d.objekt.umsaetze||[]).find(x=>x.id===z.id); if(x) fn(x); });
   if(val==='ablegen'){ steuerBelegWaehlen(key); return; }
   if(val==='oeffnen'){ await steuerPosOeffnen(z.pos); return; }
-  if(val==='privat'){ umsatzPrivat(z); renderSteuerBelege(); return; }
+  if(val==='privat'||val==='ausschuettung'){ umsatzPrivat(z, val); renderSteuerBelege(); return; }
   if(val==='passt') _verknuepfen(z, z.belege[0].key);
   else if(val==='differenz') u(x=>{ x.differenzOk=z.abgleich.differenz; });
   else if(val==='loesen') u(x=>{ delete x.belege; delete x.differenzOk; });
@@ -177,17 +177,18 @@ function _steuerjahrSetzen(z, ziel){
   if(pos.j===aktivIdx){ const i=_posIdx('ausgabe',pos.id); store.setAusgabeFeld(i,'zurechnungsjahr',jahr); store.bestaetigePosWert('ausgabe',i,'zurechnungsjahr'); belegNamenAktualisierenDebounced('ausgabe',i); }
   else steuerAendern(pos.j, d=>{ const p=(d.ausgaben||[]).find(x=>x.id===pos.id); if(p) p.zurechnungsjahr=jahr; });
 }
-/* „Privat" gilt wie jede Zuordnung für den Zahlungsempfänger: Regel merken und seine Buchungen in allen Jahrgängen entfernen. */
-function umsatzPrivat(z){
+/* „Privat" und „Ausschüttung“ (US-197) gelten wie jede Zuordnung für den Zahlungsempfänger: Regel merken und seine Buchungen in allen Jahrgängen entfernen. */
+function umsatzPrivat(z, art){
+  const wort=art==='ausschuettung'?'Ausschüttung':'privat';
   const l=steuerListe(), u={ name:z.name, iban:'', zweck:z.zweck, betrag:-z.betrag, datum:z.datum };
   const roh=((z.j===aktivIdx?state:objekte[z.j]).objekt.umsaetze||[]).find(x=>x.id===z.id); if(roh) Object.assign(u, roh);
-  const regel=nkRegelUpsert([], u, {art:'privat'}), trifft=x=>(nkMatchRegel(x, regel)||{}).art==='privat';
+  const regel=nkRegelUpsert([], u, {art}), trifft=x=>nkZielPrivat(nkMatchRegel(x, regel));
   const jg=_steuerJahrgaenge(), weg=l.zeilen.filter(x=>x.art==='umsatz' && trifft((jg.find(g=>g.j===x.j).d.objekt.umsaetze||[]).find(y=>y.id===x.id)||{}));
   const inKosten=[...new Set(weg.filter(x=>x.pos).map(x=>x.bez))];
-  if(!confirm((weg.length===1?'Diese Buchung':'Alle '+weg.length+' Buchungen')+' von „'+(z.name||'ohne Name')+'“ als privat entfernen?\n\nKünftige Kontoauszüge behandeln diesen Empfänger ebenfalls als privat. Beim Import kannst du das wieder ändern.'+
+  if(!confirm((weg.length===1?'Diese Buchung':'Alle '+weg.length+' Buchungen')+' von „'+(z.name||'ohne Name')+'“ als '+wort+' entfernen?\n\nKünftige Kontoauszüge behandeln diesen Empfänger ebenfalls als '+wort+'. Beim Import kannst du das wieder ändern.'+
     (inKosten.length?'\n\nAchtung: Der bereits übernommene Betrag bei „'+inKosten.join('“, „')+'“ bleibt stehen. Bitte dort anpassen.':''))) return;
   jg.forEach(g=>steuerAendern(g.j, d=>{ const o=d.objekt, fps=new Set((o.umsaetze||[]).filter(trifft).map(nkUmsatzFingerprint));
-    o.importRegeln=nkRegelUpsert((o.importRegeln||[]).filter(r=>!(r.typ==='buchung'&&fps.has(r.schluessel))), u, {art:'privat'}); /* US-189: Ausnahmen je Buchung gelten dann nicht mehr */
+    o.importRegeln=nkRegelUpsert((o.importRegeln||[]).filter(r=>!(r.typ==='buchung'&&fps.has(r.schluessel))), u, {art}); /* US-189: Ausnahmen je Buchung gelten dann nicht mehr */
     if(o.umsaetze) o.umsaetze=o.umsaetze.filter(x=>!trifft(x)); if(o.erstattungen) o.erstattungen=o.erstattungen.filter(x=>!trifft(x)); }));
 }
 /* Position hinter einer Zeile bearbeiten; liegt sie in einem anderen Jahrgang, zuerst dorthin wechseln. */
