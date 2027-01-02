@@ -319,9 +319,9 @@ test("Monatliche NK-Vorauszahlung: Monatsbetrag bzw. Jahr ÷ Monate (US-35)", ()
 });
 
 test("Soll-Monatsbetrag = Grundmiete + NK + N×Stellplatz (US-28)", () => {
-  assert.equal(calc.nkSollMonat(800, 150, 1, 40), 990);
-  assert.equal(calc.nkSollMonat(650, 125, 0, 0), 775);
-  assert.equal(calc.nkSollMonat(700, 100, 2, 35), 870);
+  assert.equal(calc.nkSollMonat(800, 150, 40), 990);
+  assert.equal(calc.nkSollMonat(650, 125, 0), 775);
+  assert.equal(calc.nkSollMonat(700, 100, 70), 870);
 });
 
 test("Aktive Monate eines Mietverhältnisses (US-28)", () => {
@@ -3817,4 +3817,29 @@ test("US-200: Indexmonat drei Monate vor dem Stichtag, Fristen passen zusammen",
   assert.deepEqual(calc.nkIndexFristen("2026-04-01", "2026-01"), { frist: "2026-02-28", spaeter: "2026-05-01", erscheint: "2026-02" });
   assert.deepEqual(calc.nkIndexFristen("2024-01-01", "2023-10"), { frist: "2023-11-30", spaeter: "2024-02-01", erscheint: "2023-11" }); assert.equal(calc.nkIndexFristen("", ""), null);
   for (let i = 0; i < 48; i++) { const d = calc.nkPlusMonate("2024-01-01", i), f = calc.nkIndexFristen(d, calc.nkIndexVerwendeterMonat(d)); assert.equal(f.erscheint, f.frist.slice(0, 7)); assert.equal(calc.nkIndexWirkungsdatum(d, f.frist), d); assert.equal(f.spaeter, calc.nkPlusMonate(d, 1)); }
+});
+
+test("US-201: Nebenkosten ändern sich nach dem Abrechnungszeitraum, die Abrechnung bleibt", () => {
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, M = x => Object.assign({ mieter: "A", von: "2020-01-01", laeuft: true, grundmiete: 800, vmonat: 150, vmonate: 12, voraus: 1800, vjahr: 1800, stellAnzahl: 0 }, x);
+  const m = calc.nkVorausAendern(M(), [{ ab: "2026-02", betrag: 180 }], o);
+  assert.deepEqual([calc.nkSollAm(m, "2025-12"), calc.nkSollAm(m, "2026-01"), calc.nkSollAm(m, "2026-02"), calc.nkVorausSumme(m, o), calc.nkVorausStand(m, o.bis), calc.nkVorausStand(m)], [950, 950, 980, 1800, 150, 180]);
+  const alt = calc.nkVorausAendern(M({ vmonat: undefined, voraus: 1750, vmonate: 10 }), [{ ab: "2026-02", betrag: 180 }], o); assert.deepEqual([alt.voraus, alt.vmonate, calc.nkVorausSumme(alt, o)], [1750, 10, 1750]);
+  const b = calc.nkVorausAendern(M(), [{ ab: "2025-07", betrag: 160 }, { ab: "2026-02", betrag: 180 }], o); assert.equal(calc.nkVorausSumme(b, o), 1860);
+  calc.nkVorausAendern(b, [{ ab: "2026-02", betrag: 180 }], o); assert.equal(b.voraus, 1800);
+  const f = calc.nkVorjahrUebernehmen({ objekt: o, einheiten: [{ id: 1, name: "EG", mv: [m] }], kosten: [] }).einheiten[0].mv[0]; assert.deepEqual([f.vmonat, f.vorausAb, f.voraus], [150, [{ ab: "2026-02", betrag: 180 }], 2130]);
+  const fx = JSON.parse(JSON.stringify(require("./lindenhof-2025.fixture.json"))), A = () => calc.nkObjektAbrechnung(fx.einheiten, fx.kosten, fx.objekt), vor = JSON.parse(JSON.stringify(A())), bis = fx.objekt.bis.slice(0, 4);
+  fx.einheiten.forEach(e => e.mv.forEach(x => calc.nkVorausAendern(x, (x.vorausAb || []).concat({ ab: +bis + 1 + "-03", betrag: 999 }), fx.objekt)));
+  const S = x => JSON.stringify(x, (k, w) => k === "nkMonat" || k === "vorausAb" ? undefined : w); assert.ok(vor.einheiten.length); assert.equal(S(A()), S(vor));
+  const snap = { objekt: o, einheiten: [{ name: "EG", mv: [m] }] }; assert.equal(calc.nkMvInJahr(snap, "eg", "A"), m); assert.equal(calc.nkMvInJahr(snap, "EG", "B"), null); assert.equal(calc.nkVorjahrVmonat(snap, "EG", "A"), 150);
+  assert.deepEqual(calc.nkVerlauf(b, o, calc.nkMonatNK), [{ ab: "2025-01", w: 150 }]);
+});
+test("US-202: Stellplätze mit Gesamtpreis, Anzahl und Verlauf", () => {
+  const o = { von: "2025-01-01", bis: "2025-12-31" }, A = calc.nkStellAm, alt = { stellAnzahl: 2, stellPreis: 40 };
+  assert.deepEqual([A(alt, "2025-01"), A({}, "2025-01"), A({ stellAnzahl: 0, stellPreis: 40 }, "2025-01"), A({ stellAnzahl: 0, stellGesamt: 40 }, "2025-01")], [{ anzahl: 2, betrag: 80 }, { anzahl: 0, betrag: 0 }, { anzahl: 0, betrag: 0 }, { anzahl: 0, betrag: 0 }]); assert.deepEqual([A(alt, "2025-01"), A({}, "2025-01"), A({ stellAnzahl: 0, stellPreis: 40 }, "2025-01")], [{ anzahl: 2, betrag: 80 }, { anzahl: 0, betrag: 0 }, { anzahl: 0, betrag: 0 }]);
+  const S = calc.nkStellSetzen; assert.deepEqual([S({ anzahl: 3, betrag: 100 }, "anzahl", 2), S({ anzahl: 3, betrag: 100 }, "anzahl", 0), S({ anzahl: 0, betrag: 0 }, "betrag", 100), S({ anzahl: 3, betrag: 100 }, "betrag", -5)], [{ anzahl: 2, betrag: 100 }, { anzahl: 0, betrag: 0 }, { anzahl: 1, betrag: 100 }, { anzahl: 3, betrag: 0 }]);
+  const m = { von: "2020-01-01", laeuft: true, grundmiete: 800, vmonat: 150, vmonate: 12, voraus: 1800, stellAnzahl: 3, stellGesamt: 100, bezahlt: { "2025-06": true }, erhalten: { "2025-07": 1050, "2025-08": 1000 }, sollSnap: { "2025-07": 1050, "2025-08": 1000 } };
+  calc.nkStellAendern(m, [{ ab: "2025-06", anzahl: 2, betrag: 70 }, { ab: "2026-01", anzahl: 1, betrag: 40 }]);
+  assert.deepEqual(["2025-05", "2025-06", "2025-07", "2025-08", "2026-01"].map(k => calc.nkSollAm(m, k)), [1050, 1020, 1020, 1000, 990]); assert.deepEqual([m.erhalten["2025-06"], m.erhalten["2025-07"]], [1050, 1050]);
+  const f = calc.nkVorjahrUebernehmen({ objekt: o, einheiten: [{ id: 1, name: "EG", mv: [m] }], kosten: [] }).einheiten[0].mv[0]; assert.deepEqual([f.stellAnzahl, f.stellGesamt, f.stellAb, f.stellPreis], [1, 40, undefined, undefined]);
+  assert.deepEqual(calc.nkSollTeile(800, 0, { anzahl: 3, betrag: 100 }), [{ label: "Nettokaltmiete", betrag: 800 }, { label: "Stellplätze (3)", betrag: 100 }]);
 });

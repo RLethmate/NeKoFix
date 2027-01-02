@@ -191,19 +191,19 @@ function mvZeilen(e, ei){
            verfügbaren Platz statt vom Inhalt ab). Der Index-/Staffel-Block selbst (indexBlock) ist
            inhaltlich unverändert, nur hinter einer Lasche versteckt (mhAutomatikSection) – Konzept
            dafür folgt in einer eigenen Iteration. */
-        const opPlus='<span class="mv-aux op">+</span>', opTimes='<span class="mv-aux op">×</span>', opEq='<span class="mv-aux op">=</span>';
+        const opPlus='<span class="mv-aux op">+</span>', opEq='<span class="mv-aux op">=</span>';
         /* Dummy-Feinschliff 2026-07-05: Kaltmiete + Stellplätze × Preis = Gesamt als eine sichtbare
            Gleichungs-Zeile (vorher: "Aktuelle Grundmiete" separat, kein Gesamt-Ergebnis sichtbar). */
         /* US-185: obere Zeile = Miete zu Beginn des Zeitraums, untere = zuletzt gültiger Stand */
         const stufen=nkMieteStufen(m,state.objekt), endMiete=stufen[stufen.length-1].betrag, abText=k=>k?' ab '+monatLabel(k):'';
-        const stell=(+m.stellAnzahl||0)*(+m.stellPreis||0), gesamtMiete=stufen[0].betrag+stell, standAb=_mieteStandAb(m,stufen);
+        const st0=nkStellStart(m), stell=nkStellAm(m,_bisMonat()).betrag, gesamtMiete=stufen[0].betrag+st0.betrag, standAb=_mieteStandAb(m,stufen);
         /* Ralf-Konzept 2026-07-07 (Dummy5): kein Vertrag-Aufklapper mehr – dieser gesamte Block ist
            jetzt immer sichtbar, kein eigener .detail-cell-Tint-Wrapper mehr nötig. Kaltmiete/„Miete
            bei Einzug"/„Letzte Anpassung"/E-Mail beginnen bei c0 (kein Leerraum mehr unter der jetzt
            weiter oben sitzenden Anrede-Spalte). Gewerblich zieht aus der Summary-Zeile in diese
            Gleichungs-Zeile (dieselbe Spalte c5 wie „läuft" oben – zwei Zeilen teilen sich die Spalte). */
         const chronikOpen=ui.expandedChronik.has(m.id);
-        const gesamtWarm=nkSollMonat(endMiete, nkVorausStand(m), m.stellAnzahl, m.stellPreis);
+        const gesamtWarm=nkSollMonat(endMiete, nkVorausStand(m,state.objekt.bis), stell);
         row+=
           /* Ralf-Vorgabe 2026-07-10: "Miete bei Einzug"/"Urspr. NK/Monat" und "Letzte/Nächste
              Anpassung" sind hier raus – erstere sind ohne Mieterhöhungstyp praktisch der einzige Ort
@@ -220,23 +220,25 @@ function mvZeilen(e, ei){
               ? mvf('Grundmiete'+abText(stufen[0].ab),'<input type="text" class="ro" readonly tabindex="-1" id="miete-'+ei+'-'+mi+'" value="'+nkFmtBetrag(stufen[0].betrag)+' €">','c0 / aux1')
               : mvf('Grundmiete'+abText(stufen[0].ab),'<input type="text" id="miete-'+ei+'-'+mi+'" title="Kaltmiete ohne Nebenkosten und Stellplatz, wie sie im Abrechnungszeitraum galt" inputmode="decimal" value="'+nkFmtBetrag(m.grundmiete||0)+' €" oninput="updVertrag('+ei+','+mi+',\'grundmiete\',this.value,1)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">','c0 / aux1'))+
             opPlus+
-            mvf('Stellplätze','<input type="number" min="0" value="'+(m.stellAnzahl||0)+'" oninput="updVertrag('+ei+','+mi+',\'stellAnzahl\',+this.value,1)">','c2')+
-            opTimes+
-            mvf('Preis je Stellplatz','<input type="text" inputmode="decimal" value="'+nkFmtBetrag(m.stellPreis||0)+' €" oninput="updVertrag('+ei+','+mi+',\'stellPreis\',this.value,1)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">','c3')+
+            mvf('Stellplätze gesamt','<input type="text" inputmode="decimal" id="stellgesamt-'+ei+'-'+mi+'" title="Monatlicher Preis für alle Stellplätze zusammen" value="'+nkFmtBetrag(st0.betrag)+' €" oninput="updStell('+ei+','+mi+',\'betrag\',nkParseBetrag(this.value))" onchange="updStell('+ei+','+mi+',\'betrag\',nkParseBetrag(this.value),true)">','c2')+
+            '<span class="mv-aux op">für</span>'+
+            mvf('Anzahl Stellplätze','<input type="number" min="0" step="1" id="stellanzahl-'+ei+'-'+mi+'" value="'+st0.anzahl+'" oninput="updStell('+ei+','+mi+',\'anzahl\',+this.value)" onchange="updStell('+ei+','+mi+',\'anzahl\',+this.value,true)">','c3')+
             opEq+
             mvf('Gesamt','<input type="text" class="ro" readonly tabindex="-1" id="gesamtkalt-'+ei+'-'+mi+'" value="'+nkFmtBetrag(gesamtMiete)+' €">','c4')+
             '<div class="hf" style="grid-column:c5"><span class="mv-cap-upper">Gewerbl.</span><label class="gewerbl" title="gewerblich / umsatzsteuerpflichtig"><input type="checkbox" '+(m.gewerblich?'checked':'')+' onchange="updMV('+ei+','+mi+',\'gewerblich\',this.checked)"> ja</label></div>'+
           '</div>'+
           mieteAbZeilen(m,ei,mi,stufen)+
+          (vjOn?'':stellVerlaufHtml(e,m,ei,mi))+ /* US-202 */
           /* Warmmiete auch hier sichtbar (Ralf-Vorgabe 2026-07-10). US-187: Die Nebenkosten sind hier und unter „Vorauszahlung (Soll)“
              eintragbar; beide Felder schreiben denselben Wert (updNkVertrag). */
           '<div class="mv-grid">'+
             mvf('Gesamt (kalt)'+abText(standAb),'<input type="text" class="ro" readonly tabindex="-1" id="gesamtkalt2-'+ei+'-'+mi+'" value="'+nkFmtBetrag(endMiete+stell)+' €">','c0 / aux1')+
             opPlus+
-            mvf(standAb?'NK'+abText(_nkStandAb(m)):'Nebenkosten/Monat','<input type="text" inputmode="decimal" id="nkmonat-'+ei+'-'+mi+'"'+(vjOn?' class="ro" readonly tabindex="-1"':'')+' title="Nebenkosten-Vorauszahlung im Monat, derselbe Wert wie unter „Vorauszahlung (Soll)“. Ändert sie sich im Jahr, trägst du das dort ein." value="'+nkFmtBetrag(nkVorausStand(m))+' €" oninput="updNkVertrag('+ei+','+mi+',this.value)" onchange="updNkVertrag('+ei+','+mi+',this.value,true)">','c2')+
+            mvf(standAb?'NK'+abText(_nkStandAb(m)):'Nebenkosten/Monat','<input type="text" inputmode="decimal" id="nkmonat-'+ei+'-'+mi+'"'+(vjOn?' class="ro" readonly tabindex="-1"':'')+' title="Nebenkosten-Vorauszahlung im Monat, derselbe Wert wie unter „Vorauszahlung (Soll)“" value="'+nkFmtBetrag(nkVorausStand(m,state.objekt.bis))+' €" oninput="updNkVertrag('+ei+','+mi+',this.value)" onchange="updNkVertrag('+ei+','+mi+',this.value,true)">','c2')+
             opEq+
             mvf('Gesamt (warm)','<input type="text" class="ro" readonly tabindex="-1" id="gesamtwarm-'+ei+'-'+mi+'" value="'+nkFmtBetrag(gesamtWarm)+' €">','c4')+
           '</div>'+
+          (vjOn?'':nkVerlaufHtml(e,m,ei,mi))+ /* US-201 */
           '<div class="mv-grid">'+
             mvf('E-Mail','<input type="email" value="'+esc(m.email)+'" oninput="store.setMvFeld('+ei+','+mi+',\'email\',this.value)" placeholder="mieter@example.de">','c0 / c3')+
           '</div>'+
@@ -358,7 +360,7 @@ function updEinheit(ei,field,val){
 }
 function einheitFlaecheVorschlagUebernehmen(ei){ store.setEinheitVorschlagFeld(ei,'flaeche',false); renderEinheiten(); }
 /* US-166: Die Vorauszahlung zählt nur die Monate, in denen das Mietverhältnis im Zeitraum liegt. */
-function mvMonateNachziehen(m){ const n=nkMvMonate(m,state.objekt); if(n==null||(n===+m.vmonate&&!nkVorausListe(m).length)) return; m.vmonate=n; m.vjahr=(+m.vmonat||0)*n; recomputeVoraus(m); }
+function mvMonateNachziehen(m){ const n=nkMvMonate(m,state.objekt); if(n==null||(n===+m.vmonate&&!nkVorausBis(m,state.objekt.bis).length)) return; m.vmonate=n; m.vjahr=(+m.vmonat||0)*n; recomputeVoraus(m); }
 function vorausMonateKorrigieren(ei,mi){ mvMonateNachziehen(store.mv(ei,mi)); commit(); renderAll(); }
 function updMV(ei,mi,field,val){ store.setMvFeld(ei,mi,field,val); if(field==='von'||field==='bis') mvAufklappen(store.mv(ei,mi).id); /* US-191: nicht beim Bearbeiten zuklappen */ if(field==='von'||field==='bis') mvMonateNachziehen(store.mv(ei,mi)); /* Datum: Neu-Zeichnen via onblur, nicht beim Tippen */
   if(field==='mieter') mvMieterVorschlagAbgelehnt(ei,mi); /* manuelle Eingabe verwirft einen evtl. offenen Techem-Namensvorschlag */
@@ -409,30 +411,21 @@ function updVertrag(ei,mi,field,val,num){
      ganz woanders hingeklickt wurde (Tab/Blur reichte nicht) – ein voller Re-Render hätte den Cursor
      mitten im Tippen aus dem Feld geworfen, deshalb hier nur das Zielfeld direkt patchen statt
      renderEinheiten() aufzurufen. */
-  if(field==='grundmiete'||field==='stellAnzahl'||field==='stellPreis'){
-    const m=store.mv(ei,mi);
-    const stufen=nkMieteStufen(m,state.objekt), ende=stufen[stufen.length-1].betrag, stell=(+m.stellAnzahl||0)*(+m.stellPreis||0), kalt=stufen[0].betrag+stell;
-    const g=document.getElementById('gesamtkalt-'+ei+'-'+mi); if(g) g.value=nkFmtBetrag(kalt)+' €';
-    /* Ralf-Vorgabe 2026-07-10: Warmmiete-Zeile teilt sich die Kaltmiete-Basis – bei Änderung von
-       Grundmiete/Stellplätzen zieht auch sie nach (wie gesamtkalt oben, kein voller Re-Render). */
-    const g2=document.getElementById('gesamtkalt2-'+ei+'-'+mi); if(g2) g2.value=nkFmtBetrag(ende+stell)+' €';
-    const gw=document.getElementById('gesamtwarm-'+ei+'-'+mi); if(gw) gw.value=nkFmtBetrag(nkSollMonat(ende,nkVorausStand(m),m.stellAnzahl,m.stellPreis))+' €';
-  }
+  if(field==='grundmiete') _mieteAnzeige(ei,mi);
   /* Datum: Neu-Zeichnen via onblur */
 }
 /* ---------- US-185: Grundmiete ändert sich ab einem Monat (Aufbau wie vorausAb…, US-64) ---------- */
 function mieteAbNeu(ei,mi){
-  const m=store.mv(ei,mi), l=nkMieteListe(m), frei=_vorausMonate(m).slice(1).filter(k=>!l.some(a=>a.ab===k)); if(!frei.length) return;
-  const letzter=l.length?l[l.length-1].ab:'', jetzt=aktuellerMonatKey(), ab=frei.find(k=>k===jetzt&&k>letzter)||frei.find(k=>k>letzter)||frei[0];
+  const m=store.mv(ei,mi), l=nkMieteListe(m), ab=_abMonat(m,l); if(!ab) return;
   store.setMieteAb(ei,mi,l.concat({ab, betrag:nkMieteAm(m,ab+'-01')})); renderEinheiten();
   const f=document.getElementById('mieteab-'+ei+'-'+mi+'-'+ab); if(f){ f.focus(); f.select(); }
 }
 function mieteAbSetzen(ei,mi,ab,neu){ store.setMieteAb(ei,mi,nkMieteListe(store.mv(ei,mi)).map(a=>a.ab===ab?Object.assign({},a,neu):a)); renderEinheiten(); }
 function mieteAbWeg(ei,mi,ab){ store.setMieteAb(ei,mi,nkMieteListe(store.mv(ei,mi)).filter(a=>a.ab!==ab)); renderEinheiten(); }
 /* Monat, ab dem der zuletzt gültige Stand aus Miete und Vorauszahlung gilt; leer, wenn sich im Zeitraum nichts ändert. */
-function _mieteStandAb(m,stufen){ const monate=_vorausMonate(m), l=stufen.slice(1).concat(nkVorausListe(m)).map(a=>a.ab).filter(k=>monate.indexOf(k)>0).sort(); return l[l.length-1]||''; }
+function _mieteStandAb(m,stufen){ const monate=_vorausMonate(m), l=stufen.slice(1).concat(nkVorausListe(m),nkStellListe(m)).map(a=>a.ab).filter(k=>monate.indexOf(k)>0).sort(); return l[l.length-1]||''; }
 function mieteAbZeilen(m,ei,mi,stufen){
-  const arg=ei+','+mi, fest=m.mhTyp==='index'||m.mhTyp==='staffel', monate=_vorausMonate(m), l=fest?stufen.slice(1):nkMieteListe(m);
+  const arg=ei+','+mi, fest=m.mhTyp==='index'||m.mhTyp==='staffel', monate=_aenderMonate(m), l=fest?stufen.slice(1):nkMieteListe(m);
   const zeilen=l.map(a=>{
     if(fest) return '<div class="mv-grid">'+mvf('Grundmiete ab '+monatLabel(a.ab),'<input type="text" class="ro" readonly tabindex="-1" title="ergibt sich aus der '+(m.mhTyp==='index'?'Indexmiete':'Staffelmiete')+'" value="'+nkFmtBetrag(a.betrag)+' €">','c0 / aux1')+'</div>';
     const wahl=monate.slice(1).filter(k=>k===a.ab||!l.some(x=>x.ab===k)); if(!wahl.includes(a.ab)) wahl.unshift(a.ab);
@@ -615,15 +608,15 @@ function mhAutomatikSection(m,ei,mi){
   return out;
 }
 /* US-69: vollständiges, self-contained Anschreiben-Datenobjekt (für PDF + Einfrieren). */
-function mhDatenBasis(ei,mi){
-  const m=store.mv(ei,mi), e=state.einheiten[ei], z=state.zahlung||{};
+function mhDatenBasis(ei,mi,datum){
+  const m=store.mv(ei,mi), monat=String(datum||'').slice(0,7), stell=nkStellAm(m,monat), e=state.einheiten[ei], z=state.zahlung||{};
   return {
     anredeText: nkAnrede(m), mieter:String(m.mieter||''),
     empfZeile2: (e.name||'')+' · '+(state.objekt.addr||''),
     objektAddr:String(state.objekt.addr||''), einheitName:String(e.name||''),
     vermieter:String(z.empfaenger||''), vermieterAnschrift:String(z.anschrift||''),
     iban:String(z.iban||''), bic:String(z.bic||''),
-    stellAnzahl:+m.stellAnzahl||0, stellPreis:+m.stellPreis||0, nk:nkMonatNK(m)
+    stellAnzahl:stell.anzahl, stellGesamt:stell.betrag, nk:nkMonatNK(m,monat) /* US-201: Stand am Stichtag */
   };
 }
 function mhDatenIndex(ei,mi,idx){ /* idx==null => offene (pending) Anpassung */
@@ -643,19 +636,19 @@ function mhDatenIndex(ei,mi,idx){ /* idx==null => offene (pending) Anpassung */
     datum=a.datum; stichtag1=idx>0?m.idxAnpassungen[idx-1].datum:(m.idxEinzug||'');
     alteMiete=a.alteMiete; prozent=a.prozent; monatVon=a.basisMonat; monatBis=a.monat; neueMiete=a.neueMiete;
   }
-  return Object.assign(mhDatenBasis(ei,mi), {typ:'index', stichtag:datum, stichtag1,
+  return Object.assign(mhDatenBasis(ei,mi,datum), {typ:'index', stichtag:datum, stichtag1,
     alteMiete, prozent, monatVon, monatBis, rohNeu:alteMiete+nkIndexErhoehungsbetrag(alteMiete,prozent),
     neueMiete, frist:nkMitteilungsfrist(datum)});
 }
 function mhDatenStaffel(ei,mi,datum,alteMiete,neueMiete,betrag){
-  return Object.assign(mhDatenBasis(ei,mi), {typ:'staffel', stichtag:datum,
+  return Object.assign(mhDatenBasis(ei,mi,datum), {typ:'staffel', stichtag:datum,
     alteMiete:+alteMiete, neueMiete:+neueMiete, betrag:+betrag});
 }
 /* Unterschiede zwischen eingefrorenem Schnappschuss und aktuellem Stand (für die Warnung). */
 function mhDiff(snap, live){
   const o=[];
   if((+snap.stellAnzahl||0)!==(+live.stellAnzahl||0)) o.push('Stellplätze: '+(+snap.stellAnzahl||0)+' → '+(+live.stellAnzahl||0));
-  if((+snap.stellPreis||0)!==(+live.stellPreis||0)) o.push('Preis je Stellplatz: '+eur(snap.stellPreis||0)+' → '+eur(live.stellPreis||0));
+  const sA=nkStellStart(snap).betrag, sN=nkStellStart(live).betrag; if(sA!==sN) o.push('Stellplätze gesamt: '+eur(sA)+' → '+eur(sN));
   if((+snap.nk||0)!==(+live.nk||0)) o.push('NK-Vorauszahlung: '+eur(snap.nk||0)+' → '+eur(live.nk||0));
   if((snap.mieter||'')!==(live.mieter||'')) o.push('Mieter: '+(snap.mieter||'')+' → '+(live.mieter||''));
   if((snap.vermieter||'')!==(live.vermieter||'')) o.push('Vermieter: '+(snap.vermieter||'')+' → '+(live.vermieter||''));
@@ -902,6 +895,20 @@ function einheitDragOver(ev){ if(ui.drag&&ui.drag.kind==='einheit') dndOver(ev);
 function einheitDrop(ev,nach){ dndLeave(ev); const d=ui.drag; if(!d||d.kind!=='einheit') return; ev.preventDefault(); ui.drag=null; einheitVerschieben(d.ei,nach); }
 function einheitVerschieben(von,nach){ if(von===nach||nach<0||nach>=state.einheiten.length) return; wx.start=0; store.moveEinheit(von,nach); renderEinheiten(); }
 function einheitTaste(ev,ei){ const d={ArrowUp:-1,ArrowDown:1}[ev.key]; if(!d) return; ev.preventDefault(); einheitVerschieben(ei,ei+d); const g=document.getElementById('einh_grip_'+Math.max(0,Math.min(ei+d,state.einheiten.length-1))); if(g) g.focus(); }
+/* Summen der Vertragszeilen nachziehen, ohne neu zu zeichnen: oben der Stand zu Beginn, unten der letzte im Zeitraum. */
+function _mieteAnzeige(ei,mi){
+  const m=store.mv(ei,mi), stufen=nkMieteStufen(m,state.objekt), ende=stufen[stufen.length-1].betrag, stell=nkStellAm(m,_bisMonat()).betrag;
+  const setze=(id,w)=>{ const el=document.getElementById(id+'-'+ei+'-'+mi); if(el) el.value=nkFmtBetrag(w)+' €'; };
+  setze('gesamtkalt',stufen[0].betrag+nkStellStart(m).betrag); setze('gesamtkalt2',ende+stell); setze('gesamtwarm',nkSollMonat(ende,nkVorausStand(m,state.objekt.bis),stell));
+}
+/* US-202: Stellplätze zu Beginn. Beim Tippen nur rechnen, beim Verlassen Anzahl und Preis aufeinander abstimmen. */
+function updStell(ei,mi,feld,wert,fertig){
+  const m=store.mv(ei,mi), s=nkStellStart(m); if(m.stellGesamt!=null) s.betrag=+m.stellGesamt||0; /* beim Leeren der Anzahl bleibt der Preis bis zum Verlassen stehen */
+  const neu=fertig?nkStellSetzen(s,feld,wert):Object.assign({},s,{[feld]:Math.max(0,+wert||0)});
+  if(neu.anzahl!==s.anzahl||neu.betrag!==s.betrag) store.setStell(ei,mi,neu);
+  if(fertig){ const g=document.getElementById('stellgesamt-'+ei+'-'+mi), a=document.getElementById('stellanzahl-'+ei+'-'+mi); if(g) g.value=nkFmtBetrag(neu.betrag)+' €'; if(a) a.value=neu.anzahl; }
+  _mieteAnzeige(ei,mi);
+}
 /* US-184: vom Mieter zur Einheit springen, um Bezeichnung oder Fläche zu ändern */
 function einheitOeffnen(ei){ go(0); const el=document.getElementById('einh_name_'+ei); if(!el) return; el.focus(); el.select(); el.scrollIntoView({block:'center'}); }
 /* US-186: wer dort wohnt, mit Sprung zu „Mieter & Vertrag“. In einer Abrechnung für ein anderes Jahr steht der Stichtag dabei. */
@@ -919,7 +926,7 @@ function delEinheit(ei){ store.removeEinheit(ei); renderEinheiten(); }
 
 /* ---------- Step 2 ---------- */
 function recomputeVoraus(m){
-  if(nkVorausListe(m).length){ m.voraus=nkVorausSumme(m,state.objekt); m.vjahr=m.voraus-(+m.einmal||0); return; } /* US-64 */
+  if(nkVorausBis(m,state.objekt.bis).length){ m.voraus=nkVorausSumme(m,state.objekt); m.vjahr=m.voraus-(+m.einmal||0); return; } /* US-64 */
   m.voraus = ui.vorausModus==='monatlich'
     ? nkVorauszahlungGesamt(m.vmonat, m.vmonate, m.einmal)
     : nkVorauszahlungGesamt(m.vjahr, 1, m.einmal);
@@ -927,66 +934,114 @@ function recomputeVoraus(m){
 function updVorausMV(ei, mi, field, val){
   store.setMvNum(ei,mi,field, nkParseBetrag(val));
   const m=store.mv(ei,mi); recomputeVoraus(m);
-  const stufen=nkMieteStufen(m,state.objekt), gesamtWarm=nkSollMonat(stufen[0].betrag, m.vmonat, m.stellAnzahl, m.stellPreis);
-  stufen.slice(1).forEach(a=>{ const nk=nkMonatNK(m,a.ab), n=document.getElementById('mietnk-'+ei+'-'+mi+'-'+a.ab), s=document.getElementById('mietsumme-'+ei+'-'+mi+'-'+a.ab); if(n) n.textContent=eur(nk); if(s) s.textContent=eur(nkSollMonat(a.betrag,nk,m.stellAnzahl,m.stellPreis)); }); /* US-185 */
+  const stufen=nkMieteStufen(m,state.objekt), gesamtWarm=nkSollMonat(stufen[0].betrag, m.vmonat, nkStellStart(m).betrag);
+  _festStufen(m).forEach(a=>{ const nk=nkMonatNK(m,a.ab), n=document.getElementById('mietnk-'+ei+'-'+mi+'-'+a.ab), s=document.getElementById('mietsumme-'+ei+'-'+mi+'-'+a.ab); if(n) n.textContent=eur(nk); if(s) s.textContent=eur(nkSollLive(m,a.ab)); }); /* US-185 */
   const c=document.getElementById('gesamt-'+ei+'-'+mi); if(c) c.textContent=eur(gesamtWarm);
   /* „Mieter & Vertrag“ mitziehen, damit beide Reiter ohne vollen Re-Render synchron bleiben. */
-  const stand=nkVorausStand(m), gw=document.getElementById('gesamtwarm-'+ei+'-'+mi); if(gw) gw.value=nkFmtBetrag(nkSollMonat(stufen[stufen.length-1].betrag, stand, m.stellAnzahl, m.stellPreis))+' €';
+  _mieteAnzeige(ei,mi); const stand=nkVorausStand(m,state.objekt.bis);
   const nkAnzeige=document.getElementById('nkmonat-'+ei+'-'+mi); if(nkAnzeige&&nkAnzeige!==document.activeElement) nkAnzeige.value=nkFmtBetrag(stand)+' €';
+  const nkStart=document.getElementById('nkstart-'+ei+'-'+mi); if(nkStart&&nkStart!==document.activeElement) nkStart.value=nkFmtBetrag(m.vmonat)+' €'; /* US-201 */
   const sum=document.getElementById('vorsumme-'+ei+'-'+mi); if(sum) sum.textContent=eur(m.voraus); /* US-64 */
 }
 /* US-187: Nebenkosten unter „Mieter & Vertrag“ eintragen. Gemeint ist der angezeigte, zuletzt gültige Betrag: ohne Änderung im Jahr
    der Monatsbetrag, sonst die letzte Änderung (erst beim Verlassen des Feldes, weil dabei bezahlte Monate nachziehen). */
 function updNkVertrag(ei,mi,val,fertig){
-  const m=store.mv(ei,mi), l=nkVorausListe(m), betrag=nkParseBetrag(val);
+  const m=store.mv(ei,mi), l=nkVorausBis(m,state.objekt.bis), betrag=nkParseBetrag(val);
   if(!l.length){ if(!fertig||betrag!==(+m.vmonat||0)) updVorausMV(ei,mi,'vmonat',val); }
-  else if(fertig) store.setVorausAb(ei,mi,l.map((a,i)=>i===l.length-1?Object.assign({},a,{betrag}):a));
+  else if(fertig) { const ab=l[l.length-1].ab; store.setVorausAb(ei,mi,nkVorausListe(m).map(a=>a.ab===ab?Object.assign({},a,{betrag}):a)); const z=document.getElementById('nkab-'+ei+'-'+mi+'-'+ab); if(z) z.value=nkFmtBetrag(betrag)+' €'; }
   if(!fertig) return;
-  const st=nkMieteStufen(m,state.objekt), gw=document.getElementById('gesamtwarm-'+ei+'-'+mi), nk=document.getElementById('nkmonat-'+ei+'-'+mi);
-  if(gw) gw.value=nkFmtBetrag(nkSollMonat(st[st.length-1].betrag,nkVorausStand(m),m.stellAnzahl,m.stellPreis))+' €';
-  if(nk) nk.value=nkFmtBetrag(nkVorausStand(m))+' €';
+  _mieteAnzeige(ei,mi); const nk=document.getElementById('nkmonat-'+ei+'-'+mi); if(nk) nk.value=nkFmtBetrag(nkVorausStand(m,state.objekt.bis))+' €';
 }
-function _nkStandAb(m){ const l=nkVorausListe(m); return l.length?l[l.length-1].ab:_vorausMonate(m)[0]; }
+function _nkStandAb(m){ const l=nkVorausBis(m,state.objekt.bis); return l.length?l[l.length-1].ab:_vorausMonate(m)[0]; }
 /* ---------- US-64: Vorauszahlung ändert sich ab einem Monat ---------- */
 function _vorausMonate(m){ return nkAktiveMonate(m.von, nkMvEnde(m,state.objekt.bis), state.objekt.von, state.objekt.bis); }
-function vorausAbNeu(ei,mi){
-  const m=store.mv(ei,mi), l=nkVorausListe(m), frei=_vorausMonate(m).slice(1).filter(k=>!l.some(a=>a.ab===k)); if(!frei.length) return;
-  const letzter=l.length?l[l.length-1].ab:'', jetzt=aktuellerMonatKey(), ab=frei.find(k=>k===jetzt&&k>letzter)||frei.find(k=>k>letzter)||frei[0];
-  store.setVorausAb(ei,mi,l.concat({ab, betrag:nkVorausAm(m,ab)})); renderVoraus();
-  const f=document.getElementById('vorab-'+ei+'-'+mi+'-'+ab); if(f){ f.focus(); f.select(); }
+function _bisMonat(){ return String(state.objekt.bis||'').slice(0,7); }
+/* US-201: Monate, ab denen sich ein Betrag ändern kann. Ohne Folgejahr auch nach dem Abrechnungszeitraum (bis in zwölf Monaten), weil
+   „Zahlungen (Ist)“ bis heute weiterläuft. Gibt es das Folgejahr, gehört die Änderung dorthin. */
+function _aenderMonate(m){
+  const o=state.objekt; let ende=o.bis||''; if(ende&&!_folgejahrDa()) ende=[ende,nkPlusMonate(aktuellerMonatKey()+'-01',12)].sort().pop();
+  if(!m.laeuft&&m.bis&&m.bis<ende) ende=m.bis;
+  return nkAktiveMonate(m.von,ende,o.von,ende);
 }
-function vorausAbSetzen(ei,mi,ab,neu){ store.setVorausAb(ei,mi,nkVorausListe(store.mv(ei,mi)).map(a=>a.ab===ab?Object.assign({},a,neu):a)); renderVoraus(); }
-function vorausAbWeg(ei,mi,ab){ store.setVorausAb(ei,mi,nkVorausListe(store.mv(ei,mi)).filter(a=>a.ab!==ab)); renderVoraus(); }
+function _abMonat(m,l){ /* Vorschlag für die nächste Änderung: der laufende Monat, sonst der erste freie nach der letzten */
+  const frei=_aenderMonate(m).slice(1).filter(k=>!l.some(a=>a.ab===k)), letzter=l.length?l[l.length-1].ab:'', jetzt=aktuellerMonatKey();
+  return frei.find(k=>k===jetzt&&k>letzter)||frei.find(k=>k>letzter)||frei[0]||'';
+}
+function _abWahl(m,l,ab,name,aufruf){ const wahl=_aenderMonate(m).slice(1).filter(k=>k===ab||!l.some(x=>x.ab===k)); if(!wahl.includes(ab)) wahl.unshift(ab);
+  return '<span class="ab-wahl">ab <select aria-label="'+name+' gilt ab" onchange="'+aufruf+'">'+wahl.map(k=>'<option value="'+k+'"'+(k===ab?' selected':'')+'>'+monatLabel(k)+'</option>').join('')+'</select></span>'; }
+/* Werte aus früheren Abrechnungen desselben Objekts, nur zur Ansicht: [{ab, w, jahr}] */
+function _frueher(e,m,wert){
+  const von=state.objekt.von, n=objName(snapshot(),aktivIdx); if(!von) return [];
+  return objekte.filter((d,i)=>i!==aktivIdx&&d&&d.objekt&&d.objekt.von<von&&objName(d,i)===n).sort((a,b)=>a.objekt.von.localeCompare(b.objekt.von))
+    .flatMap(d=>{ const x=nkMvInJahr(d,e.name,m.mieter); return x?nkVerlauf(x,d.objekt,wert).map(s=>Object.assign(s,{jahr:nkObjektJahr(d)})):[]; });
+}
+function _verlaufZeile(ab,wert,info,weg){ return '<div class="me-zeile verlauf"><span>'+ab+'</span><span>'+wert+'</span><span class="muted">'+(info||'')+'</span><span class="me-rechts">'+(weg||'')+'</span></div>'; }
+function _verlaufListe(titel,zeilen,knopf){ return (zeilen.length?'<div class="chronik-titel">'+titel+'</div><div class="me-liste">'+zeilen.join('')+'</div>':'')+knopf; }
+function _nachZeitraum(ab){ return ab>_bisMonat()?(_folgejahrDa()?'zählt in der Abrechnung des Folgejahrs':'nach dem Abrechnungszeitraum'):''; }
+/* US-201: Nebenkosten-Vorauszahlung über die Jahre. Ohne Änderung genügt das Feld darüber. */
+function nkVerlaufHtml(e,m,ei,mi){
+  const l=nkVorausListe(m), arg=ei+','+mi, alt=_frueher(e,m,nkMonatNK), erster=_vorausMonate(m)[0], folge=_folgejahrDa(), z=[];
+  if(erster&&(l.length||alt.length)){
+    alt.forEach(a=>z.push(_verlaufZeile('ab '+monatLabel(a.ab),'<b>'+eur(a.w)+'</b>','aus der Abrechnung '+a.jahr)));
+    z.push(_verlaufZeile('ab '+monatLabel(erster),'<input type="text" inputmode="decimal" id="nkstart-'+ei+'-'+mi+'" aria-label="Nebenkosten ab '+monatLabel(erster)+'" value="'+nkFmtBetrag(m.vmonat)+' €" oninput="updVorausMV('+arg+',\'vmonat\',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">'));
+    l.forEach(a=>z.push(folge&&a.ab>_bisMonat()?_verlaufZeile('ab '+monatLabel(a.ab),'<b>'+eur(a.betrag)+'</b>',_nachZeitraum(a.ab))
+      :_verlaufZeile(_abWahl(m,l,a.ab,'Nebenkosten','vorausAbSetzen('+arg+',\''+a.ab+'\',{ab:this.value})'),'<input type="text" inputmode="decimal" id="nkab-'+ei+'-'+mi+'-'+a.ab+'" aria-label="Nebenkosten ab '+monatLabel(a.ab)+'" value="'+nkFmtBetrag(a.betrag)+' €" onchange="vorausAbSetzen('+arg+',\''+a.ab+'\',{betrag:nkParseBetrag(this.value)})">',_nachZeitraum(a.ab),
+        '<button type="button" class="row-del" title="Änderung löschen" aria-label="Änderung der Nebenkosten ab '+monatLabel(a.ab)+' löschen" onclick="vorausAbWeg('+arg+',\''+a.ab+'\')">×</button>')));
+  }
+  return _verlaufListe('Nebenkosten-Vorauszahlung',z,_abMonat(m,l)?'<button type="button" class="linklike miete-ab-neu nk-ab-neu" onclick="vorausAbNeu('+arg+')">Nebenkosten ändern sich ab …</button>':'');
+}
+/* US-202: Stellplätze über die Jahre, gleicher Aufbau. Frühere Jahre nur, wenn sich etwas geändert hat. */
+function stellVerlaufHtml(e,m,ei,mi){
+  const l=nkStellListe(m), arg=ei+','+mi, st0=nkStellStart(m), erster=_vorausMonate(m)[0], folge=_folgejahrDa(), z=[], txt=s=>'<b>'+eur(s.betrag)+'</b>'+(s.anzahl?' für '+s.anzahl+(s.anzahl===1?' Stellplatz':' Stellplätze'):'');
+  const gleich=(a,b)=>a.anzahl===b.anzahl&&a.betrag===b.betrag, alt=_frueher(e,m,nkStellAm).filter((a,i,f)=>!i||!gleich(a.w,f[i-1].w));
+  if(erster&&(l.length||alt.length>1||(alt.length&&!gleich(alt[0].w,st0)))){
+    alt.forEach(a=>z.push(_verlaufZeile('ab '+monatLabel(a.ab),txt(a.w),'aus der Abrechnung '+a.jahr)));
+    z.push(_verlaufZeile('ab '+monatLabel(erster),'<span id="stellstart-'+ei+'-'+mi+'">'+txt(st0)+'</span>'));
+    l.forEach(a=>{ const vor='stellAbSetzen('+arg+',\''+a.ab+'\',', id=ei+'-'+mi+'-'+a.ab; z.push(folge&&a.ab>_bisMonat()?_verlaufZeile('ab '+monatLabel(a.ab),txt(a),_nachZeitraum(a.ab))
+      :_verlaufZeile(_abWahl(m,l,a.ab,'Stellplätze',vor+'\'ab\',this.value)'),'<input type="text" inputmode="decimal" id="stellab-'+id+'" aria-label="Stellplätze gesamt ab '+monatLabel(a.ab)+'" value="'+nkFmtBetrag(a.betrag)+' €" onchange="stellAbSetzen('+arg+',\''+a.ab+'\',\'betrag\',nkParseBetrag(this.value))"> für <input type="number" class="anzahl" min="0" step="1" id="stellabanzahl-'+id+'" aria-label="Anzahl Stellplätze ab '+monatLabel(a.ab)+'" value="'+(+a.anzahl||0)+'" onchange="stellAbSetzen('+arg+',\''+a.ab+'\',\'anzahl\',+this.value)">',_nachZeitraum(a.ab),
+        '<button type="button" class="row-del" title="Änderung löschen" aria-label="Änderung der Stellplätze ab '+monatLabel(a.ab)+' löschen" onclick="stellAbWeg('+arg+',\''+a.ab+'\')">×</button>')); });
+  }
+  return _verlaufListe('Stellplätze',z,_abMonat(m,l)?'<button type="button" class="linklike miete-ab-neu stell-ab-neu" onclick="stellAbNeu('+arg+')">Stellplätze ändern sich ab …</button>':'');
+}
+function _fokus(...ids){ const f=ids.map(i=>document.getElementById(i)).find(x=>x&&x.offsetParent); if(f){ f.focus(); f.select(); } }
+function stellAbNeu(ei,mi){ const m=store.mv(ei,mi), l=nkStellListe(m), ab=_abMonat(m,l); if(!ab) return; store.setStellAb(ei,mi,l.concat(Object.assign({ab},nkStellAm(m,ab)))); renderEinheiten(); _fokus('stellab-'+ei+'-'+mi+'-'+ab); }
+function stellAbSetzen(ei,mi,ab,feld,wert){ store.setStellAb(ei,mi,nkStellListe(store.mv(ei,mi)).map(a=>a.ab!==ab?a:feld==='ab'?Object.assign({},a,{ab:wert}):Object.assign({ab},nkStellSetzen({anzahl:+a.anzahl||0,betrag:+a.betrag||0},feld,wert)))); renderEinheiten(); }
+function stellAbWeg(ei,mi,ab){ store.setStellAb(ei,mi,nkStellListe(store.mv(ei,mi)).filter(a=>a.ab!==ab)); renderEinheiten(); }
+/* Monate im Zeitraum, in denen sich nur Miete oder Stellplätze ändern; unter „Vorauszahlung (Soll)“ nur zur Ansicht */
+function _festStufen(m){ const l=nkVorausListe(m), bis=_bisMonat(); return [...new Set(nkMieteStufen(m,state.objekt).slice(1).concat(nkStellListe(m).filter(a=>a.ab<=bis)).map(a=>a.ab))].filter(k=>!l.some(a=>a.ab===k)).map(ab=>({ab,fest:true})); }
+function vorausAbNeu(ei,mi){
+  const m=store.mv(ei,mi), l=nkVorausListe(m), ab=_abMonat(m,l); if(!ab) return;
+  store.setVorausAb(ei,mi,l.concat({ab, betrag:nkVorausAm(m,ab)})); renderVoraus(); renderEinheiten(); _fokus('vorab-'+ei+'-'+mi+'-'+ab,'nkab-'+ei+'-'+mi+'-'+ab);
+}
+function vorausAbSetzen(ei,mi,ab,neu){ store.setVorausAb(ei,mi,nkVorausListe(store.mv(ei,mi)).map(a=>a.ab===ab?Object.assign({},a,neu):a)); renderVoraus(); renderEinheiten(); }
+function vorausAbWeg(ei,mi,ab){ store.setVorausAb(ei,mi,nkVorausListe(store.mv(ei,mi)).filter(a=>a.ab!==ab)); renderVoraus(); renderEinheiten(); }
 /* Je Änderung eine eigene Gleichungszeile, darunter die Summe des Jahres. */
 function vorausAbZeilen(m,ei,mi){
-  const l=nkVorausListe(m), monate=_vorausMonate(m), op=z=>'<td class="op-col">'+z+'</td>', arg=ei+','+mi;
-  /* US-185: reine Mietänderungen nur zur Ansicht, geändert werden sie unter „Mieter & Vertrag“ */
-  const nurMiete=nkMieteStufen(m,state.objekt).slice(1).filter(s=>!l.some(a=>a.ab===s.ab)).map(s=>Object.assign({fest:true},s));
-  const zeilen=l.concat(nurMiete).sort((a,b)=>a.ab.localeCompare(b.ab)).map(a=>{ const miete=nkMieteAm(m,a.ab+'-01'), nk=nkMonatNK(m,a.ab), id='-'+ei+'-'+mi+'-'+a.ab;
-    if(a.fest) return '<tr class="voraus-ab miete-fest" title="Grundmiete geändert unter „Mieter &amp; Vertrag“"><td colspan="2">ab '+monatLabel(a.ab)+'</td><td class="num">'+eur(miete)+'</td>'+op('+')+'<td class="num">'+(+m.stellAnzahl||0)+'</td>'+op('×')+'<td class="num">'+eur(m.stellPreis||0)+'</td>'+op('+')+
-      '<td class="num" id="mietnk'+id+'">'+eur(nk)+'</td>'+op('=')+'<td class="num" id="mietsumme'+id+'">'+eur(nkSollMonat(miete,nk,m.stellAnzahl,m.stellPreis))+'</td><td></td></tr>';
-    const wahl=monate.slice(1).filter(k=>k===a.ab||!l.some(x=>x.ab===k)); if(!wahl.includes(a.ab)) wahl.unshift(a.ab);
-    return '<tr class="voraus-ab"><td colspan="2">ab <select aria-label="Änderung gilt ab" onchange="vorausAbSetzen('+arg+',\''+a.ab+'\',{ab:this.value})">'+wahl.map(k=>'<option value="'+k+'"'+(k===a.ab?' selected':'')+'>'+monatLabel(k)+'</option>').join('')+'</select></td>'+
-      '<td class="num">'+eur(miete)+'</td>'+op('+')+'<td class="num">'+(+m.stellAnzahl||0)+'</td>'+op('×')+'<td class="num">'+eur(m.stellPreis||0)+'</td>'+op('+')+
+  const l=nkVorausListe(m), op=z=>'<td class="op-col">'+z+'</td>', arg=ei+','+mi;
+  const stellZelle=k=>_stellZelle(nkStellAm(m,k)), zeilen=l.concat(_festStufen(m)).sort((a,b)=>a.ab.localeCompare(b.ab)).map(a=>{ const miete=nkMieteAm(m,a.ab+'-01'), nk=nkMonatNK(m,a.ab), id='-'+ei+'-'+mi+'-'+a.ab;
+    if(a.fest) return '<tr class="voraus-ab miete-fest" title="geändert unter „Mieter &amp; Vertrag“"><td colspan="2">ab '+monatLabel(a.ab)+'</td><td class="num">'+eur(miete)+'</td>'+op('+')+stellZelle(a.ab)+op('+')+
+      '<td class="num" id="mietnk'+id+'">'+eur(nk)+'</td>'+op('=')+'<td class="num" id="mietsumme'+id+'">'+eur(nkSollLive(m,a.ab))+'</td><td></td></tr>';
+    return '<tr class="voraus-ab"><td colspan="2">'+_abWahl(m,l,a.ab,'Änderung','vorausAbSetzen('+arg+',\''+a.ab+'\',{ab:this.value})')+'</td>'+
+      '<td class="num">'+eur(miete)+'</td>'+op('+')+stellZelle(a.ab)+op('+')+
       '<td class="num"><input id="vorab-'+ei+'-'+mi+'-'+a.ab+'" class="short" type="text" inputmode="decimal" aria-label="Nebenkosten ab '+monatLabel(a.ab)+'" value="'+nkFmtBetrag(a.betrag)+' €" onchange="vorausAbSetzen('+arg+',\''+a.ab+'\',{betrag:nkParseBetrag(this.value)})"></td>'+op('=')+
-      '<td class="num">'+eur(nkSollMonat(miete,a.betrag,m.stellAnzahl,m.stellPreis))+'</td><td><button type="button" class="row-del" title="Änderung löschen" onclick="vorausAbWeg('+arg+',\''+a.ab+'\')">×</button></td></tr>'; }).join('');
-  const knopf=monate.length-1>l.length?'<button type="button" class="linklike" onclick="vorausAbNeu('+arg+')">'+(l.length?'Weitere Änderung …':'Betrag ändert sich ab …')+'</button>':'';
+      '<td class="num">'+eur(nkSollLive(m,a.ab))+'</td><td><button type="button" class="row-del" title="Änderung löschen" onclick="vorausAbWeg('+arg+',\''+a.ab+'\')">×</button></td></tr>'; }).join('');
+  const knopf=_abMonat(m,l)?'<button type="button" class="linklike" onclick="vorausAbNeu('+arg+')">'+(l.length?'Weitere Änderung …':'Betrag ändert sich ab …')+'</button>':'';
   const einmal=+m.einmal||0; /* US-190 */
-  return zeilen+'<tr class="voraus-fuss"><td colspan="12">'+(l.length||einmal?'<span>Nebenkosten-Vorauszahlung im Abrechnungszeitraum: <b id="vorsumme-'+ei+'-'+mi+'">'+eur(m.voraus)+'</b>'+(einmal?', davon Einmalzahlungen '+eur(einmal):'')+'</span>':'')+knopf+' <button type="button" class="linklike" onclick="go(6)" title="Einmalzahlungen stehen unter „Zahlungen (Ist)“">'+(einmal?'Einmalzahlungen ansehen':'Einmalzahlung erfassen …')+'</button>'+'</td></tr>';
+  return zeilen+'<tr class="voraus-fuss"><td colspan="10">'+(nkVorausBis(m,state.objekt.bis).length||einmal?'<span>Nebenkosten-Vorauszahlung im Abrechnungszeitraum: <b id="vorsumme-'+ei+'-'+mi+'">'+eur(m.voraus)+'</b>'+(einmal?', davon Einmalzahlungen '+eur(einmal):'')+'</span>':'')+knopf+' <button type="button" class="linklike" onclick="go(6)" title="Einmalzahlungen stehen unter „Zahlungen (Ist)“">'+(einmal?'Einmalzahlungen ansehen':'Einmalzahlung erfassen …')+'</button>'+'</td></tr>';
 }
+function _stellZelle(s){ return '<td class="num">'+eur(s.betrag)+(s.anzahl>1?' <span class="muted">('+s.anzahl+')</span>':'')+'</td>'; } /* US-202 */
 function renderVoraus(){
   const head=document.getElementById('voraus_head');
   const tb=document.querySelector('#tbl_voraus tbody'); tb.innerHTML='';
   // Aufgeräumt: monatliches Soll als Gleichung. Grundmiete/Stellplätze stammen aus dem Vertrag (read-only);
   // nur die Nebenkosten (NK-Vorauszahlung) werden hier erfasst. Gesamt = monatliche Warmmiete.
   // Operatoren als eigene Spalten: jede Zeile liest sich als Gleichung
-  // Grundmiete + Anzahl × Stellplatz + Nebenkosten = Gesamt.
+  // Grundmiete + Stellplätze + Nebenkosten = Gesamt.
   head.innerHTML =
     '<tr>'+
       '<th>Mieter</th><th>Einheit</th>'+
       '<th class="num">Grundmiete</th><th class="op-col">+</th>'+
-      '<th class="num">Anzahl Stellplätze</th><th class="op-col">×</th>'+
-      '<th class="num">Stellplatz</th><th class="op-col">+</th>'+
+      '<th class="num">Stellplätze</th><th class="op-col">+</th>'+
       '<th class="num">Nebenkosten</th><th class="op-col">=</th>'+
       '<th class="num">Gesamt</th><th>Notiz</th>'+
     '</tr>';
@@ -997,7 +1052,7 @@ function renderVoraus(){
   if(hin) hin.innerHTML=abw.map(a=>'<div class="warn-box">Die Vorauszahlung von <b>'+esc(a.mieter)+'</b> ('+esc(a.einheit)+') rechnet mit '+a.ist+' Monaten, das Mietverhältnis hat im Abrechnungszeitraum aber '+a.soll+'. <button type="button" class="linklike" onclick="vorausMonateKorrigieren('+a.ei+','+a.mi+')">Auf '+a.soll+' Monat'+(a.soll===1?'':'e')+' korrigieren</button></div>').join('');
   abrechnungMV().forEach(({e,m,ei,mi})=>{
     recomputeVoraus(m);
-    const mietStufen=nkMieteStufen(m,state.objekt), gesamtMonat=nkSollMonat(mietStufen[0].betrag, m.vmonat, m.stellAnzahl, m.stellPreis);
+    const mietStufen=nkMieteStufen(m,state.objekt), gesamtMonat=nkSollMonat(mietStufen[0].betrag, m.vmonat, nkStellStart(m).betrag);
     /* US-59: im Vorjahr-Modus die NK-Vorauszahlung (vmonat) read-only aus dem Vorjahr zeigen. */
     const vjV = vjSnap ? nkVorjahrVmonat(vjSnap, e.name, m.mieter) : null;
     const vmonatInp = vjOn
@@ -1005,13 +1060,11 @@ function renderVoraus(){
       : '<input class="short" type="text" inputmode="decimal" value="'+nkFmtBetrag(m.vmonat)+' €" oninput="updVorausMV('+ei+','+mi+',\'vmonat\',this.value)" onblur="this.value=nkFmtBetrag(nkParseBetrag(this.value))+\' €\'">';
     const tr=document.createElement('tr');
     tr.innerHTML=
-      '<td>'+esc(m.mieter)+(!vjOn&&(nkVorausListe(m).length||mietStufen.length>1)&&_vorausMonate(m).length?'<div class="hint">ab '+monatLabel(_vorausMonate(m)[0])+'</div>':'')+'</td>'+
+      '<td>'+esc(m.mieter)+(!vjOn&&(nkVorausListe(m).length||_festStufen(m).length)&&_vorausMonate(m).length?'<div class="hint">ab '+monatLabel(_vorausMonate(m)[0])+'</div>':'')+'</td>'+
       '<td><span class="pill">'+esc(e.name)+'</span></td>'+
       '<td class="num">'+eur(mietStufen[0].betrag)+'</td>'+
       '<td class="op-col">+</td>'+
-      '<td class="num">'+(+m.stellAnzahl||0)+'</td>'+
-      '<td class="op-col">×</td>'+
-      '<td class="num">'+eur(m.stellPreis||0)+'</td>'+
+      _stellZelle(nkStellStart(m))+
       '<td class="op-col">+</td>'+
       '<td class="num">'+vmonatInp+'</td>'+
       '<td class="op-col">=</td>'+
